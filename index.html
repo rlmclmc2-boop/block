@@ -4969,7 +4969,7 @@ window.GAME_BALANCE_TABLE = {
       "piercing": 0,
       "shieldGridRange": 2,
       "shieldHp": 210,
-      "shieldRegenDelay": 4,
+      "shieldRegenDelay": 2,
       "shieldRegenRate": 0.16,
       "shieldBreakCooldown": 6.5,
       "baseCost": 10,
@@ -5628,7 +5628,7 @@ window.CoreGrid = window.CoreGrid || {};
         piercing: 0,
         shieldGridRange: 2,
         shieldHp: 210,
-        shieldRegenDelay: 4.0,
+        shieldRegenDelay: 2.0,
         shieldRegenRate: 0.16,
         shieldBreakCooldown: 6.5,
         baseCost: 10,
@@ -7568,7 +7568,7 @@ window.CoreGrid = window.CoreGrid || {};
       return '自动锁定射程（' + fmt(spec.range) + '）内敌方单位开火，自带 ' + fmt(spec.scrapCap) + ' 格废料仓';
     }
     if (type === 'armor') {
-      return '高耐久外甲（HP ' + fmt(spec.hp) + '），展开覆盖直线 ' + fmt(spec.shieldGridRange || 2) + ' 格的圆形能量护罩（护盾 ' + fmt(spec.shieldHp || 210) + '，脱战 ' + fmt(spec.shieldRegenDelay || 4) + 's 恢复，击破后 ' + fmt(spec.shieldBreakCooldown || 6.5) + 's 重启）';
+      return '高耐久外甲（HP ' + fmt(spec.hp) + '），展开覆盖直线 ' + fmt(spec.shieldGridRange || 2) + ' 格的圆形能量护罩（护盾 ' + fmt(spec.shieldHp || 210) + '，脱战 ' + fmt(spec.shieldRegenDelay || 2.0) + 's 恢复，击破后 ' + fmt(spec.shieldBreakCooldown || 6.5) + 's 重启）';
     }
     if (type === 'cargo') {
       var coreCap = Math.max(1, (this.BLOCK_TYPES.core && this.BLOCK_TYPES.core.scrapCap) || 2);
@@ -25898,7 +25898,7 @@ window.CoreGrid = window.CoreGrid || {};
         }
       } else if (blk.shieldHp < blk.maxShieldHp) {
         blk.timeSinceShieldHit += dt;
-        if (blk.timeSinceShieldHit >= (blk.shieldRegenDelay || 4.0)) {
+        if (blk.timeSinceShieldHit >= (blk.shieldRegenDelay || 2.0)) {
           blk.shieldHp = Math.min(blk.maxShieldHp, blk.shieldHp + blk.maxShieldHp * (blk.shieldRegenRate || 0.16) * dt);
         }
       }
