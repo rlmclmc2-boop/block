@@ -1144,12 +1144,71 @@ body {
 
 .rack-merge-bar {
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px dashed rgba(0, 255, 157, 0.35);
+  background: rgba(0, 255, 157, 0.05);
+}
+
+.batch-merge-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.batch-merge-meta {
+  font-size: 10.5px;
+  color: #cbd5e1;
+}
+
+.batch-merge-meta b {
+  color: #00FF9D;
+}
+
+.batch-merge-meta.is-muted {
+  color: var(--muted);
+}
+
+.batch-detail-toggle {
+  margin-left: auto;
+}
+
+.batch-merge-detail {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: 3px;
+  background: rgba(7, 16, 32, 0.72);
+  border: 1px solid rgba(0, 240, 255, 0.22);
+  font-size: 10.5px;
+}
+
+.batch-merge-detail-row {
+  color: #e2e8f0;
+  line-height: 1.45;
+}
+
+.batch-merge-detail-row.is-core {
+  color: #bae6fd;
+}
+
+.batch-merge-detail-note {
+  margin-top: 2px;
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.rack-merge-manual-row {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 5px;
-  padding: 5px 7px;
-  border: 1px dashed rgba(0, 255, 157, 0.35);
-  background: rgba(0, 255, 157, 0.05);
+  padding-top: 4px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.2);
 }
 
 .rack-merge-bar-label {
@@ -1532,6 +1591,31 @@ body {
   box-shadow: 0 4px 20px rgba(0, 240, 255, 0.25);
   pointer-events: none;
   transition: opacity 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(92vw, 680px);
+}
+
+.hangar-toast.has-action {
+  pointer-events: auto;
+}
+
+.hangar-toast-action {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 240, 255, 0.75);
+  background: rgba(0, 240, 255, 0.16);
+  color: #00F0FF;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hangar-toast-action:hover {
+  background: rgba(0, 240, 255, 0.3);
 }
 
 .sector-btn.is-locked {
@@ -12000,6 +12084,42 @@ window.CoreGrid = window.CoreGrid || {};
     return { total: total, topTier: topTier };
   }
 
+  function aggregateMergeCosts(parts) {
+    var mergedCosts = {};
+    var anyReal = false;
+    if (Array.isArray(parts)) {
+      for (var i = 0; i < parts.length; i++) {
+        var pt = parts[i];
+        if (!pt) continue;
+        var ptCosts = normalizeBlockInvestedCosts(pt);
+        for (var t = 1; t <= 6; t++) {
+          var tk = String(t);
+          if (ptCosts[tk]) {
+            mergedCosts[tk] = (mergedCosts[tk] || 0) + ptCosts[tk];
+          }
+        }
+        if (pt.isRealDrop) anyReal = true;
+      }
+    }
+    var summary = sumInvestedCostsMap(mergedCosts);
+    return {
+      mergedCosts: mergedCosts,
+      sumCost: summary.total,
+      topTier: summary.topTier,
+      anyReal: anyReal
+    };
+  }
+
+  function compareIdleBatchMaterialOrder(a, b) {
+    var ra = a && a.isRealDrop ? 1 : 0;
+    var rb = b && b.isRealDrop ? 1 : 0;
+    if (ra !== rb) return ra - rb;
+    var ca = (a && typeof a.investedCost === 'number') ? a.investedCost : 0;
+    var cb = (b && typeof b.investedCost === 'number') ? b.investedCost : 0;
+    if (ca !== cb) return ca - cb;
+    return parseNumericId(a && a.id) - parseNumericId(b && b.id);
+  }
+
   function createStarterShipState() {
     return {
       forgeLevel: 1,
@@ -12523,6 +12643,11 @@ window.CoreGrid = window.CoreGrid || {};
     this.rackFilter = 'all'; // 'all' | 'unique' | 'affix' | 'plain'
     this.rackSort = 'level'; // 'level' | 'type' | 'affix' | 'locked'
     this.showBlockedMerges = false;
+    this.showBatchMergeDetail = false;
+    this._lastBatchMergeUndo = null;
+    this._idleBatchPlanCache = null;
+    this._renderedIdleBatchPlan = null;
+    this._batchMergeInFlight = false;
     this.selectedBlockId = null;
     this.selectedPlacedKey = null;
     this.confirmReset = false;
@@ -13761,6 +13886,10 @@ window.CoreGrid = window.CoreGrid || {};
       targetProfile.lastTickAt = now;
       this._loadedSaveVersion = nextVer;
       this._staleSaveWarned = false;
+      this._idleBatchPlanCache = null;
+      if (!isAutoSave && !opts.preserveBatchUndo) {
+        this._lastBatchMergeUndo = null;
+      }
       return { ok: true, status: 'ok', saveVersion: nextVer, profile: targetProfile };
     } catch (e) {
       return { ok: false, status: 'storage_error', error: e && e.message ? e.message : 'storage write failed' };
@@ -14383,7 +14512,15 @@ window.CoreGrid = window.CoreGrid || {};
         var batchBtn = t.closest('[data-merge-batch]');
         if (batchBtn && !batchBtn.disabled) {
           ns.Audio.unlock();
-          self.batchMergeNormalBlocks();
+          self.batchMergeNormalBlocks(self._renderedIdleBatchPlan || null);
+          return;
+        }
+        var toggleBatchDetailBtn = t.closest('[data-toggle-batch-detail]');
+        if (toggleBatchDetailBtn) {
+          ns.Audio.unlock();
+          ns.Audio.playPlace();
+          self.showBatchMergeDetail = !self.showBatchMergeDetail;
+          self._refreshMergeBarDom(self._getActiveShip());
           return;
         }
         var toggleBlockedBtn = t.closest('[data-toggle-blocked-merges]');
@@ -14595,15 +14732,47 @@ window.CoreGrid = window.CoreGrid || {};
     }
   };
 
-  Hangar.prototype._showToast = function (msg) {
+  Hangar.prototype._showToast = function (msg, opts) {
     if (!this.dom || !this.dom.hangarToast) return;
-    this.dom.hangarToast.textContent = msg;
-    this.dom.hangarToast.classList.remove('is-hidden');
+    var options = opts && typeof opts === 'object' ? opts : null;
+    var toastEl = this.dom.hangarToast;
+    var durationMs = options && typeof options.durationMs === 'number' && options.durationMs > 0
+      ? options.durationMs
+      : 2400;
+
+    toastEl.innerHTML = '';
+    toastEl.classList.remove('has-action');
+    var textSpan = document.createElement('span');
+    textSpan.className = 'hangar-toast-text';
+    textSpan.textContent = String(msg || '');
+    toastEl.appendChild(textSpan);
+
+    if (options && options.actionLabel && typeof options.onAction === 'function') {
+      toastEl.classList.add('has-action');
+      var actionBtn = document.createElement('button');
+      actionBtn.type = 'button';
+      actionBtn.className = 'hangar-toast-action';
+      actionBtn.textContent = String(options.actionLabel);
+      var selfToast = this;
+      actionBtn.addEventListener('click', function () {
+        if (selfToast.toastTimer) {
+          clearTimeout(selfToast.toastTimer);
+          selfToast.toastTimer = null;
+        }
+        toastEl.classList.add('is-hidden');
+        toastEl.classList.remove('has-action');
+        options.onAction();
+      });
+      toastEl.appendChild(actionBtn);
+    }
+
+    toastEl.classList.remove('is-hidden');
     if (this.toastTimer) clearTimeout(this.toastTimer);
     var self = this;
     this.toastTimer = setTimeout(function () {
-      self.dom.hangarToast.classList.add('is-hidden');
-    }, 2400);
+      toastEl.classList.add('is-hidden');
+      toastEl.classList.remove('has-action');
+    }, durationMs);
   };
 
   /* ---------------- Active Ship Proxy ---------------- */
@@ -15973,179 +16142,533 @@ window.CoreGrid = window.CoreGrid || {};
     this.rackFilter = snap.rackFilter;
   };
 
-  Hangar.prototype.batchMergeNormalBlocks = function () {
+  Hangar.prototype._invalidateIdleBatchPlan = function () {
+    this._idleBatchPlanCache = null;
+  };
+
+  Hangar.prototype._planIdlePlainBatchMerge = function (profileObj) {
+    var src = profileObj || this.profile;
     var tiers = ns.CONFIG.BLOCK_TIERS;
-    var ship = this._getActiveShip();
-    var forge = ns.CONFIG.getForgeSpec(ship.getForgeLevel());
-    var maxLevel = Math.min(forge.maxBlockLevel, tiers.MAX_LEVEL);
+    var globalMax = tiers.MAX_LEVEL;
+    var forgeLevel = Math.max(1, Math.floor((src && src.forgeLevel) || 1));
+    var forge = ns.CONFIG.getForgeSpec(forgeLevel);
+    var effectiveMaxLevel = Math.min(forge.maxBlockLevel, globalMax);
     var need = Math.max(2, Math.floor(tiers.MERGE_COUNT || 3));
-    var snap = this._captureMergeSnapshot();
+    var profileId = (src && typeof src.profileId === 'string') ? src.profileId : '';
+    var saveVersion = (src && typeof src.saveVersion === 'number' && isFinite(src.saveVersion))
+      ? Math.floor(src.saveVersion)
+      : 0;
 
-    var allPlacedIds = this._getPlacedBlockIdSet();
-    var activePlacedIds = this._getActivePlacedBlockIdSet();
-    var owned = ship.getOwnedBlocks();
+    var owned = (src && Array.isArray(src.ownedBlocks)) ? src.ownedBlocks : [];
+    var bp = (src && Array.isArray(src.blueprint)) ? src.blueprint : [];
+    var placedIds = getProfilePlacedBlockIdSet(src);
 
-    var bpSlotById = new Map();
-    var mainBp = this.profile && Array.isArray(this.profile.blueprint) ? this.profile.blueprint : [];
-    for (var bpi = 0; bpi < mainBp.length; bpi++) {
-      var slot = mainBp[bpi];
-      if (slot && slot.blockId) bpSlotById.set(slot.blockId, slot);
+    var coreLevelBefore = Math.max(1, forge.baseBlockLevel || 1);
+    for (var bi = 0; bi < bp.length; bi++) {
+      var bSlot = bp[bi];
+      if (bSlot && bSlot.gx === 0 && bSlot.gy === 0 && bSlot.type === 'core') {
+        coreLevelBefore = Math.max(1, Math.floor(bSlot.level || coreLevelBefore));
+        break;
+      }
     }
 
     var bucketsByType = new Map();
+    var forgeCappedCounts = Object.create(null);
+    var nonParticipatingMaxLv = Math.max(1, forge.baseBlockLevel || 1);
+
     for (var i = 0; i < owned.length; i++) {
       var b = owned[i];
-      if (!b || b.level >= maxLevel || ns.CONFIG.isUniqueBlock(b.type)) continue;
-      if (b.locked || (b.affixes && b.affixes.length > 0)) continue;
-      var isPlacedActive = activePlacedIds.has(b.id);
-      if (!isPlacedActive && allPlacedIds.has(b.id)) continue;
+      if (!b || !b.id || !b.type || b.type === 'core') continue;
+      if (!ns.CONFIG.BLOCK_TYPES[b.type]) continue;
+      var lv = Math.max(1, Math.min(globalMax, Math.floor(b.level || 1)));
+      if (lv > nonParticipatingMaxLv) nonParticipatingMaxLv = lv;
+
+      if (ns.CONFIG.isUniqueBlock(b.type)) continue;
+      if (placedIds.has(b.id)) continue;
+      if (b.locked) continue;
+      if (Array.isArray(b.affixes) && b.affixes.length > 0) continue;
+
+      if (lv >= effectiveMaxLevel) {
+        if (lv < globalMax) {
+          var fk = b.type + ':' + lv;
+          forgeCappedCounts[fk] = (forgeCappedCounts[fk] || 0) + 1;
+        }
+        continue;
+      }
 
       var byLv = bucketsByType.get(b.type);
       if (!byLv) {
-        byLv = new Array(maxLevel + 1);
+        byLv = new Array(effectiveMaxLevel + 1);
         bucketsByType.set(b.type, byLv);
       }
-      var bucket = byLv[b.level];
+      var bucket = byLv[lv];
       if (!bucket) {
-        bucket = { placed: [], idle: [] };
-        byLv[b.level] = bucket;
+        bucket = [];
+        byLv[lv] = bucket;
       }
-      if (isPlacedActive) bucket.placed.push(b);
-      else bucket.idle.push(b);
+      var costNorm = normalizeBlockInvestedCosts(b);
+      var costSum = sumInvestedCostsMap(costNorm);
+      bucket.push({
+        id: b.id,
+        isRealBlock: true,
+        type: b.type,
+        level: lv,
+        scrapTier: costSum.total > 0 ? costSum.topTier : Math.max(1, Math.min(6, Math.floor(b.scrapTier || 1))),
+        investedCost: costSum.total,
+        investedCosts: costNorm,
+        isRealDrop: !!b.isRealDrop
+      });
     }
 
-    var consumedIds = new Set();
-    var createdBlocks = [];
-    var count = 0;
-    var lastMergedId = null;
-
-    function mergeCosts(list) {
-      var mergedCosts = {};
-      var anyReal = false;
-      for (var li = 0; li < list.length; li++) {
-        var pt = list[li];
-        var ptCosts = normalizeBlockInvestedCosts(pt);
-        for (var t = 1; t <= 6; t++) {
-          var tk = String(t);
-          if (ptCosts[tk]) {
-            mergedCosts[tk] = (mergedCosts[tk] || 0) + ptCosts[tk];
-          }
-        }
-        if (pt.isRealDrop) anyReal = true;
+    for (var si = 0; si < bp.length; si++) {
+      var slot = bp[si];
+      if (slot && slot.type !== 'core' && slot.level > nonParticipatingMaxLv) {
+        nonParticipatingMaxLv = Math.min(globalMax, Math.floor(slot.level || 1));
       }
-      var summary = sumInvestedCostsMap(mergedCosts);
-      return {
-        mergedCosts: mergedCosts,
-        sumCost: summary.total,
-        topTier: summary.topTier,
-        anyReal: anyReal
-      };
     }
 
-    bucketsByType.forEach(function (byLv, typeKey) {
-      for (var lv = 1; lv < maxLevel; lv++) {
-        var bucket = byLv[lv];
-        if (!bucket) continue;
-        var nextLv = lv + 1;
-        var nextBucket = byLv[nextLv];
-
-        // 1. Upgrade plain placed blocks in-place first when enough idle fodder exists
-        for (var pi = 0; pi < bucket.placed.length; pi++) {
-          if (bucket.idle.length < need - 1) break;
-          var targetBlk = bucket.placed[pi];
-          var parts = [targetBlk];
-          for (var c = 0; c < need - 1; c++) {
-            var mat = bucket.idle.pop();
-            consumedIds.add(mat.id);
-            parts.push(mat);
-          }
-          var mc = mergeCosts(parts);
-          targetBlk.level = nextLv;
-          targetBlk.investedCost = mc.sumCost;
-          targetBlk.investedCosts = mc.mergedCosts;
-          targetBlk.scrapTier = mc.topTier;
-          if (mc.anyReal) targetBlk.isRealDrop = true;
-          var bpSlot = bpSlotById.get(targetBlk.id);
-          if (bpSlot) bpSlot.level = nextLv;
-          count += 1;
-
-          if (nextLv < maxLevel) {
-            if (!nextBucket) {
-              nextBucket = { placed: [], idle: [] };
-              byLv[nextLv] = nextBucket;
-            }
-            nextBucket.placed.push(targetBlk);
-          }
-        }
-
-        // 2. Merge remaining idle plain blocks
-        while (bucket.idle.length >= need) {
-          var idleParts = [];
-          for (var ci = 0; ci < need; ci++) {
-            var iMat = bucket.idle.pop();
-            consumedIds.add(iMat.id);
-            idleParts.push(iMat);
-          }
-          var imc = mergeCosts(idleParts);
-          var newId = ship.allocBlockId();
-          var newBlk = {
-            id: newId,
-            type: typeKey,
-            level: nextLv,
-            scrapTier: imc.topTier,
-            investedCost: imc.sumCost,
-            investedCosts: imc.mergedCosts,
-            affixes: [],
-            isRealDrop: imc.anyReal,
-            locked: false
-          };
-          createdBlocks.push(newBlk);
-          lastMergedId = newId;
-          count += 1;
-
-          if (nextLv < maxLevel) {
-            if (!nextBucket) {
-              nextBucket = { placed: [], idle: [] };
-              byLv[nextLv] = nextBucket;
-            }
-            nextBucket.idle.push(newBlk);
-          }
-        }
-      }
+    var typeOrder = CRAFTABLE_TYPES.slice();
+    bucketsByType.forEach(function (_val, tk) {
+      if (typeOrder.indexOf(tk) === -1) typeOrder.push(tk);
     });
 
-    if (count === 0) {
-      this._showToast('当前没有可自动合成的纯白板普通方块（含词缀或已锁定装备需手动确认）');
+    var totalMerges = 0;
+    var consumedSpecs = [];
+    var consumedIdSet = new Set();
+    var allVirtualCreated = [];
+    var typeSummaries = [];
+
+    for (var ti = 0; ti < typeOrder.length; ti++) {
+      var typeKey = typeOrder[ti];
+      var byLvMap = bucketsByType.get(typeKey);
+      if (!byLvMap) continue;
+
+      var typeMerges = 0;
+      var typeConsumedReal = 0;
+      var consumedByLevel = Object.create(null);
+      var createdByLevel = Object.create(null);
+
+      for (var lvIdx = 1; lvIdx < effectiveMaxLevel; lvIdx++) {
+        var list = byLvMap[lvIdx];
+        if (!list || list.length < need) continue;
+
+        // Deterministic material selection independent of UI sort/filter:
+        // real real-drop blocks & higher-cost blocks are preserved longer.
+        var realHead = [];
+        var virtualTail = [];
+        for (var li = 0; li < list.length; li++) {
+          if (list[li].isRealBlock) realHead.push(list[li]);
+          else virtualTail.push(list[li]);
+        }
+        if (realHead.length > 1) realHead.sort(compareIdleBatchMaterialOrder);
+        var ordered = virtualTail.length > 0 ? realHead.concat(virtualTail) : realHead;
+
+        var cursor = 0;
+        var nextLv = lvIdx + 1;
+        while (cursor + need <= ordered.length) {
+          var parts = ordered.slice(cursor, cursor + need);
+          cursor += need;
+
+          var mc = aggregateMergeCosts(parts);
+          totalMerges += 1;
+          typeMerges += 1;
+
+          for (var pi = 0; pi < parts.length; pi++) {
+            var pNode = parts[pi];
+            if (pNode.isRealBlock) {
+              consumedIdSet.add(pNode.id);
+              consumedSpecs.push({ id: pNode.id, type: pNode.type, level: pNode.level });
+              consumedByLevel[pNode.level] = (consumedByLevel[pNode.level] || 0) + 1;
+              typeConsumedReal += 1;
+            } else {
+              pNode.consumedInChain = true;
+              createdByLevel[pNode.level] = Math.max(0, (createdByLevel[pNode.level] || 0) - 1);
+            }
+          }
+
+          var vNode = {
+            id: null,
+            isRealBlock: false,
+            type: typeKey,
+            level: nextLv,
+            scrapTier: mc.topTier,
+            investedCost: mc.sumCost,
+            investedCosts: mc.mergedCosts,
+            isRealDrop: mc.anyReal,
+            consumedInChain: false
+          };
+          allVirtualCreated.push(vNode);
+          createdByLevel[nextLv] = (createdByLevel[nextLv] || 0) + 1;
+
+          if (nextLv < effectiveMaxLevel) {
+            if (!byLvMap[nextLv]) byLvMap[nextLv] = [];
+            byLvMap[nextLv].push(vNode);
+          }
+        }
+      }
+
+      if (typeMerges > 0) {
+        var spec = ns.CONFIG.BLOCK_TYPES[typeKey];
+        var finalTypeCreated = 0;
+        var createdList = [];
+        var cLevels = Object.keys(createdByLevel).map(Number).sort(function (a, b) { return b - a; });
+        for (var cl = 0; cl < cLevels.length; cl++) {
+          var cLv = cLevels[cl];
+          if (createdByLevel[cLv] > 0) {
+            finalTypeCreated += createdByLevel[cLv];
+            createdList.push({ level: cLv, count: createdByLevel[cLv] });
+          }
+        }
+        var consumedList = [];
+        var inLevels = Object.keys(consumedByLevel).map(Number).sort(function (a, b) { return a - b; });
+        for (var il = 0; il < inLevels.length; il++) {
+          var iLv = inLevels[il];
+          if (consumedByLevel[iLv] > 0) {
+            consumedList.push({ level: iLv, count: consumedByLevel[iLv] });
+          }
+        }
+        typeSummaries.push({
+          type: typeKey,
+          label: spec ? spec.label : typeKey,
+          color: spec ? spec.color : '#38BDF8',
+          merges: typeMerges,
+          consumedCount: typeConsumedReal,
+          createdCount: finalTypeCreated,
+          netRemoved: typeConsumedReal - finalTypeCreated,
+          consumedList: consumedList,
+          createdList: createdList
+        });
+      }
+    }
+
+    var finalCreated = [];
+    var postMergeMaxLv = nonParticipatingMaxLv;
+    for (var vi = 0; vi < allVirtualCreated.length; vi++) {
+      var vc = allVirtualCreated[vi];
+      if (!vc.consumedInChain) {
+        finalCreated.push(vc);
+        if (vc.level > postMergeMaxLv) postMergeMaxLv = vc.level;
+      }
+    }
+
+    var blockedByForgeOnly = false;
+    if (totalMerges === 0) {
+      var fkKeys = Object.keys(forgeCappedCounts);
+      for (var fi = 0; fi < fkKeys.length; fi++) {
+        if (forgeCappedCounts[fkKeys[fi]] >= need) {
+          blockedByForgeOnly = true;
+          break;
+        }
+      }
+    }
+
+    var coreLevelAfter = Math.max(coreLevelBefore, Math.min(globalMax, postMergeMaxLv));
+    var netRemovedCount = consumedSpecs.length - finalCreated.length;
+
+    return {
+      profileId: profileId,
+      saveVersion: saveVersion,
+      forgeLevel: forgeLevel,
+      forgeMaxLevel: forge.maxBlockLevel,
+      effectiveMaxLevel: effectiveMaxLevel,
+      mergeCountNeed: need,
+      totalMerges: totalMerges,
+      consumedCount: consumedSpecs.length,
+      createdCount: finalCreated.length,
+      netRemovedCount: netRemovedCount,
+      consumedSpecs: consumedSpecs,
+      consumedIdSet: consumedIdSet,
+      finalCreated: finalCreated,
+      typeSummaries: typeSummaries,
+      blockedByForgeOnly: blockedByForgeOnly,
+      coreLevelBefore: coreLevelBefore,
+      coreLevelAfter: coreLevelAfter
+    };
+  };
+
+  Hangar.prototype._getIdlePlainBatchPlan = function () {
+    var p = this.profile;
+    if (!p) return this._planIdlePlainBatchMerge(null);
+    var tiers = ns.CONFIG.BLOCK_TIERS;
+    var owned = Array.isArray(p.ownedBlocks) ? p.ownedBlocks : [];
+    var bp = Array.isArray(p.blueprint) ? p.blueprint : [];
+    var key = String(p.profileId || '') + '|' +
+      String(p.saveVersion || 0) + '|' +
+      String(p.forgeLevel || 1) + '|' +
+      String(owned.length) + '|' +
+      String(bp.length) + '|' +
+      String(tiers.MERGE_COUNT || 3) + '|' +
+      String(tiers.MAX_LEVEL || 13);
+
+    var cache = this._idleBatchPlanCache;
+    if (cache && cache.key === key && cache.ownedRef === owned && cache.bpRef === bp) {
+      return cache.plan;
+    }
+    var plan = this._planIdlePlainBatchMerge(p);
+    this._idleBatchPlanCache = {
+      key: key,
+      ownedRef: owned,
+      bpRef: bp,
+      plan: plan
+    };
+    return plan;
+  };
+
+  Hangar.prototype.batchMergeNormalBlocks = function (authorizedPlan) {
+    if (this._batchMergeInFlight) return 0;
+    var plan = authorizedPlan || this._getIdlePlainBatchPlan();
+    if (!plan || plan.totalMerges <= 0) {
+      if (plan && plan.blockedByForgeOnly) {
+        this._showToast('已达当前锻造炉上限 Lv.' + plan.forgeMaxLevel);
+      } else {
+        this._showToast('同类型、同等级需凑齐 ' + (plan ? plan.mergeCountNeed : 3) + ' 件闲置白板');
+      }
       return 0;
     }
 
-    var finalOwned = [];
-    for (var oi = 0; oi < owned.length; oi++) {
-      if (!consumedIds.has(owned[oi].id)) {
-        finalOwned.push(owned[oi]);
-      }
-    }
-    for (var ni = 0; ni < createdBlocks.length; ni++) {
-      if (!consumedIds.has(createdBlocks[ni].id)) {
-        finalOwned.push(createdBlocks[ni]);
-      }
-    }
-    ship.setOwnedBlocks(finalOwned);
-    if (consumedIds.has(this.selectedBlockId)) {
-      this.selectedBlockId = (lastMergedId && !consumedIds.has(lastMergedId)) ? lastMergedId : null;
-    }
+    this._batchMergeInFlight = true;
+    try {
+      var self = this;
+      this._opSeq = (this._opSeq || 0) + 1;
+      var opId = 'batch_merge_' + (this._tabId || 'tab') + '_' + Date.now().toString(36) + '_' + this._opSeq;
+      var undoSnap = this._captureMergeSnapshot();
+      var undoProfileId = this.profile ? this.profile.profileId : plan.profileId;
 
-    var saveRes = this._saveProfile();
-    if (saveRes && !saveRes.ok) {
-      this._restoreMergeSnapshot(snap);
-      this._showToast(saveRes.error || '存档写入冲突或被锁定，一键合成未生效，请重试');
+      var commitRes = this._commitProfileMutation(function (baseProfile) {
+        if (!baseProfile) {
+          return { ok: false, status: 'error', error: '档案状态无效' };
+        }
+        if (!Array.isArray(baseProfile.committedOps)) baseProfile.committedOps = [];
+        if (baseProfile.committedOps.indexOf(opId) !== -1) {
+          return {
+            ok: true,
+            skip: true,
+            status: 'already_committed',
+            result: {
+              opId: opId,
+              totalMerges: plan.totalMerges,
+              netRemovedCount: plan.netRemovedCount,
+              createdSummary: [],
+              createdIds: [],
+              coreLevelBefore: plan.coreLevelBefore,
+              coreLevelAfter: plan.coreLevelAfter
+            }
+          };
+        }
+
+        var baseForgeLevel = Math.max(1, Math.floor(baseProfile.forgeLevel || 1));
+        if (baseForgeLevel !== plan.forgeLevel) {
+          return {
+            ok: false,
+            status: 'plan_stale',
+            error: '库存已变化，已刷新合成结果，请重新点击。'
+          };
+        }
+
+        var baseOwned = Array.isArray(baseProfile.ownedBlocks) ? baseProfile.ownedBlocks : [];
+        var basePlacedIds = getProfilePlacedBlockIdSet(baseProfile);
+        var baseOwnedMap = new Map();
+        for (var oi = 0; oi < baseOwned.length; oi++) {
+          if (baseOwned[oi] && baseOwned[oi].id) {
+            baseOwnedMap.set(baseOwned[oi].id, baseOwned[oi]);
+          }
+        }
+
+        // Strict material-level authorization: only the exact planned IDs are authorized.
+        // Never backfill from newly dropped/crafted blocks if any planned item changed.
+        for (var ci = 0; ci < plan.consumedSpecs.length; ci++) {
+          var specItem = plan.consumedSpecs[ci];
+          var liveBlk = baseOwnedMap.get(specItem.id);
+          if (!liveBlk ||
+              liveBlk.type !== specItem.type ||
+              Math.floor(liveBlk.level || 1) !== specItem.level ||
+              !!liveBlk.locked ||
+              basePlacedIds.has(liveBlk.id) ||
+              ns.CONFIG.isUniqueBlock(liveBlk.type) ||
+              (Array.isArray(liveBlk.affixes) && liveBlk.affixes.length > 0)) {
+            return {
+              ok: false,
+              status: 'plan_stale',
+              error: '库存已变化，已刷新合成结果，请重新点击。'
+            };
+          }
+        }
+
+        var finalOwned = [];
+        for (var ki = 0; ki < baseOwned.length; ki++) {
+          var curBlk = baseOwned[ki];
+          if (curBlk && !plan.consumedIdSet.has(curBlk.id)) {
+            finalOwned.push(curBlk);
+          }
+        }
+
+        if (typeof baseProfile.nextBlockId !== 'number' || !isFinite(baseProfile.nextBlockId) || baseProfile.nextBlockId < 1) {
+          baseProfile.nextBlockId = 1;
+        }
+        var createdIds = [];
+        for (var ni = 0; ni < plan.finalCreated.length; ni++) {
+          var fc = plan.finalCreated[ni];
+          var newId = 'b' + (baseProfile.nextBlockId++);
+          createdIds.push(newId);
+          finalOwned.push({
+            id: newId,
+            type: fc.type,
+            level: fc.level,
+            scrapTier: fc.scrapTier,
+            investedCost: fc.investedCost,
+            investedCosts: cloneProfileData(fc.investedCosts),
+            affixes: [],
+            isRealDrop: !!fc.isRealDrop,
+            locked: false
+          });
+        }
+
+        baseProfile.ownedBlocks = finalOwned;
+        syncBlueprintCoreLevel(baseProfile.blueprint, baseProfile.forgeLevel, baseProfile.ownedBlocks);
+
+        baseProfile.committedOps.push(opId);
+        if (baseProfile.committedOps.length > MAX_COMMITTED_OPS) {
+          var evictedOps = baseProfile.committedOps.slice(0, baseProfile.committedOps.length - MAX_COMMITTED_OPS);
+          for (var eoi = 0; eoi < evictedOps.length; eoi++) {
+            self._removeCraftEventRecord(baseProfile.profileId, evictedOps[eoi]);
+          }
+          baseProfile.committedOps = baseProfile.committedOps.slice(baseProfile.committedOps.length - MAX_COMMITTED_OPS);
+        }
+
+        return {
+          ok: true,
+          candidate: baseProfile,
+          result: {
+            opId: opId,
+            totalMerges: plan.totalMerges,
+            netRemovedCount: plan.netRemovedCount,
+            createdIds: createdIds,
+            coreLevelBefore: plan.coreLevelBefore,
+            coreLevelAfter: plan.coreLevelAfter
+          }
+        };
+      }, { expectedProfileId: plan.profileId });
+
+      if (!commitRes.ok) {
+        this._invalidateIdleBatchPlan();
+        if (commitRes.status === 'plan_stale') {
+          var remoteRaw = this._readRemoteProfileRaw();
+          var parsedRemote = remoteRaw ? this._parseProfileObject(remoteRaw) : null;
+          if (parsedRemote && parsedRemote.profileId === undoProfileId) {
+            this.profile = parsedRemote;
+            this._loadedSaveVersion = parsedRemote.saveVersion || 0;
+          }
+          this.render();
+          this._showToast('库存已变化，已刷新合成结果，请重新点击。');
+          return 0;
+        }
+        if (commitRes.status === 'locked') {
+          this._showToast('另一标签页正在写入存档，一键合成未生效，请稍后重试');
+        } else {
+          this._showToast(commitRes.error || '存档写入失败，已保留原库存，请重试');
+        }
+        return 0;
+      }
+
+      this._invalidateIdleBatchPlan();
+      if (plan.consumedIdSet.has(this.selectedBlockId)) {
+        this.selectedBlockId = null;
+      }
+
+      var resInfo = commitRes.result || {};
+      var createdIdsArr = Array.isArray(resInfo.createdIds) ? resInfo.createdIds : [];
+      if (commitRes.status !== 'already_committed') {
+        this._lastBatchMergeUndo = {
+          snap: undoSnap,
+          profileId: undoProfileId,
+          createdIds: createdIdsArr.slice(),
+          consumedIds: Array.from(plan.consumedIdSet),
+          expiresAt: Date.now() + 5000
+        };
+      }
+
+      ns.Audio.playMerge();
       this.render();
-      return 0;
+
+      var rewardParts = [];
+      for (var tsIdx = 0; tsIdx < plan.typeSummaries.length; tsIdx++) {
+        var ts = plan.typeSummaries[tsIdx];
+        for (var clIdx = 0; clIdx < ts.createdList.length; clIdx++) {
+          var cr = ts.createdList[clIdx];
+          rewardParts.push('Lv.' + cr.level + ' ' + ts.label + ' ×' + cr.count);
+        }
+      }
+      var msg = '合成 ' + plan.totalMerges + ' 次，库存减少 ' + plan.netRemovedCount + ' 件。' +
+        (rewardParts.length > 0 ? '获得 ' + rewardParts.join('、') + '。' : '');
+      if (plan.coreLevelAfter > plan.coreLevelBefore) {
+        msg += ' 核心同步升至 Lv.' + plan.coreLevelAfter + '。';
+      }
+
+      this._showToast(msg, commitRes.status !== 'already_committed' ? {
+        durationMs: 5000,
+        actionLabel: '撤销',
+        onAction: function () {
+          self.undoLastBatchMerge();
+        }
+      } : { durationMs: 3600 });
+
+      return plan.totalMerges;
+    } finally {
+      this._batchMergeInFlight = false;
     }
-    ns.Audio.playMerge();
-    this._showToast('已一键合成 ' + count + ' 组纯白板方块');
+  };
+
+  Hangar.prototype.undoLastBatchMerge = function () {
+    var undo = this._lastBatchMergeUndo;
+    if (!undo || !undo.snap || Date.now() > undo.expiresAt) {
+      this._lastBatchMergeUndo = null;
+      this._showToast('撤销已过期或不可用');
+      return false;
+    }
+    this._lastBatchMergeUndo = null;
+
+    var commitRes = this._commitProfileMutation(function (baseProfile) {
+      if (!baseProfile || baseProfile.profileId !== undo.profileId) {
+        return { ok: false, status: 'undo_invalid', error: '档案已切换，无法撤销' };
+      }
+      var owned = Array.isArray(baseProfile.ownedBlocks) ? baseProfile.ownedBlocks : [];
+      var placedIds = getProfilePlacedBlockIdSet(baseProfile);
+      var ownedMap = new Map();
+      for (var i = 0; i < owned.length; i++) {
+        if (owned[i] && owned[i].id) ownedMap.set(owned[i].id, owned[i]);
+      }
+      for (var ci = 0; ci < undo.createdIds.length; ci++) {
+        var cid = undo.createdIds[ci];
+        var blk = ownedMap.get(cid);
+        if (!blk || blk.locked || placedIds.has(cid)) {
+          return { ok: false, status: 'undo_invalid', error: '产物状态已发生变化，无法撤销' };
+        }
+      }
+      for (var oi = 0; oi < undo.consumedIds.length; oi++) {
+        if (ownedMap.has(undo.consumedIds[oi])) {
+          return { ok: false, status: 'undo_invalid', error: '库存状态已发生变化，无法撤销' };
+        }
+      }
+
+      baseProfile.ownedBlocks = cloneProfileData(undo.snap.ownedBlocks);
+      baseProfile.blueprint = cloneProfileData(undo.snap.blueprint);
+      baseProfile.nextBlockId = undo.snap.nextBlockId;
+      syncBlueprintCoreLevel(baseProfile.blueprint, baseProfile.forgeLevel, baseProfile.ownedBlocks);
+      return { ok: true, candidate: baseProfile };
+    }, { expectedProfileId: undo.profileId });
+
+    if (!commitRes.ok) {
+      this._showToast(commitRes.error || '撤销失败，库存已发生变动');
+      return false;
+    }
+
+    this._lastBatchMergeUndo = null;
+    this._invalidateIdleBatchPlan();
+    this.selectedBlockId = undo.snap.selectedBlockId;
+    ns.Audio.playPlace();
     this.render();
-    return count;
+    this._showToast('已撤销上次一键合成');
+    return true;
   };
 
   Hangar.prototype._commitMerge = function (ctx, chosenAffixes, opts) {
@@ -16195,21 +16718,10 @@ window.CoreGrid = window.CoreGrid || {};
       }
     }
 
-    var mergedCosts = {};
-    var anyReal = false;
-    for (var i = 0; i < liveParticipants.length; i++) {
-      var pt = liveParticipants[i];
-      var ptCosts = normalizeBlockInvestedCosts(pt);
-      for (var t = 1; t <= 6; t++) {
-        var tk = String(t);
-        if (ptCosts[tk]) {
-          mergedCosts[tk] = (mergedCosts[tk] || 0) + ptCosts[tk];
-        }
-      }
-      if (pt.isRealDrop) anyReal = true;
-    }
-    var costSummary = sumInvestedCostsMap(mergedCosts);
-    var sumCost = costSummary.total;
+    var costSummary = aggregateMergeCosts(liveParticipants);
+    var mergedCosts = costSummary.mergedCosts;
+    var anyReal = costSummary.anyReal;
+    var sumCost = costSummary.sumCost;
     var topTier = costSummary.topTier;
 
     var finalAffixes = sanitizeAffixes(chosenAffixes);
@@ -16642,8 +17154,15 @@ window.CoreGrid = window.CoreGrid || {};
     );
 
     if (this.dom.normalMergePreview) {
+      var placedTargetBlk = null;
+      for (var ptIdx = 0; ptIdx < selectedBlocks.length; ptIdx++) {
+        if (placedSet.has(selectedBlocks[ptIdx].id)) {
+          placedTargetBlk = selectedBlocks[ptIdx];
+          break;
+        }
+      }
       var destHtml = hasPlacedSel
-        ? '<span class="nm-preview-dest">原地留在蓝图升级</span>'
+        ? '<span class="nm-preview-dest">原位升阶（保留目标 ID ' + escapeHtml(placedTargetBlk ? placedTargetBlk.id : '') + ' 与蓝图坐标，一次升一级）</span>'
         : '<span class="nm-preview-dest is-idle">新装备存入方块库</span>';
       var affixSummaryHtml = '';
       if (poolAffixes.length === 0) {
@@ -19447,19 +19966,22 @@ window.CoreGrid = window.CoreGrid || {};
     this._consumeDirtyScrapTiers();
   };
 
-  Hangar.prototype._getActionBarUpgradeInfo = function (blk, mergeGroups) {
+  Hangar.prototype._getActionBarUpgradeInfo = function (blk, mergeGroups, isPlaced) {
     if (!blk || blk.level >= ns.CONFIG.BLOCK_TIERS.MAX_LEVEL) return null;
     var lv = blk.level || 1;
     if (ns.CONFIG.isUniqueBlock(blk.type)) {
       var uMerge = this._getUniqueMergeInfo(blk, { countOnly: true });
+      var uPrefix = isPlaced ? '⬆ 原位升阶 L' : '⬆ 升阶 L';
       return {
         kind: 'unique',
         blockId: blk.id,
-        label: '⬆ 升阶 L' + lv + '→L' + (lv + 1) + (uMerge.blockedByForge ? ' (需升炉)' : (!uMerge.canMergeNow ? ' (' + uMerge.availableCount + '/' + uMerge.needCount + ')' : '')),
+        label: uPrefix + lv + '→L' + (lv + 1) + (uMerge.blockedByForge ? ' (需升炉)' : (!uMerge.canMergeNow ? ' (' + uMerge.availableCount + '/' + uMerge.needCount + ')' : '')),
         disabled: !uMerge.canMergeNow,
         title: uMerge.blockedByForge
           ? ('当前锻造炉上限 Lv.' + uMerge.forgeMaxLevel + '，请先升级锻造炉')
-          : (uMerge.canMergeNow ? '点击自选消耗材料升阶' : ('需闲置 Lv.' + lv + '+ 方块 ×' + uMerge.needCount + '（当前 ' + uMerge.availableCount + '/' + uMerge.needCount + '）'))
+          : (uMerge.canMergeNow
+            ? (isPlaced ? ('原位升阶（保留装备 ID ' + blk.id + ' 与蓝图位置），消耗 ' + uMerge.needCount + ' 件闲置 Lv.' + lv + '+ 材料') : '点击自选消耗材料升阶')
+            : ('需闲置 Lv.' + lv + '+ 方块 ×' + uMerge.needCount + '（当前 ' + uMerge.availableCount + '/' + uMerge.needCount + '）'))
       };
     }
     var mergeCount = Math.max(2, Math.floor(ns.CONFIG.BLOCK_TIERS.MERGE_COUNT || 3));
@@ -19467,15 +19989,24 @@ window.CoreGrid = window.CoreGrid || {};
       for (var i = 0; i < mergeGroups.length; i++) {
         var g = mergeGroups[i];
         if (g.type === blk.type && g.level === lv) {
+          var canPlacedNow = isPlaced ? (!g.blockedByForge && g.idle.length >= mergeCount - 1) : g.canMergeNow;
+          var labelStr = isPlaced
+            ? ('⬆ 原位升阶 L' + lv + '→L' + (lv + 1) + (g.blockedByForge ? ' (需升炉)' : (!canPlacedNow ? ' (需闲置材料)' : '')))
+            : ('⬆ ' + mergeCount + '合1 L' + lv + '→L' + (lv + 1) + (g.blockedByForge ? ' (需升炉)' : (!canPlacedNow ? ' (需卸下)' : '')));
+          var titleStr = g.blockedByForge
+            ? '当前锻造炉上限已满，请先升级锻造炉'
+            : (isPlaced
+              ? (canPlacedNow
+                ? ('原位升阶：保留装备 ID ' + blk.id + ' 与蓝图坐标，消耗 ' + (mergeCount - 1) + ' 件闲置 Lv.' + lv + ' 同类材料升至 Lv.' + (lv + 1))
+                : ('需至少 ' + (mergeCount - 1) + ' 件同级闲置同类材料方可原位升阶'))
+              : (canPlacedNow ? ('立即消耗同级材料升阶至 Lv.' + (lv + 1)) : '请先从蓝图卸下多余同级方块'));
           return {
             kind: 'normal',
             type: blk.type,
             level: lv,
-            label: '⬆ ' + mergeCount + '合1 L' + lv + '→L' + (lv + 1) + (g.blockedByForge ? ' (需升炉)' : (!g.canMergeNow ? ' (需卸下)' : '')),
-            disabled: !g.canMergeNow,
-            title: g.blockedByForge
-              ? '当前锻造炉上限已满，请先升级锻造炉'
-              : (g.canMergeNow ? ('立即消耗同级材料升阶至 Lv.' + (lv + 1)) : '请先从蓝图卸下多余同级方块')
+            label: labelStr,
+            disabled: !canPlacedNow,
+            title: titleStr
           };
         }
       }
@@ -19498,7 +20029,7 @@ window.CoreGrid = window.CoreGrid || {};
         var stats = ns.CONFIG.getBlockStats(placed.type, placed.level || 1, affixes);
         var refundInfo = ownedBlk ? this._getDismantleRefundInfo(ownedBlk) : null;
         var tierCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[placed.level || 1] || '#94A3B8';
-        var placedUp = ownedBlk ? this._getActionBarUpgradeInfo(ownedBlk, mergeGroups) : null;
+        var placedUp = ownedBlk ? this._getActionBarUpgradeInfo(ownedBlk, mergeGroups, true) : null;
         var isPlacedLocked = !!(ownedBlk && ownedBlk.locked);
 
         bar.classList.remove('is-hidden');
@@ -20080,13 +20611,14 @@ window.CoreGrid = window.CoreGrid || {};
     var maxLevel = ns.CONFIG.BLOCK_TIERS.MAX_LEVEL;
     var mergeGroups = this._getMergeGroups();
     var mergeCount = Math.max(2, Math.floor(ns.CONFIG.BLOCK_TIERS.MERGE_COUNT || 3));
-    var maxAffixes = (ns.CONFIG.AFFIXES && ns.CONFIG.AFFIXES.MAX_AFFIXES) || 4;
     var readyChipsHtml = '';
     var blockedChipsHtml = '';
     var readyCount = 0;
     var blockedCount = 0;
-    var batchNormalCount = 0;
     var uniqueMergeIds = [];
+
+    var idlePlan = this._getIdlePlainBatchPlan();
+    this._renderedIdleBatchPlan = idlePlan;
 
     var idleUnlockedByLevel = new Array(maxLevel + 2);
     for (var li = 0; li < idleUnlockedByLevel.length; li++) idleUnlockedByLevel[li] = 0;
@@ -20160,37 +20692,89 @@ window.CoreGrid = window.CoreGrid || {};
       if (grp.canMergeNow) {
         readyChipsHtml += nChipHtml;
         readyCount += 1;
-        var builtCtx = this._buildNormalMergeContext(grp.type, grp.level, { plainOnly: true });
-        if (builtCtx.ok && builtCtx.ctx.candidateAffixes.length <= maxAffixes) {
-          batchNormalCount += 1;
-        }
       } else {
         blockedChipsHtml += nChipHtml;
         blockedCount += 1;
       }
     }
 
-    var mergeBarHtml = '';
-    if (readyCount > 0 || blockedCount > 0) {
-      var batchBtnHtml = batchNormalCount >= 2
-        ? '<button class="merge-chip merge-chip-batch" type="button" data-merge-batch="1" title="仅自动完成纯白板（未锁定）普通方块 ' + mergeCount + ' 合 1，含词缀与已锁定方块将自动跳过">⚡ 一键合白板 (' + batchNormalCount + ')</button>'
-        : '';
-      var toggleBlockedHtml = blockedCount > 0
-        ? '<button class="merge-toggle-blocked" type="button" data-toggle-blocked-merges="1">未就绪 (' + blockedCount + ') ' + (this.showBlockedMerges ? '▾' : '▸') + '</button>'
-        : '';
-      var readyOrEmptyHtml = readyChipsHtml || '<span class="rack-merge-none">暂无可立即升阶项</span>';
-      var blockedDrawerHtml = (this.showBlockedMerges && blockedCount > 0)
-        ? '<div class="rack-merge-blocked-list">' + blockedChipsHtml + '</div>'
-        : '';
-      mergeBarHtml =
-        '<div class="rack-merge-bar">' +
-        '<span class="rack-merge-bar-label">升阶</span>' +
-        batchBtnHtml +
-        readyOrEmptyHtml +
-        toggleBlockedHtml +
-        blockedDrawerHtml +
+    var batchCanRun = idlePlan && idlePlan.totalMerges >= 1;
+    var batchBtnLabel = batchCanRun
+      ? ('⚡ 一键合闲置白板 · ' + idlePlan.totalMerges + ' 次')
+      : '⚡ 一键合闲置白板';
+    var batchMetaHtml = '';
+    if (batchCanRun) {
+      batchMetaHtml =
+        '<span class="batch-merge-meta">库存将减少 <b>' + idlePlan.netRemovedCount + '</b> 件 · 范围：全部闲置库存</span>' +
+        '<button class="merge-toggle-blocked batch-detail-toggle" type="button" data-toggle-batch-detail="1">' +
+        '查看详情 ' + (this.showBatchMergeDetail ? '▾' : '▸') +
+        '</button>';
+    } else if (idlePlan && idlePlan.blockedByForgeOnly) {
+      batchMetaHtml =
+        '<span class="batch-merge-meta is-muted">已达当前锻造炉上限 Lv.' + idlePlan.forgeMaxLevel + ' · 范围：全部闲置库存</span>';
+    } else {
+      batchMetaHtml =
+        '<span class="batch-merge-meta is-muted">同类型、同等级需凑齐 ' + (idlePlan ? idlePlan.mergeCountNeed : mergeCount) + ' 件 · 范围：全部闲置库存</span>';
+    }
+
+    var batchDetailHtml = '';
+    if (batchCanRun && this.showBatchMergeDetail) {
+      var detailRowsHtml = '';
+      for (var tsIdx = 0; tsIdx < idlePlan.typeSummaries.length; tsIdx++) {
+        var ts = idlePlan.typeSummaries[tsIdx];
+        var inStrs = [];
+        for (var ii = 0; ii < ts.consumedList.length; ii++) {
+          inStrs.push(ts.consumedList[ii].count + ' 件 Lv.' + ts.consumedList[ii].level);
+        }
+        var outStrs = [];
+        for (var oi2 = 0; oi2 < ts.createdList.length; oi2++) {
+          outStrs.push(ts.createdList[oi2].count + ' 件 Lv.' + ts.createdList[oi2].level);
+        }
+        detailRowsHtml +=
+          '<div class="batch-merge-detail-row">' +
+          '<span style="color:' + ts.color + ';font-weight:700">' + escapeHtml(ts.label) + '</span>：' +
+          '<span>' + inStrs.join(' + ') + '</span> → <b style="color:#00FF9D">' + outStrs.join(' + ') + '</b>' +
+          '</div>';
+      }
+      if (idlePlan.coreLevelAfter > idlePlan.coreLevelBefore) {
+        detailRowsHtml +=
+          '<div class="batch-merge-detail-row is-core">核心等级同步：Lv.' + idlePlan.coreLevelBefore + ' → <b style="color:#00F0FF">Lv.' + idlePlan.coreLevelAfter + '</b></div>';
+      }
+      batchDetailHtml =
+        '<div class="batch-merge-detail">' +
+        detailRowsHtml +
+        '<div class="batch-merge-detail-note">想留作限定升阶材料的方块，请先锁定。舰上装备、锁定、带词缀与限定装备均不参与。</div>' +
         '</div>';
     }
+
+    var batchWrapHtml =
+      '<div class="batch-merge-wrap">' +
+      '<button class="merge-chip merge-chip-batch" type="button" data-merge-batch="1"' +
+      (batchCanRun ? '' : ' disabled') +
+      ' title="仅合成闲置、未锁、无词缀的普通方块；想留作限定升阶材料的方块请先锁定">' +
+      batchBtnLabel +
+      '</button>' +
+      batchMetaHtml +
+      batchDetailHtml +
+      '</div>';
+
+    var toggleBlockedHtml = blockedCount > 0
+      ? '<button class="merge-toggle-blocked" type="button" data-toggle-blocked-merges="1">未就绪 (' + blockedCount + ') ' + (this.showBlockedMerges ? '▾' : '▸') + '</button>'
+      : '';
+    var readyOrEmptyHtml = readyChipsHtml || ((blockedCount > 0) ? '<span class="rack-merge-none">暂无可立即手动升阶项</span>' : '');
+    var blockedDrawerHtml = (this.showBlockedMerges && blockedCount > 0)
+      ? '<div class="rack-merge-blocked-list">' + blockedChipsHtml + '</div>'
+      : '';
+
+    var manualRowHtml = (readyCount > 0 || blockedCount > 0)
+      ? '<div class="rack-merge-manual-row"><span class="rack-merge-bar-label">升阶</span>' + readyOrEmptyHtml + toggleBlockedHtml + '</div>' + blockedDrawerHtml
+      : '';
+
+    var mergeBarHtml =
+      '<div class="rack-merge-bar">' +
+      batchWrapHtml +
+      manualRowHtml +
+      '</div>';
 
     return {
       html: mergeBarHtml,
