@@ -2303,10 +2303,47 @@ body {
   box-shadow: 0 0 14px rgba(0, 240, 255, 0.5);
 }
 
+.touch-joystick.joy-hand-right {
+  left: auto;
+  right: 84px;
+}
+
+.touch-joystick.joy-size-sm .touch-joystick-base {
+  width: 92px;
+  height: 92px;
+}
+
+.touch-joystick.joy-size-sm .touch-joystick-thumb {
+  width: 36px;
+  height: 36px;
+}
+
+.touch-joystick.joy-size-lg .touch-joystick-base {
+  width: 138px;
+  height: 138px;
+}
+
+.touch-joystick.joy-size-lg .touch-joystick-thumb {
+  width: 54px;
+  height: 54px;
+}
+
+.touch-joystick.is-follow-mode {
+  display: none !important;
+}
+
+.touch-joystick.is-fixed.is-idle {
+  display: block;
+  opacity: 0.55;
+}
+
 @media (pointer: coarse) {
   .touch-joystick.is-idle {
     display: block;
     opacity: 0.36;
+  }
+  .touch-joystick.is-fixed.is-idle {
+    opacity: 0.55;
   }
   .hint-kbd {
     display: none;
@@ -2355,31 +2392,196 @@ body {
   padding: 4px 10px;
 }
 
+.btn-act-place {
+  border-color: rgba(0, 255, 157, 0.65);
+  color: var(--emerald);
+  background: rgba(0, 255, 157, 0.12);
+  font-weight: 700;
+}
+
+.btn-act-place:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
 .btn-act-dismantle {
   border-color: rgba(255, 42, 95, 0.45);
   color: #FF8AA5;
   background: rgba(255, 42, 95, 0.08);
 }
 
-@media (max-width: 640px) {
-  .overlay {
-    padding: 8px;
-    align-items: flex-start;
+.hangar-mobile-nav {
+  display: none;
+}
+
+.mobile-nav-btn {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 15, 32, 0.85);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.mobile-nav-btn.is-active {
+  border-color: var(--cyan);
+  background: rgba(0, 240, 255, 0.14);
+  color: #ffffff;
+  box-shadow: inset 0 -2px 0 var(--cyan);
+}
+
+[data-hangar-touch-mode="tap"] .rack-block {
+  touch-action: pan-y;
+}
+
+[data-hangar-touch-mode="drag"] .rack-block {
+  touch-action: none;
+}
+
+@media (max-width: 768px) {
+  #overlay-hangar {
+    padding: 0;
+    align-items: stretch;
+    overflow: hidden;
   }
-  .hangar-panel {
-    padding: 12px 10px;
-    max-height: calc(100vh - 16px);
+  #overlay-hangar .hangar-panel {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: max(8px, env(safe-area-inset-top)) 8px max(8px, env(safe-area-inset-bottom));
+    border-left: none;
+    border-right: none;
+  }
+  .hangar-header {
+    gap: 6px;
+    margin-bottom: 6px;
+    padding-bottom: 6px;
+  }
+  .hangar-tag {
+    display: none;
   }
   .hangar-title {
-    font-size: 18px;
+    font-size: 16px;
   }
-  .hangar-left {
+  .hangar-top-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .hstat {
+    padding: 4px 6px;
+  }
+  .hstat-label {
+    font-size: 9px;
+  }
+  .hstat-val {
+    font-size: 12px;
+  }
+  .hangar-scrap-bar {
+    margin-bottom: 6px;
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+  .hangar-mobile-nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-bottom: 6px;
+    flex-shrink: 0;
+  }
+  .hangar-body {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 6px;
+    overflow: hidden;
+  }
+  .hangar-panel[data-mobile-tab="build"] .hangar-left {
+    flex: 0 0 auto;
+    padding: 6px 8px;
+  }
+  .hangar-panel[data-mobile-tab="build"] .hangar-right {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 8px;
+    gap: 8px;
+  }
+  .hangar-panel[data-mobile-tab="build"] .rack-grid {
+    max-height: none;
+    overflow-y: visible;
+    padding-right: 0;
+    gap: 6px;
+  }
+  .hangar-panel[data-mobile-tab="build"] #hangar-lower-tabs,
+  .hangar-panel[data-mobile-tab="build"] .lower-panel {
+    display: none !important;
+  }
+  .hangar-panel[data-mobile-tab="campaign"] .hangar-left,
+  .hangar-panel[data-mobile-tab="campaign"] #hangar-forge-bar,
+  .hangar-panel[data-mobile-tab="campaign"] .hangar-right > .section-label,
+  .hangar-panel[data-mobile-tab="campaign"] #hangar-module-rack {
+    display: none !important;
+  }
+  .hangar-panel[data-mobile-tab="campaign"] .hangar-right {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
     padding: 8px;
   }
   .hangar-grid {
-    --cell-size: clamp(30px, calc((100vw - 56px) / var(--grid-size, 7)), 44px);
-    padding: 5px;
+    --cell-size: clamp(26px, min(calc((100vw - 44px) / var(--grid-size, 7)), calc((38dvh - 48px) / var(--grid-size, 7))), 42px);
+    padding: 4px;
     gap: 2px;
+  }
+  .grid-bottom-bar {
+    padding-top: 5px;
+    gap: 4px;
+  }
+  .dismantle-zone {
+    padding: 4px 6px;
+    font-size: 10px;
+  }
+  .block-action-bar {
+    margin-top: 5px;
+    padding: 6px 8px;
+    gap: 4px;
+  }
+  .hangar-footer {
+    flex-shrink: 0;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 6px;
+  }
+  .hangar-launch-target {
+    font-size: 11px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #btn-launch {
+    flex-shrink: 0;
+    width: auto;
+    padding: 9px 14px;
+    font-size: 12.5px;
+  }
+}
+
+@media (max-width: 640px) {
+  .overlay:not(#overlay-hangar) {
+    padding: 8px;
+    align-items: flex-start;
   }
   .grid-cell .cell-label {
     font-size: 9px;
@@ -2387,48 +2589,39 @@ body {
   .grid-cell .cell-sub {
     font-size: 8px;
   }
-  .hangar-footer {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-  }
-  #btn-launch {
-    width: 100%;
-    padding: 12px 16px;
-    font-size: 14px;
-  }
   .hud-top-left {
     top: max(8px, env(safe-area-inset-top));
     left: max(8px, env(safe-area-inset-left));
-    right: 116px;
-    gap: 6px;
+    right: 86px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
   }
   .hud-top-right {
     top: max(8px, env(safe-area-inset-top));
     right: max(8px, env(safe-area-inset-right));
+    width: 74px;
     flex-direction: column;
     align-items: stretch;
-    gap: 6px;
+    gap: 4px;
   }
-  .hud-card {
-    padding: 5px 8px;
-    min-width: 82px;
-  }
+  .hud-card,
   .hud-card--wide {
-    min-width: 136px;
+    padding: 4px 6px;
+    min-width: 0;
   }
   .hud-label {
-    font-size: 8.5px;
+    font-size: 8px;
   }
   .hud-value {
-    font-size: 12.5px;
+    font-size: 11.5px;
   }
   .hud-sub {
-    font-size: 9.5px;
+    font-size: 9px;
   }
   .hud-btn {
-    padding: 7px 10px;
-    font-size: 11px;
+    padding: 6px 6px;
+    font-size: 10.5px;
   }
   .boss-hud {
     top: auto;
@@ -2467,9 +2660,52 @@ body {
 }
 
 /* Settings Modal */
+#overlay-settings {
+  z-index: 35;
+}
+
 .settings-modal {
   max-width: 520px;
   width: 92vw;
+}
+
+.settings-ctrl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 0;
+  border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+.settings-ctrl-name {
+  font-size: 11px;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.settings-seg-group {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.settings-seg-btn {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(8, 15, 32, 0.8);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.settings-seg-btn.is-active {
+  border-color: var(--cyan);
+  background: rgba(0, 240, 255, 0.18);
+  color: #ffffff;
+  font-weight: 700;
 }
 
 .settings-section {
@@ -2644,6 +2880,11 @@ body {
 
       <div id="hangar-scrap-bar" class="hangar-scrap-bar"></div>
 
+      <div id="hangar-mobile-nav" class="hangar-mobile-nav">
+        <button class="mobile-nav-btn is-active" type="button" data-mobile-tab="build">装配蓝图</button>
+        <button class="mobile-nav-btn" type="button" data-mobile-tab="campaign">战役与设施</button>
+      </div>
+
       <div class="hangar-body">
         <div class="hangar-left">
           <div id="hangar-ship-tabs" class="ship-tabs is-hidden"></div>
@@ -2702,6 +2943,7 @@ body {
       <p class="modal-desc">核心阵列待命中。若主动放弃返航，未撤离的随身废料将全部丢失。</p>
       <div class="actions">
         <button id="btn-resume" class="btn-primary" type="button" style="flex:1">继续作战</button>
+        <button id="btn-pause-settings" class="btn-secondary" type="button">⚙ 操控设置</button>
         <button id="btn-pause-balance" class="btn-secondary" type="button">⚙ 数值表</button>
         <button id="btn-abort" class="btn-secondary" type="button">放弃返航</button>
       </div>
@@ -2853,6 +3095,54 @@ body {
             <div class="settings-sub">开关战斗与机库操作音效</div>
           </div>
           <button id="btn-settings-mute" class="btn-secondary" type="button">音效：开</button>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-label" style="margin-bottom:2px">手机与触控操控</div>
+        <div class="settings-sub" style="margin-bottom:8px">即时生效并保存在本地；电脑端可继续使用键鼠。</div>
+
+        <div class="settings-ctrl-row">
+          <span class="settings-ctrl-name">战斗移动方式</span>
+          <div class="settings-seg-group">
+            <button class="settings-seg-btn" type="button" data-ctrl-key="moveMode" data-ctrl-val="floating">浮动摇杆</button>
+            <button class="settings-seg-btn" type="button" data-ctrl-key="moveMode" data-ctrl-val="fixed">固定摇杆</button>
+            <button class="settings-seg-btn" type="button" data-ctrl-key="moveMode" data-ctrl-val="follow">跟手直控</button>
+          </div>
+        </div>
+
+        <div class="settings-ctrl-row">
+          <span class="settings-ctrl-name">摇杆惯用手</span>
+          <div class="settings-seg-group">
+            <button class="settings-seg-btn" type="button" data-ctrl-key="handSide" data-ctrl-val="left">左手/左下</button>
+            <button class="settings-seg-btn" type="button" data-ctrl-key="handSide" data-ctrl-val="right">右手/右下</button>
+          </div>
+        </div>
+
+        <div class="settings-ctrl-row">
+          <span class="settings-ctrl-name">操控灵敏度</span>
+          <div class="settings-seg-group">
+            <button class="settings-seg-btn" type="button" data-ctrl-key="sensitivity" data-ctrl-val="0.75">稳健</button>
+            <button class="settings-seg-btn" type="button" data-ctrl-key="sensitivity" data-ctrl-val="1">标准</button>
+            <button class="settings-seg-btn" type="button" data-ctrl-key="sensitivity" data-ctrl-val="1.35">灵敏</button>
+          </div>
+        </div>
+
+        <div class="settings-ctrl-row">
+          <span class="settings-ctrl-name">摇杆大小</span>
+          <div class="settings-seg-group">
+            <button class="settings-seg-btn" type="button" data-ctrl-key="joystickSize" data-ctrl-val="sm">小</button>
+            <button class="settings-seg-btn" type="button" data-ctrl-key="joystickSize" data-ctrl-val="md">中</button>
+            <button class="settings-seg-btn" type="button" data-ctrl-key="joystickSize" data-ctrl-val="lg">大</button>
+          </div>
+        </div>
+
+        <div class="settings-ctrl-row">
+          <span class="settings-ctrl-name">机库方块操作</span>
+          <div class="settings-seg-group">
+            <button class="settings-seg-btn" type="button" data-ctrl-key="hangarTouchMode" data-ctrl-val="tap">点选优先</button>
+            <button class="settings-seg-btn" type="button" data-ctrl-key="hangarTouchMode" data-ctrl-val="drag">直接拖拽</button>
+          </div>
         </div>
       </div>
 
@@ -5398,6 +5688,94 @@ window.CoreGrid = window.CoreGrid || {};
   // Release build: localStorage balance overrides disabled.
 
   syncDerivedTexts();
+
+  /* ---------------- Mobile & Touch Control Settings ---------------- */
+  var CONTROLS_STORAGE_KEY = 'core_port_controls_v1';
+  var DEFAULT_CONTROLS = {
+    moveMode: 'floating',
+    handSide: 'left',
+    sensitivity: 1.0,
+    joystickSize: 'md',
+    hangarTouchMode: 'tap'
+  };
+  var VALID_MOVE_MODES = { floating: true, fixed: true, follow: true };
+  var VALID_HAND_SIDES = { left: true, right: true };
+  var VALID_SENSITIVITIES = [0.75, 1.0, 1.35];
+  var VALID_JOY_SIZES = { sm: true, md: true, lg: true };
+  var VALID_HANGAR_MODES = { tap: true, drag: true };
+
+  function sanitizeControls(raw) {
+    var src = raw && typeof raw === 'object' ? raw : {};
+    var moveMode = VALID_MOVE_MODES[src.moveMode] ? src.moveMode : DEFAULT_CONTROLS.moveMode;
+    var handSide = VALID_HAND_SIDES[src.handSide] ? src.handSide : DEFAULT_CONTROLS.handSide;
+    var sensNum = Number(src.sensitivity);
+    var sensitivity = DEFAULT_CONTROLS.sensitivity;
+    for (var i = 0; i < VALID_SENSITIVITIES.length; i++) {
+      if (Math.abs(sensNum - VALID_SENSITIVITIES[i]) < 0.01) {
+        sensitivity = VALID_SENSITIVITIES[i];
+        break;
+      }
+    }
+    var joystickSize = VALID_JOY_SIZES[src.joystickSize] ? src.joystickSize : DEFAULT_CONTROLS.joystickSize;
+    var hangarTouchMode = VALID_HANGAR_MODES[src.hangarTouchMode] ? src.hangarTouchMode : DEFAULT_CONTROLS.hangarTouchMode;
+    return {
+      moveMode: moveMode,
+      handSide: handSide,
+      sensitivity: sensitivity,
+      joystickSize: joystickSize,
+      hangarTouchMode: hangarTouchMode
+    };
+  }
+
+  var currentControls = (function () {
+    var saved = readStorage(CONTROLS_STORAGE_KEY);
+    if (!saved) return sanitizeControls(DEFAULT_CONTROLS);
+    try {
+      return sanitizeControls(JSON.parse(saved));
+    } catch (e) {
+      return sanitizeControls(DEFAULT_CONTROLS);
+    }
+  })();
+
+  var controlListeners = [];
+
+  ns.Controls = {
+    get: function () {
+      return {
+        moveMode: currentControls.moveMode,
+        handSide: currentControls.handSide,
+        sensitivity: currentControls.sensitivity,
+        joystickSize: currentControls.joystickSize,
+        hangarTouchMode: currentControls.hangarTouchMode
+      };
+    },
+    update: function (patch) {
+      if (!patch || typeof patch !== 'object') return this.get();
+      var merged = this.get();
+      for (var k in patch) {
+        if (Object.prototype.hasOwnProperty.call(patch, k)) {
+          merged[k] = patch[k];
+        }
+      }
+      currentControls = sanitizeControls(merged);
+      writeStorage(CONTROLS_STORAGE_KEY, JSON.stringify(currentControls));
+      var snapshot = this.get();
+      for (var i = 0; i < controlListeners.length; i++) {
+        try {
+          controlListeners[i](snapshot);
+        } catch (e) {}
+      }
+      return snapshot;
+    },
+    onChange: function (fn) {
+      if (typeof fn !== 'function') return function () {};
+      controlListeners.push(fn);
+      return function () {
+        var idx = controlListeners.indexOf(fn);
+        if (idx >= 0) controlListeners.splice(idx, 1);
+      };
+    }
+  };
 })(window.CoreGrid);
 
   </script>
@@ -8200,6 +8578,7 @@ window.CoreGrid = window.CoreGrid || {};
     this.onLaunch = onLaunchCallback;
     this.editingShip = 'main'; // 'main' | 'sub'
     this.activeLowerTab = 'campaign'; // 'campaign' | 'smelter' | 'subfighter'
+    this.mobileTab = 'build'; // 'build' | 'campaign'
     this.selectedBlockId = null;
     this.selectedPlacedKey = null;
     this.confirmReset = false;
@@ -8466,6 +8845,8 @@ window.CoreGrid = window.CoreGrid || {};
   Hangar.prototype._cacheDom = function () {
     this.dom = {
       overlayHangar: document.getElementById('overlay-hangar'),
+      hangarPanel: document.querySelector('#overlay-hangar .hangar-panel'),
+      hangarMobileNav: document.getElementById('hangar-mobile-nav'),
       hangarScrapBar: document.getElementById('hangar-scrap-bar'),
       hangarBlocksCount: document.getElementById('hangar-blocks-count'),
       hangarTotalHp: document.getElementById('hangar-total-hp'),
@@ -8695,6 +9076,40 @@ window.CoreGrid = window.CoreGrid || {};
         if (!muted) ns.Audio.playPlace();
       });
     }
+    var ctrlBtns = this.dom.overlaySettings
+      ? this.dom.overlaySettings.querySelectorAll('[data-ctrl-key]')
+      : [];
+    for (var ci = 0; ci < ctrlBtns.length; ci++) {
+      ctrlBtns[ci].addEventListener('click', function () {
+        ns.Audio.unlock();
+        ns.Audio.playPlace();
+        var key = this.getAttribute('data-ctrl-key');
+        var rawVal = this.getAttribute('data-ctrl-val');
+        if (!key || !ns.Controls) return;
+        var patch = {};
+        patch[key] = key === 'sensitivity' ? Number(rawVal) : rawVal;
+        ns.Controls.update(patch);
+        self._syncControlSettingsUi();
+      });
+    }
+    if (this.dom.hangarMobileNav) {
+      var mNavBtns = this.dom.hangarMobileNav.querySelectorAll('[data-mobile-tab]');
+      for (var mni = 0; mni < mNavBtns.length; mni++) {
+        mNavBtns[mni].addEventListener('click', function () {
+          ns.Audio.unlock();
+          ns.Audio.playPlace();
+          var tab = this.getAttribute('data-mobile-tab') || 'build';
+          self._setMobileTab(tab);
+        });
+      }
+      this._setMobileTab(this.mobileTab);
+    }
+    if (ns.Controls && typeof ns.Controls.onChange === 'function') {
+      this._syncControlSettingsUi(ns.Controls.get());
+      ns.Controls.onChange(function (ctrl) {
+        self._syncControlSettingsUi(ctrl);
+      });
+    }
     if (this.dom.btnSaveCopy) {
       this.dom.btnSaveCopy.addEventListener('click', function () {
         ns.Audio.unlock();
@@ -8866,9 +9281,18 @@ window.CoreGrid = window.CoreGrid || {};
     this._onPointerUp = function (ev) {
       self._handlePointerUp(ev);
     };
+    this._onPointerCancel = function (ev) {
+      self._handlePointerCancel(ev);
+    };
+    this._onTouchMove = function (ev) {
+      if (self.dragState && self.dragState.active) {
+        ev.preventDefault();
+      }
+    };
     window.addEventListener('pointermove', this._onPointerMove);
     window.addEventListener('pointerup', this._onPointerUp);
-    window.addEventListener('pointercancel', this._onPointerUp);
+    window.addEventListener('pointercancel', this._onPointerCancel);
+    document.addEventListener('touchmove', this._onTouchMove, { passive: false });
 
     this._onStorageSync = function (ev) {
       if (!ev || ev.key !== ns.CONFIG.STORAGE_KEY) return;
@@ -10362,11 +10786,48 @@ window.CoreGrid = window.CoreGrid || {};
     this.dom.settingsSaveFeedback.classList.toggle('is-error', !!isError);
   };
 
+  Hangar.prototype._setMobileTab = function (tab) {
+    this.mobileTab = tab === 'campaign' ? 'campaign' : 'build';
+    if (this.dom && this.dom.hangarPanel) {
+      this.dom.hangarPanel.setAttribute('data-mobile-tab', this.mobileTab);
+    }
+    if (this.dom && this.dom.hangarMobileNav) {
+      var btns = this.dom.hangarMobileNav.querySelectorAll('[data-mobile-tab]');
+      for (var i = 0; i < btns.length; i++) {
+        btns[i].classList.toggle('is-active', btns[i].getAttribute('data-mobile-tab') === this.mobileTab);
+      }
+    }
+  };
+
+  Hangar.prototype._syncControlSettingsUi = function (ctrl) {
+    var cur = ctrl || (ns.Controls && ns.Controls.get());
+    if (!cur) return;
+    if (this.dom && this.dom.hangarPanel) {
+      this.dom.hangarPanel.setAttribute('data-hangar-touch-mode', cur.hangarTouchMode);
+    }
+    if (!this.dom || !this.dom.overlaySettings) return;
+    var btns = this.dom.overlaySettings.querySelectorAll('[data-ctrl-key]');
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      var key = b.getAttribute('data-ctrl-key');
+      var val = b.getAttribute('data-ctrl-val');
+      var active = key === 'sensitivity'
+        ? Math.abs(Number(val) - Number(cur[key])) < 0.01
+        : String(cur[key]) === val;
+      b.classList.toggle('is-active', active);
+    }
+  };
+
   Hangar.prototype._openSettingsModal = function () {
     if (!this.dom || !this.dom.overlaySettings) return;
     this._syncSettingsMuteButton();
+    this._syncControlSettingsUi();
     this._setSettingsFeedback('', false);
     this.dom.overlaySettings.classList.remove('is-hidden');
+  };
+
+  Hangar.prototype.openSettings = function () {
+    this._openSettingsModal();
   };
 
   Hangar.prototype._closeSettingsModal = function () {
@@ -10888,12 +11349,32 @@ window.CoreGrid = window.CoreGrid || {};
 
   /* ---------------- Pointer Drag & Drop ---------------- */
 
+  Hangar.prototype._getDragPoint = function (ds, clientX, clientY) {
+    var isTouch = ds && ds.pointerType !== 'mouse';
+    return {
+      x: clientX,
+      y: isTouch ? Math.max(12, clientY - 44) : clientY
+    };
+  };
+
   Hangar.prototype._startPendingDrag = function (ev, payload) {
-    if (ev.button !== undefined && ev.button !== 0) return;
+    var pointerType = ev.pointerType || 'mouse';
+    if (pointerType === 'mouse' && ev.button !== undefined && ev.button !== 0) return;
+
+    var hangarMode = (ns.Controls && ns.Controls.get().hangarTouchMode) || 'tap';
+    var isTouch = pointerType !== 'mouse';
+    var requiresLongPress = isTouch && payload.source === 'inventory' && hangarMode === 'tap';
+    if (isTouch && !requiresLongPress) {
+      ev.preventDefault();
+    }
 
     this._cleanupDrag();
-    this.dragState = {
+    var self = this;
+    var ds = {
       pointerId: ev.pointerId,
+      pointerType: pointerType,
+      requiresLongPress: requiresLongPress,
+      longPressTimer: null,
       source: payload.source,
       blockId: payload.blockId,
       fromGx: payload.fromGx,
@@ -10909,11 +11390,27 @@ window.CoreGrid = window.CoreGrid || {};
       swapDropKeys: new Set(),
       hoverEl: null
     };
+    this.dragState = ds;
+
+    if (requiresLongPress) {
+      ds.longPressTimer = setTimeout(function () {
+        if (self.dragState !== ds || ds.active) return;
+        ds.longPressTimer = null;
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          try { navigator.vibrate(15); } catch (e) {}
+        }
+        self._activateDrag({ clientX: ds.startX, clientY: ds.startY });
+      }, 220);
+    }
   };
 
   Hangar.prototype._activateDrag = function (ev) {
     var ds = this.dragState;
     if (!ds || ds.active) return;
+    if (ds.longPressTimer) {
+      clearTimeout(ds.longPressTimer);
+      ds.longPressTimer = null;
+    }
     ds.active = true;
     if (ds.sourceEl) {
       ds.sourceEl.classList.add('is-dragging-source');
@@ -10922,6 +11419,7 @@ window.CoreGrid = window.CoreGrid || {};
     var spec = ns.CONFIG.BLOCK_TYPES[ds.type];
     var stats = ns.CONFIG.getBlockStats(ds.type, ds.level);
     var tierCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[ds.level] || '#94A3B8';
+    var pt = this._getDragPoint(ds, ev.clientX, ev.clientY);
 
     var ghost = document.createElement('div');
     ghost.className = 'drag-ghost';
@@ -10931,8 +11429,8 @@ window.CoreGrid = window.CoreGrid || {};
       '<span class="drag-ghost-lv" style="color:' + tierCol + '">Lv.' + ds.level + '</span>' +
       '<span class="drag-ghost-label">' + spec.label + '</span>' +
       '<span class="drag-ghost-sub">' + formatCellSub(ds.type, stats) + '</span>';
-    ghost.style.left = ev.clientX + 'px';
-    ghost.style.top = ev.clientY + 'px';
+    ghost.style.left = pt.x + 'px';
+    ghost.style.top = pt.y + 'px';
     document.body.appendChild(ghost);
     ds.ghostEl = ghost;
 
@@ -11010,19 +11508,28 @@ window.CoreGrid = window.CoreGrid || {};
     if (ds.pointerId != null && ev.pointerId != null && ev.pointerId !== ds.pointerId) return;
 
     if (!ds.active) {
-      if (Math.hypot(ev.clientX - ds.startX, ev.clientY - ds.startY) < 6) {
+      var moveDist = Math.hypot(ev.clientX - ds.startX, ev.clientY - ds.startY);
+      if (ds.requiresLongPress) {
+        if (moveDist > 10) {
+          this._cleanupDrag();
+        }
+        return;
+      }
+      var thresh = ds.pointerType === 'mouse' ? 6 : 8;
+      if (moveDist < thresh) {
         return;
       }
       this._activateDrag(ev);
     }
 
+    var pt = this._getDragPoint(ds, ev.clientX, ev.clientY);
     if (ds.ghostEl) {
-      ds.ghostEl.style.left = ev.clientX + 'px';
-      ds.ghostEl.style.top = ev.clientY + 'px';
+      ds.ghostEl.style.left = pt.x + 'px';
+      ds.ghostEl.style.top = pt.y + 'px';
     }
 
     this._clearHoverHighlight();
-    var target = document.elementFromPoint(ev.clientX, ev.clientY);
+    var target = document.elementFromPoint(pt.x, pt.y);
     if (!target) return;
 
     var cell = target.closest ? target.closest('.grid-cell') : null;
@@ -11049,6 +11556,13 @@ window.CoreGrid = window.CoreGrid || {};
         ds.hoverEl = rack;
       }
     }
+  };
+
+  Hangar.prototype._handlePointerCancel = function (ev) {
+    var ds = this.dragState;
+    if (!ds) return;
+    if (ds.pointerId != null && ev.pointerId != null && ev.pointerId !== ds.pointerId) return;
+    this._cleanupDrag();
   };
 
   Hangar.prototype._handlePointerUp = function (ev) {
@@ -11090,7 +11604,8 @@ window.CoreGrid = window.CoreGrid || {};
     }
 
     ns.Audio.unlock();
-    var target = document.elementFromPoint(ev.clientX, ev.clientY);
+    var pt = this._getDragPoint(ds, ev.clientX, ev.clientY);
+    var target = document.elementFromPoint(pt.x, pt.y);
     var cell = target && target.closest ? target.closest('.grid-cell') : null;
     var dismantle = target && target.closest ? target.closest('#hangar-dismantle-zone') : null;
     var rack = target && target.closest ? target.closest('#hangar-module-rack') : null;
@@ -11142,6 +11657,10 @@ window.CoreGrid = window.CoreGrid || {};
   Hangar.prototype._cleanupDrag = function () {
     var ds = this.dragState;
     if (!ds) return;
+    if (ds.longPressTimer) {
+      clearTimeout(ds.longPressTimer);
+      ds.longPressTimer = null;
+    }
     if (ds.ghostEl && ds.ghostEl.parentNode) {
       ds.ghostEl.parentNode.removeChild(ds.ghostEl);
     }
@@ -11283,6 +11802,26 @@ window.CoreGrid = window.CoreGrid || {};
         var iRefund = this._getDismantleRefundInfo(idleBlk);
         var iTierCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[idleBlk.level || 1] || '#94A3B8';
 
+        var ship = this._getActiveShip();
+        var bp = ship.getBlueprint();
+        var bestSlot = null;
+        if (bp.length < ns.CONFIG.MAX_BLOCKS) {
+          var R = ns.CONFIG.HANGAR_GRID_RADIUS;
+          var bestDist = 999;
+          for (var sgy = -R; sgy <= R; sgy++) {
+            for (var sgx = -R; sgx <= R; sgx++) {
+              if (sgx === 0 && sgy === 0) continue;
+              if (map.has(sgx + ',' + sgy)) continue;
+              if (!this._hasAdjacentPlaced(map, sgx, sgy)) continue;
+              var dist = Math.abs(sgx) + Math.abs(sgy);
+              if (!bestSlot || dist < bestDist || (dist === bestDist && (sgy < bestSlot.gy || (sgy === bestSlot.gy && sgx < bestSlot.gx)))) {
+                bestDist = dist;
+                bestSlot = { gx: sgx, gy: sgy };
+              }
+            }
+          }
+        }
+
         bar.classList.remove('is-hidden');
         bar.innerHTML =
           '<div class="block-action-meta">' +
@@ -11291,13 +11830,21 @@ window.CoreGrid = window.CoreGrid || {};
           '<span style="color:' + iTierCol + '">Lv.' + (idleBlk.level || 1) + '</span> · ' +
           formatCardStatsHtml(idleBlk.type, iStats) +
           '</div>' +
-          (iAffixes.length > 0 ? formatAffixChipsHtml(iAffixes) : '<div class="block-action-hint">点击蓝图 + 格拼装</div>') +
+          (iAffixes.length > 0 ? formatAffixChipsHtml(iAffixes) : '<div class="block-action-hint">点「一键装入」或点蓝图 + 格拼装</div>') +
           '</div>' +
           '<div class="block-action-btns">' +
+          '<button class="btn-tiny btn-act-place" type="button" data-act-autoplace="1"' + (bestSlot ? '' : ' disabled') + '>' + (bestSlot ? '一键装入' : '已满格') + '</button>' +
           '<button class="btn-tiny btn-act-dismantle" type="button" data-act-dismantle="' + idleBlk.id + '">拆解 (' + iRefund.summaryText + ')</button>' +
           '<button class="btn-tiny" type="button" data-act-clear="1">✕</button>' +
           '</div>';
 
+        var autoPlaceBtn = bar.querySelector('[data-act-autoplace]');
+        if (autoPlaceBtn && bestSlot) {
+          autoPlaceBtn.addEventListener('click', function () {
+            ns.Audio.unlock();
+            self.placeBlockAt(bestSlot.gx, bestSlot.gy, idleBlk.id);
+          });
+        }
         var iDisBtn = bar.querySelector('[data-act-dismantle]');
         if (iDisBtn) {
           iDisBtn.addEventListener('click', function () {
@@ -11547,7 +12094,7 @@ window.CoreGrid = window.CoreGrid || {};
 
         if (cellEl.classList.contains('is-filled') && !cellEl.classList.contains('is-core')) {
           cellEl.addEventListener('pointerdown', function (ev) {
-            if (ev.button !== undefined && ev.button !== 0) return;
+            if (ev.pointerType === 'mouse' && ev.button !== undefined && ev.button !== 0) return;
             self._startPendingDrag(ev, {
               source: 'grid',
               blockId: cellEl.getAttribute('data-block-id'),
@@ -11760,7 +12307,7 @@ window.CoreGrid = window.CoreGrid || {};
     for (var ti = 0; ti < tiles.length; ti++) {
       (function (tileEl) {
         tileEl.addEventListener('pointerdown', function (ev) {
-          if (ev.button !== 0) return;
+          if (ev.pointerType === 'mouse' && ev.button !== undefined && ev.button !== 0) return;
           self._startPendingDrag(ev, {
             source: 'inventory',
             blockId: tileEl.getAttribute('data-block-id'),
@@ -12217,10 +12764,17 @@ window.CoreGrid = window.CoreGrid || {};
       pointerId: null,
       originX: 0,
       originY: 0,
+      lastX: 0,
+      lastY: 0,
+      lastMoveAt: 0,
       x: 0,
       y: 0,
-      maxRadius: 54,
-      deadzone: 6
+      maxRadius: 52,
+      deadzone: 6,
+      moveMode: 'floating',
+      handSide: 'left',
+      sensitivity: 1.0,
+      joystickSize: 'md'
     };
     this.isTouchDevice = (typeof window !== 'undefined') && (('ontouchstart' in window) || (navigator.maxTouchPoints > 0));
 
@@ -12332,6 +12886,7 @@ window.CoreGrid = window.CoreGrid || {};
       settleRealDropsList: document.getElementById('settle-real-drops-list'),
 
       btnResume: document.getElementById('btn-resume'),
+      btnPauseSettings: document.getElementById('btn-pause-settings'),
       btnAbort: document.getElementById('btn-abort'),
       btnBackHangar: document.getElementById('btn-back-hangar'),
 
@@ -12340,9 +12895,7 @@ window.CoreGrid = window.CoreGrid || {};
       touchJoystickThumb: document.getElementById('touch-joystick-thumb'),
       legendLine: document.querySelector('.legend-line')
     };
-    if (this.isTouchDevice && this.dom.legendLine) {
-      this.dom.legendLine.textContent = '拖动屏幕摇杆移动 · 自动锁敌 · 进绿圈撤离';
-    }
+    this._applyControlSettings(ns.Controls ? ns.Controls.get() : null);
     this._updateJoystickDom();
   };
 
@@ -12387,40 +12940,87 @@ window.CoreGrid = window.CoreGrid || {};
       }
     });
 
+    if (ns.Controls && typeof ns.Controls.onChange === 'function') {
+      ns.Controls.onChange(function (ctrl) {
+        self._applyControlSettings(ctrl);
+      });
+    }
+
     this.canvas.addEventListener('pointerdown', function (ev) {
       if (self.mode !== 'playing') return;
       if (ev.pointerType === 'mouse') return;
       if (self.touchMove.active) return;
       ev.preventDefault();
       ns.Audio.unlock();
-      var padX = 64;
-      var padTop = 96;
-      var padBottom = 64;
-      var ox = Math.max(padX, Math.min(window.innerWidth - padX, ev.clientX));
-      var oy = Math.max(padTop, Math.min(window.innerHeight - padBottom, ev.clientY));
-      self.touchMove.active = true;
-      self.touchMove.pointerId = ev.pointerId;
-      self.touchMove.originX = ox;
-      self.touchMove.originY = oy;
-      self.touchMove.x = 0;
-      self.touchMove.y = 0;
+      if (typeof self.canvas.setPointerCapture === 'function') {
+        try { self.canvas.setPointerCapture(ev.pointerId); } catch (e) {}
+      }
+
+      var tm = self.touchMove;
+      tm.active = true;
+      tm.pointerId = ev.pointerId;
+      tm.lastX = ev.clientX;
+      tm.lastY = ev.clientY;
+      tm.lastMoveAt = performance.now();
+
+      if (tm.moveMode === 'fixed') {
+        var fx = tm.handSide === 'right' ? window.innerWidth - 84 : 84;
+        var fy = window.innerHeight - 92;
+        tm.originX = fx;
+        tm.originY = fy;
+        self._updateStickVector(ev.clientX - fx, ev.clientY - fy);
+      } else if (tm.moveMode === 'follow') {
+        tm.originX = ev.clientX;
+        tm.originY = ev.clientY;
+        tm.x = 0;
+        tm.y = 0;
+      } else {
+        var padX = 64;
+        var padTop = 96;
+        var padBottom = 64;
+        var ox = Math.max(padX, Math.min(window.innerWidth - padX, ev.clientX));
+        var oy = Math.max(padTop, Math.min(window.innerHeight - padBottom, ev.clientY));
+        tm.originX = ox;
+        tm.originY = oy;
+        tm.x = 0;
+        tm.y = 0;
+      }
       self._updateJoystickDom();
     });
 
     window.addEventListener('pointermove', function (ev) {
       var tm = self.touchMove;
       if (!tm.active || ev.pointerId !== tm.pointerId) return;
+
+      if (tm.moveMode === 'follow') {
+        var fdx = ev.clientX - tm.lastX;
+        var fdy = ev.clientY - tm.lastY;
+        tm.lastX = ev.clientX;
+        tm.lastY = ev.clientY;
+        var fDist = Math.hypot(fdx, fdy);
+        if (fDist > 0.5) {
+          tm.lastMoveAt = performance.now();
+          var scale = (tm.sensitivity || 1.0) / 14;
+          var mag = Math.min(1, fDist * scale);
+          tm.x = (fdx / fDist) * mag;
+          tm.y = (fdy / fDist) * mag;
+        }
+        return;
+      }
+
       var dx = ev.clientX - tm.originX;
       var dy = ev.clientY - tm.originY;
       var dist = Math.hypot(dx, dy);
-      if (dist <= tm.deadzone) {
-        tm.x = 0;
-        tm.y = 0;
-      } else {
-        var mag = Math.min(dist, tm.maxRadius);
-        tm.x = (dx / dist) * (mag / tm.maxRadius);
-        tm.y = (dy / dist) * (mag / tm.maxRadius);
+
+      if (tm.moveMode === 'floating' && dist > tm.maxRadius * 1.45) {
+        var pull = dist - tm.maxRadius * 1.45;
+        tm.originX += (dx / dist) * pull;
+        tm.originY += (dy / dist) * pull;
+        dx = ev.clientX - tm.originX;
+        dy = ev.clientY - tm.originY;
       }
+
+      self._updateStickVector(dx, dy);
       self._updateJoystickDom();
     });
 
@@ -12445,6 +13045,15 @@ window.CoreGrid = window.CoreGrid || {};
       ns.Audio.unlock();
       self.resume();
     });
+    if (this.dom.btnPauseSettings) {
+      this.dom.btnPauseSettings.addEventListener('click', function () {
+        ns.Audio.unlock();
+        ns.Audio.playPlace();
+        if (self.hangar && typeof self.hangar.openSettings === 'function') {
+          self.hangar.openSettings();
+        }
+      });
+    }
     this.dom.btnAbort.addEventListener('click', function () {
       ns.Audio.unlock();
       self._finishSortie(false, true);
@@ -12453,6 +13062,61 @@ window.CoreGrid = window.CoreGrid || {};
       ns.Audio.unlock();
       self._returnToHangar();
     });
+  };
+
+  Game.prototype._applyControlSettings = function (ctrl) {
+    var cur = ctrl || {
+      moveMode: 'floating',
+      handSide: 'left',
+      sensitivity: 1.0,
+      joystickSize: 'md'
+    };
+    var tm = this.touchMove;
+    tm.moveMode = cur.moveMode || 'floating';
+    tm.handSide = cur.handSide || 'left';
+    tm.sensitivity = Number(cur.sensitivity) || 1.0;
+    tm.joystickSize = cur.joystickSize || 'md';
+
+    if (tm.sensitivity <= 0.8) {
+      tm.maxRadius = 68;
+    } else if (tm.sensitivity >= 1.2) {
+      tm.maxRadius = 38;
+    } else {
+      tm.maxRadius = 52;
+    }
+
+    if (this.dom && this.dom.touchJoystick) {
+      var root = this.dom.touchJoystick;
+      root.classList.remove('joy-size-sm', 'joy-size-md', 'joy-size-lg', 'joy-hand-left', 'joy-hand-right', 'is-fixed', 'is-follow-mode');
+      root.classList.add('joy-size-' + tm.joystickSize);
+      root.classList.add('joy-hand-' + tm.handSide);
+      if (tm.moveMode === 'fixed') root.classList.add('is-fixed');
+      if (tm.moveMode === 'follow') root.classList.add('is-follow-mode');
+    }
+
+    if (this.isTouchDevice && this.dom && this.dom.legendLine) {
+      if (tm.moveMode === 'fixed') {
+        this.dom.legendLine.textContent = '拖动固定摇杆移动 · 自动锁敌 · 进绿圈撤离';
+      } else if (tm.moveMode === 'follow') {
+        this.dom.legendLine.textContent = '单指滑动屏幕跟手移动 · 自动锁敌 · 进绿圈撤离';
+      } else {
+        this.dom.legendLine.textContent = '拖动屏幕浮动摇杆移动 · 自动锁敌 · 进绿圈撤离';
+      }
+    }
+    this._updateJoystickDom();
+  };
+
+  Game.prototype._updateStickVector = function (dx, dy) {
+    var tm = this.touchMove;
+    var dist = Math.hypot(dx, dy);
+    if (dist <= tm.deadzone) {
+      tm.x = 0;
+      tm.y = 0;
+    } else {
+      var mag = Math.min(dist, tm.maxRadius);
+      tm.x = (dx / dist) * (mag / tm.maxRadius);
+      tm.y = (dy / dist) * (mag / tm.maxRadius);
+    }
   };
 
   Game.prototype._toggleMute = function () {
@@ -12474,11 +13138,12 @@ window.CoreGrid = window.CoreGrid || {};
     var tm = this.touchMove;
     var root = this.dom.touchJoystick;
     var thumb = this.dom.touchJoystickThumb;
-    if (tm.active) {
+    if (tm.active && tm.moveMode !== 'follow') {
       root.classList.remove('is-idle');
       root.classList.add('is-active');
       root.style.left = tm.originX + 'px';
       root.style.top = tm.originY + 'px';
+      root.style.right = 'auto';
       if (thumb) {
         var tx = tm.x * tm.maxRadius;
         var ty = tm.y * tm.maxRadius;
@@ -12489,6 +13154,7 @@ window.CoreGrid = window.CoreGrid || {};
       root.classList.add('is-idle');
       root.style.left = '';
       root.style.top = '';
+      root.style.right = '';
       if (thumb) {
         thumb.style.transform = 'translate(-50%, -50%)';
       }
@@ -13032,6 +13698,15 @@ window.CoreGrid = window.CoreGrid || {};
     if (this.keys.ArrowDown || this.keys.KeyS) iy += 1;
 
     var effMaxSpeed = cfg.maxSpeed;
+    if (this.touchMove.active && this.touchMove.moveMode === 'follow' && performance.now() - this.touchMove.lastMoveAt > 85) {
+      var fDecay = Math.pow(0.001, dt);
+      this.touchMove.x *= fDecay;
+      this.touchMove.y *= fDecay;
+      if (Math.hypot(this.touchMove.x, this.touchMove.y) < 0.04) {
+        this.touchMove.x = 0;
+        this.touchMove.y = 0;
+      }
+    }
     if (ix !== 0 || iy !== 0) {
       var len = Math.hypot(ix, iy);
       ix /= len;
