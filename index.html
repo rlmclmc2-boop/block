@@ -266,6 +266,33 @@ body {
   background: var(--emerald);
 }
 
+.extract-fast-btn {
+  pointer-events: auto;
+  margin-top: 8px;
+  padding: 5px 14px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #042117;
+  background: var(--emerald);
+  border: 1px solid #6ee7b7;
+  cursor: pointer;
+  transition: filter 0.15s, transform 0.1s;
+}
+
+.extract-fast-btn:hover {
+  filter: brightness(1.12);
+}
+
+.extract-fast-btn:active {
+  transform: scale(0.97);
+}
+
+.extract-fast-btn.is-hidden {
+  display: none !important;
+}
+
 /* Overlays */
 .overlay {
   position: fixed;
@@ -2824,6 +2851,7 @@ body {
       <div class="extract-track">
         <div id="hud-extract-bar" class="extract-fill"></div>
       </div>
+      <button id="btn-fast-return" class="extract-fast-btn is-hidden" type="button">立即返航 [Enter]</button>
     </div>
 
     <div class="hud-top-right">
@@ -12813,7 +12841,7 @@ window.CoreGrid = window.CoreGrid || {};
     this.bossSpawned = false;
     this.stageClearedThisRun = false;
     this.autoReturnTimer = -1;
-    this.autoReturnDuration = 1.5;
+    this.autoReturnDuration = 10.0;
     this.runUnlockInfo = null;
     this.lastFrameTime = 0;
     this.lastWallTime = Date.now();
@@ -12865,6 +12893,7 @@ window.CoreGrid = window.CoreGrid || {};
       hudExtractBanner: document.getElementById('hud-extract-banner'),
       hudExtractTitle: document.getElementById('hud-extract-title'),
       hudExtractBar: document.getElementById('hud-extract-bar'),
+      btnFastReturn: document.getElementById('btn-fast-return'),
       bossHud: document.getElementById('boss-hud'),
       bossTitle: document.getElementById('boss-title'),
       bossHpBar: document.getElementById('boss-hp-bar'),
@@ -12923,6 +12952,9 @@ window.CoreGrid = window.CoreGrid || {};
         else if (self.mode === 'paused') self.resume();
       } else if (code === 'KeyM') {
         self._toggleMute();
+      } else if (code === 'Enter' && self.mode === 'playing' && self.autoReturnTimer >= 0) {
+        e.preventDefault();
+        self._triggerFastReturn();
       } else if ((code === 'Space' || code === 'Enter') && self.mode === 'settlement') {
         self._returnToHangar();
       }
@@ -13062,6 +13094,12 @@ window.CoreGrid = window.CoreGrid || {};
       ns.Audio.unlock();
       self._returnToHangar();
     });
+    if (this.dom.btnFastReturn) {
+      this.dom.btnFastReturn.addEventListener('click', function () {
+        ns.Audio.unlock();
+        self._triggerFastReturn();
+      });
+    }
   };
 
   Game.prototype._applyControlSettings = function (ctrl) {
@@ -13240,6 +13278,22 @@ window.CoreGrid = window.CoreGrid || {};
       if (this.enemies[i].isBoss) return this.enemies[i];
     }
     return null;
+  };
+
+  Game.prototype._getRemainingHostileCount = function () {
+    var count = this.enemies.length;
+    for (var i = 0; i < this.drones.length; i++) {
+      if (!this.drones[i].fromPlayer) count += 1;
+    }
+    return count;
+  };
+
+  Game.prototype._triggerFastReturn = function () {
+    if (this.mode !== 'playing' || !this.stageClearedThisRun) return false;
+    if (this._getRemainingHostileCount() > 0 || this.autoReturnTimer < 0) return false;
+    this.autoReturnTimer = -1;
+    this._finishSortie(true, false, true);
+    return true;
   };
 
   Game.prototype._finishSortie = function (extracted, aborted, autoCleared) {
@@ -13459,7 +13513,7 @@ window.CoreGrid = window.CoreGrid || {};
     var sectorStatusHtml = '';
     var sectorCacheKey = '';
     if (this.stageClearedThisRun) {
-      var remEnemies = this.enemies.length;
+      var remEnemies = this._getRemainingHostileCount();
       sectorCacheKey = (this.stage.hasBoss ? 'bcleared:' : 'cleared:') + remEnemies;
       sectorStatusHtml = remEnemies > 0 ? ('已达成 · 残敌 ' + remEnemies) : '肃清 · 自动返航';
     } else if (!this.stage.hasBoss) {
@@ -13490,14 +13544,17 @@ window.CoreGrid = window.CoreGrid || {};
     var isAutoReturning = this.autoReturnTimer >= 0 && this.mode === 'playing';
     var isExtracting = this.extraction && this.extraction.active && this.mode === 'playing';
     this.dom.hudExtractBanner.classList.toggle('is-hidden', !isExtracting && !isAutoReturning);
+    if (this.dom.btnFastReturn) {
+      this.dom.btnFastReturn.classList.toggle('is-hidden', !isAutoReturning);
+    }
     if (isAutoReturning) {
-      var autoDur = this.autoReturnDuration || 1.5;
+      var autoDur = this.autoReturnDuration || 10.0;
       var autoProg = Math.max(0, Math.min(1, 1 - this.autoReturnTimer / autoDur));
       this.dom.hudExtractBar.style.width = Math.round(autoProg * 100) + '%';
       if (this.dom.hudExtractTitle) {
         this.hudCache.extractHold = null;
         this.dom.hudExtractTitle.textContent =
-          '战区已清空 · 自动折跃返航中 (' + Math.max(0, this.autoReturnTimer).toFixed(1) + 's)';
+          '战区已清空 · 自动折跃返航 (' + Math.ceil(Math.max(0, this.autoReturnTimer)) + 's) · 可抓紧拾取或快进';
       }
     } else if (isExtracting) {
       this.dom.hudExtractBar.style.width = Math.round(this.extraction.progress * 100) + '%';
@@ -14533,6 +14590,15 @@ window.CoreGrid = window.CoreGrid || {};
   Game.prototype._updateDrones = function (dt) {
     var halfBlock = ns.CONFIG.BLOCK_SIZE * 0.5;
     var limit = ns.CONFIG.HALF_WORLD - halfBlock;
+    var zoom = (this.renderer && this.renderer.zoom) || 1;
+    var viewHalfW = Math.max(120, ((this.renderer && this.renderer.width) ? (this.renderer.width * 0.5) / zoom : 420) - 24);
+    var viewHalfH = Math.max(120, ((this.renderer && this.renderer.height) ? (this.renderer.height * 0.5) / zoom : 300) - 24);
+    var viewCenterX = (this.renderer && typeof this.renderer.camX === 'number') ? this.renderer.camX : this.player.x;
+    var viewCenterY = (this.renderer && typeof this.renderer.camY === 'number') ? this.renderer.camY : this.player.y;
+    var minViewX = Math.max(-limit, viewCenterX - viewHalfW);
+    var maxViewX = Math.min(limit, viewCenterX + viewHalfW);
+    var minViewY = Math.max(-limit, viewCenterY - viewHalfH);
+    var maxViewY = Math.min(limit, viewCenterY + viewHalfH);
 
     for (var i = this.drones.length - 1; i >= 0; i--) {
       var dr = this.drones[i];
@@ -14576,11 +14642,29 @@ window.CoreGrid = window.CoreGrid || {};
       var combatTarget = null;
 
       if (dr.fromPlayer) {
-        combatTarget = this._findNearestEnemyBlock(dr.x, dr.y, dr.range * 1.45, null);
+        var bestSq = (dr.range * 1.45) * (dr.range * 1.45);
+        for (var ei = 0; ei < this.enemies.length; ei++) {
+          var en = this.enemies[ei];
+          for (var es = 0; es < en.blocks.length; es++) {
+            var esb = en.blocks[es];
+            if (!esb || esb.hp <= 0) continue;
+            var ePos2 = en.getBlockWorldPos(esb);
+            if (ePos2.x < minViewX || ePos2.x > maxViewX || ePos2.y < minViewY || ePos2.y > maxViewY) continue;
+            var edx = ePos2.x - dr.x;
+            var edy = ePos2.y - dr.y;
+            var edSq = edx * edx + edy * edy;
+            if (edSq <= bestSq) {
+              bestSq = edSq;
+              combatTarget = { enemy: en, sub: esb, x: ePos2.x, y: ePos2.y };
+            }
+          }
+        }
         if (combatTarget) {
           targetX = combatTarget.x + Math.cos(dr.orbitAngle) * 145;
           targetY = combatTarget.y + Math.sin(dr.orbitAngle) * 145;
         }
+        targetX = Math.max(minViewX, Math.min(maxViewX, targetX));
+        targetY = Math.max(minViewY, Math.min(maxViewY, targetY));
       } else {
         var nearPlayerPos = this._findNearestPlayerBlockPos(dr.x, dr.y);
         var pDist = Math.hypot(nearPlayerPos.x - dr.x, nearPlayerPos.y - dr.y);
@@ -14600,6 +14684,10 @@ window.CoreGrid = window.CoreGrid || {};
       dr.vy += (desiredVy - dr.vy) * Math.min(1, 5.5 * dt);
       dr.x = Math.max(-limit, Math.min(limit, dr.x + dr.vx * dt));
       dr.y = Math.max(-limit, Math.min(limit, dr.y + dr.vy * dt));
+      if (dr.fromPlayer) {
+        dr.x = Math.max(minViewX, Math.min(maxViewX, dr.x));
+        dr.y = Math.max(minViewY, Math.min(maxViewY, dr.y));
+      }
 
       if (combatTarget) {
         var aimAng = Math.atan2(combatTarget.y - dr.y, combatTarget.x - dr.x);
@@ -15245,14 +15333,16 @@ window.CoreGrid = window.CoreGrid || {};
   };
 
   Game.prototype._updateExtraction = function (dt) {
-    if (this.stageClearedThisRun && this.enemies.length === 0 && this.mode === 'playing') {
+    if (this.stageClearedThisRun && this._getRemainingHostileCount() === 0 && this.mode === 'playing') {
       if (this.autoReturnTimer < 0) {
         this.autoReturnTimer = this.autoReturnDuration;
-        this._pushFloatingText(this.player.x, this.player.y - 44, '★ 残敌清空! 自动折跃返航中...', '#00FF9D');
+        this._pushFloatingText(this.player.x, this.player.y - 44, '★ 所有敌人已清空! 10秒后自动返航（可点击立即返航）', '#00FF9D');
       } else {
         this.autoReturnTimer -= dt;
         var autoProg = Math.max(0, Math.min(1, 1 - this.autoReturnTimer / this.autoReturnDuration));
-        ns.Audio.playExtractTick(autoProg);
+        if (this.autoReturnTimer <= 3.0) {
+          ns.Audio.playExtractTick(autoProg);
+        }
         if (this.autoReturnTimer <= 0) {
           this.autoReturnTimer = -1;
           this._finishSortie(true, false, true);
