@@ -8245,21 +8245,38 @@ window.CoreGrid = window.CoreGrid || {};
 
     this.blocks = [];
     this.uniqueModuleType = opts.uniqueModuleType || null;
+    var isNormalEnemy = !this.isBoss && !this.isElite;
+    var maxNormalTurrets = 2;
+    var usedNormalTurrets = 0;
+    if (isNormalEnemy && eb.coreFireRate > 0) {
+      for (var ci = 0; ci < template.length; ci++) {
+        if (template[ci].role === 'core') usedNormalTurrets += 1;
+      }
+    }
+
     var uniqueCandidateIndices = [];
     for (var i = 0; i < template.length; i++) {
       var t = template[i];
-      if (t.role !== 'core') uniqueCandidateIndices.push(i);
-      var baseRoleHp = t.role === 'core' ? eb.coreHp : t.role === 'armor' ? eb.armorHp : eb.turretHp;
+      var role = t.role;
+      if (isNormalEnemy && role === 'turret') {
+        if (usedNormalTurrets >= maxNormalTurrets) {
+          role = 'armor';
+        } else {
+          usedNormalTurrets += 1;
+        }
+      }
+      if (role !== 'core') uniqueCandidateIndices.push(i);
+      var baseRoleHp = role === 'core' ? eb.coreHp : role === 'armor' ? eb.armorHp : eb.turretHp;
       if (this.isSplitChild) baseRoleHp = eb.splitChildHp;
       var roleMult = 1.0;
       if (this.isBoss) {
-        roleMult = t.role === 'core'
+        roleMult = role === 'core'
           ? (eb.bossCoreHpMultBase + (sector.id - 1) * eb.bossCoreHpMultStep)
           : (eb.bossOuterHpMultBase + (sector.id - 1) * eb.bossOuterHpMultStep);
       } else if (this.isElite) {
-        roleMult = t.role === 'core' ? eb.eliteCoreHpMult : eb.eliteOuterHpMult;
+        roleMult = role === 'core' ? eb.eliteCoreHpMult : eb.eliteOuterHpMult;
       }
-      if (this.trait === 'fortress' && t.role === 'armor') {
+      if (this.trait === 'fortress' && role === 'armor') {
         roleMult *= eb.fortressArmorHpMult;
       }
       var hp = Math.round(baseRoleHp * hpMult * roleMult);
@@ -8267,13 +8284,13 @@ window.CoreGrid = window.CoreGrid || {};
         gx: t.gx,
         gy: t.gy,
         key: gridKey(t.gx, t.gy),
-        role: t.role,
+        role: role,
         uniqueType: null,
         hp: hp,
         maxHp: hp,
         turretAngle: Math.random() * Math.PI * 2,
         fireCooldown: 0.45 + Math.random() * 0.85,
-        fireRate: t.role === 'core' ? (this.isBoss ? eb.bossCoreFireRate : eb.coreFireRate) : t.role === 'turret' ? eb.turretFireRate : 0,
+        fireRate: role === 'core' ? (this.isBoss ? eb.bossCoreFireRate : eb.coreFireRate) : role === 'turret' ? eb.turretFireRate : 0,
         repairCooldown: 1.0,
         droneCooldown: 2.2,
         recoil: 0,
