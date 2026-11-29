@@ -1186,10 +1186,38 @@ body {
   flex-wrap: wrap;
 }
 
+.inv-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .inv-count {
   font-size: 11px;
   font-weight: 700;
   color: var(--text);
+}
+
+.inv-sort-select {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 2px 6px;
+  border: 1px solid rgba(0, 240, 255, 0.32);
+  background: rgba(6, 12, 24, 0.9);
+  color: var(--cyan);
+  cursor: pointer;
+  outline: none;
+}
+
+.inv-sort-select:hover,
+.inv-sort-select:focus {
+  border-color: var(--cyan);
+}
+
+.inv-sort-select option {
+  background: #071021;
+  color: #e2e8f0;
 }
 
 .inv-filter-group {
@@ -11193,6 +11221,7 @@ window.CoreGrid = window.CoreGrid || {};
     this.activeLowerTab = 'campaign'; // 'campaign' | 'smelter' | 'subfighter'
     this.mobileTab = 'build'; // 'build' | 'campaign'
     this.rackFilter = 'all'; // 'all' | 'unique' | 'affix' | 'plain'
+    this.rackSort = 'level'; // 'level' | 'type' | 'affix' | 'locked'
     this.showBlockedMerges = false;
     this.selectedBlockId = null;
     this.selectedPlacedKey = null;
@@ -14449,8 +14478,34 @@ window.CoreGrid = window.CoreGrid || {};
     return this._commitMerge(ctx, ctx.candidateAffixes);
   };
 
+  Hangar.prototype._captureMergeSnapshot = function () {
+    return {
+      ownedBlocks: cloneProfileData(this.profile.ownedBlocks),
+      blueprint: cloneProfileData(this.profile.blueprint),
+      subBlueprint: (this.profile.subFighter && Array.isArray(this.profile.subFighter.blueprint))
+        ? cloneProfileData(this.profile.subFighter.blueprint)
+        : null,
+      nextBlockId: this.profile.nextBlockId,
+      selectedBlockId: this.selectedBlockId,
+      rackFilter: this.rackFilter
+    };
+  };
+
+  Hangar.prototype._restoreMergeSnapshot = function (snap) {
+    if (!snap || !this.profile) return;
+    this.profile.ownedBlocks = snap.ownedBlocks;
+    this.profile.blueprint = snap.blueprint;
+    if (this.profile.subFighter && snap.subBlueprint) {
+      this.profile.subFighter.blueprint = snap.subBlueprint;
+    }
+    this.profile.nextBlockId = snap.nextBlockId;
+    this.selectedBlockId = snap.selectedBlockId;
+    this.rackFilter = snap.rackFilter;
+  };
+
   Hangar.prototype.batchMergeNormalBlocks = function () {
     var maxAffixes = (ns.CONFIG.AFFIXES && ns.CONFIG.AFFIXES.MAX_AFFIXES) || 4;
+    var snap = this._captureMergeSnapshot();
     var count = 0;
     var safety = 0;
     while (safety < 200) {
@@ -14463,10 +14518,11 @@ window.CoreGrid = window.CoreGrid || {};
         var built = this._buildNormalMergeContext(grp.type, grp.level, { plainOnly: true });
         if (!built.ok) continue;
         if (built.ctx.candidateAffixes.length > maxAffixes) continue;
-        this._commitMerge(built.ctx, built.ctx.candidateAffixes, { silent: true });
-        count += 1;
-        mergedOne = true;
-        break;
+        if (this._commitMerge(built.ctx, built.ctx.candidateAffixes, { silent: true })) {
+          count += 1;
+          mergedOne = true;
+          break;
+        }
       }
       if (!mergedOne) break;
     }
@@ -14475,7 +14531,14 @@ window.CoreGrid = window.CoreGrid || {};
       return 0;
     }
     this._syncSubFighterStats();
-    this._saveProfile();
+    var saveRes = this._saveProfile();
+    if (saveRes && !saveRes.ok) {
+      this._restoreMergeSnapshot(snap);
+      this._syncSubFighterStats();
+      this._showToast(saveRes.error || '存档写入冲突或被锁定，一键合成未生效，请重试');
+      this.render();
+      return 0;
+    }
     ns.Audio.playMerge();
     this._showToast('已一键合成 ' + count + ' 组纯白板方块');
     this.render();
@@ -14487,12 +14550,52 @@ window.CoreGrid = window.CoreGrid || {};
     var ship = this._getActiveShip();
     var owned = ship.getOwnedBlocks();
     var spec = ns.CONFIG.BLOCK_TYPES[ctx.type];
-    var consumeSet = new Set(ctx.consumeIds);
+
+    // 按 ID 从当前最新 ownedBlocks 重新绑定实体，防止后台保存/同步替换 this.profile 后引用失效
+    var ownedMap = new Map();
+    for (var oi = 0; oi < owned.length; oi++) {
+      ownedMap.set(owned[oi].id, owned[oi]);
+    }
+
+    var consumeSet = new Set();
+    var liveParticipants = [];
+    for (var ci = 0; ci < ctx.consumeIds.length; ci++) {
+      var cid = ctx.consumeIds[ci];
+      var liveMat = ownedMap.get(cid);
+      if (!liveMat) {
+        if (!silent) this._showToast('升阶材料状态已变更，请重新选择升阶');
+        return false;
+      }
+      consumeSet.add(cid);
+      liveParticipants.push(liveMat);
+    }
+
+    var liveTarget = null;
+    var liveMain = null;
+    if (ctx.keepPlacedTarget) {
+      var targetId = ctx.mainBlockId || ctx.keepPlacedTarget.id;
+      liveTarget = targetId ? ownedMap.get(targetId) : null;
+      if (!liveTarget || consumeSet.has(liveTarget.id)) {
+        if (!silent) this._showToast('升阶目标状态已变更，请重新选择升阶');
+        return false;
+      }
+      liveParticipants.unshift(liveTarget);
+    } else if (ctx.mainBlockId) {
+      liveMain = ownedMap.get(ctx.mainBlockId);
+      if (!liveMain) {
+        if (!silent) this._showToast('升阶主装备状态已变更，请重新选择升阶');
+        return false;
+      }
+      if (!consumeSet.has(liveMain.id)) {
+        consumeSet.add(liveMain.id);
+        liveParticipants.unshift(liveMain);
+      }
+    }
 
     var mergedCosts = {};
     var anyReal = false;
-    for (var i = 0; i < ctx.participants.length; i++) {
-      var pt = ctx.participants[i];
+    for (var i = 0; i < liveParticipants.length; i++) {
+      var pt = liveParticipants[i];
       var ptCosts = normalizeBlockInvestedCosts(pt);
       for (var t = 1; t <= 6; t++) {
         var tk = String(t);
@@ -14507,28 +14610,38 @@ window.CoreGrid = window.CoreGrid || {};
     var topTier = costSummary.topTier;
 
     var finalAffixes = sanitizeAffixes(chosenAffixes);
+    var snap = silent ? null : this._captureMergeSnapshot();
+    var placedDestNote = '';
 
-    if (ctx.keepPlacedTarget) {
-      var target = ctx.keepPlacedTarget;
-      target.level = ctx.nextLevel;
-      target.investedCost = sumCost;
-      target.investedCosts = mergedCosts;
-      target.scrapTier = topTier;
-      target.affixes = finalAffixes;
-      if (anyReal) target.isRealDrop = true;
+    if (liveTarget) {
+      liveTarget.level = ctx.nextLevel;
+      liveTarget.investedCost = sumCost;
+      liveTarget.investedCosts = mergedCosts;
+      liveTarget.scrapTier = topTier;
+      liveTarget.affixes = finalAffixes;
+      if (anyReal) liveTarget.isRealDrop = true;
 
-      var allBlueprints = [this.profile.blueprint];
-      if (this.profile.subFighter && Array.isArray(this.profile.subFighter.blueprint)) {
-        allBlueprints.push(this.profile.subFighter.blueprint);
-      }
-      for (var bpi = 0; bpi < allBlueprints.length; bpi++) {
-        var curBp = allBlueprints[bpi];
-        for (var bpIdx = 0; bpIdx < curBp.length; bpIdx++) {
-          if (curBp[bpIdx].blockId === target.id) {
-            curBp[bpIdx].level = ctx.nextLevel;
-          }
+      var mainBp = this.profile.blueprint || [];
+      var subBp = (this.profile.subFighter && Array.isArray(this.profile.subFighter.blueprint))
+        ? this.profile.subFighter.blueprint
+        : [];
+      var inMainBp = false;
+      var inSubBp = false;
+      for (var bpIdx = 0; bpIdx < mainBp.length; bpIdx++) {
+        if (mainBp[bpIdx].blockId === liveTarget.id) {
+          mainBp[bpIdx].level = ctx.nextLevel;
+          inMainBp = true;
         }
       }
+      for (var sbpIdx = 0; sbpIdx < subBp.length; sbpIdx++) {
+        if (subBp[sbpIdx].blockId === liveTarget.id) {
+          subBp[sbpIdx].level = ctx.nextLevel;
+          inSubBp = true;
+        }
+      }
+      if (inSubBp && !inMainBp) placedDestNote = '（已原地升级至副战机蓝图）';
+      else if (inMainBp) placedDestNote = '（已原地升级至主舰蓝图）';
+
       var kept = [];
       for (var k = 0; k < owned.length; k++) {
         if (!consumeSet.has(owned[k].id)) kept.push(owned[k]);
@@ -14538,12 +14651,12 @@ window.CoreGrid = window.CoreGrid || {};
         this.selectedBlockId = null;
       }
     } else {
-      if (ctx.mainBlockId) consumeSet.add(ctx.mainBlockId);
       var filtered = [];
       for (var m = 0; m < owned.length; m++) {
         if (!consumeSet.has(owned[m].id)) filtered.push(owned[m]);
       }
       var mergedId = ship.allocBlockId();
+      var isMergedUniq = ns.CONFIG.isUniqueBlock(ctx.type);
       filtered.push({
         id: mergedId,
         type: ctx.type,
@@ -14552,19 +14665,38 @@ window.CoreGrid = window.CoreGrid || {};
         investedCost: sumCost,
         investedCosts: mergedCosts,
         affixes: finalAffixes,
-        isRealDrop: anyReal || finalAffixes.length > 0
+        isRealDrop: anyReal || finalAffixes.length > 0,
+        locked: !!(liveMain && liveMain.locked)
       });
       ship.setOwnedBlocks(filtered);
       this.selectedBlockId = mergedId;
+
+      if (!silent && this.rackFilter !== 'all') {
+        var hiddenByFilter =
+          (this.rackFilter === 'unique' && !isMergedUniq) ||
+          (this.rackFilter === 'affix' && finalAffixes.length === 0) ||
+          (this.rackFilter === 'plain' && (isMergedUniq || finalAffixes.length > 0));
+        if (hiddenByFilter) {
+          this.rackFilter = 'all';
+        }
+      }
     }
 
     if (silent) return true;
 
     this._syncSubFighterStats();
-    this._saveProfile();
+    var saveRes = this._saveProfile();
+    if (saveRes && !saveRes.ok) {
+      this._restoreMergeSnapshot(snap);
+      this._syncSubFighterStats();
+      this._showToast(saveRes.error || '存档写入冲突或被锁定，升阶未生效，请重试');
+      this.render();
+      return false;
+    }
+
     ns.Audio.playMerge();
     var afNote = finalAffixes.length > 0 ? (' · 继承 ' + finalAffixes.length + ' 条词缀') : '';
-    this._showToast('进阶成功：' + (spec ? spec.label : ctx.type) + ' 升至 Lv.' + ctx.nextLevel + afNote);
+    this._showToast('进阶成功：' + (spec ? spec.label : ctx.type) + ' 升至 Lv.' + ctx.nextLevel + afNote + placedDestNote);
     this.render();
     return true;
   };
@@ -18516,18 +18648,76 @@ window.CoreGrid = window.CoreGrid || {};
         '</div>';
     }
 
-    // 2. 统一闲置方块托盘（含快捷筛选与数量统计）
-    var sortedIdle = idleBlocks.slice().sort(function (a, b) {
+    // 2. 统一闲置方块托盘（含排序、快捷筛选与数量统计）
+    function getRackTopAffixTier(blk) {
+      if (!blk || !Array.isArray(blk.affixes) || blk.affixes.length === 0) return 0;
+      var best = 0;
+      for (var ai = 0; ai < blk.affixes.length; ai++) {
+        var t = blk.affixes[ai] ? (blk.affixes[ai].tier || 0) : 0;
+        if (t > best) best = t;
+      }
+      return best;
+    }
+
+    function compareRackType(a, b) {
       var ua = ns.CONFIG.isUniqueBlock(a.type) ? 1 : 0;
       var ub = ns.CONFIG.isUniqueBlock(b.type) ? 1 : 0;
       if (ua !== ub) return ub - ua;
-      if ((a.level || 1) !== (b.level || 1)) return (b.level || 1) - (a.level || 1);
-      var aa = (a.affixes && a.affixes.length) || 0;
-      var ab = (b.affixes && b.affixes.length) || 0;
-      if (aa !== ab) return ab - aa;
+      if (ua === 1) {
+        return String(a.type).localeCompare(String(b.type));
+      }
       var ta = CRAFTABLE_TYPES.indexOf(a.type);
       var tb = CRAFTABLE_TYPES.indexOf(b.type);
-      return (ta === -1 ? 99 : ta) - (tb === -1 ? 99 : tb);
+      var oa = ta === -1 ? 99 : ta;
+      var ob = tb === -1 ? 99 : tb;
+      if (oa !== ob) return oa - ob;
+      return String(a.type).localeCompare(String(b.type));
+    }
+
+    var sortMode = ['level', 'type', 'affix', 'locked'].indexOf(this.rackSort) !== -1 ? this.rackSort : 'level';
+    var sortedIdle = idleBlocks.slice().sort(function (a, b) {
+      var ua = ns.CONFIG.isUniqueBlock(a.type) ? 1 : 0;
+      var ub = ns.CONFIG.isUniqueBlock(b.type) ? 1 : 0;
+      var la = a.level || 1;
+      var lb = b.level || 1;
+      var aa = (a.affixes && a.affixes.length) || 0;
+      var ab = (b.affixes && b.affixes.length) || 0;
+      var taTier = getRackTopAffixTier(a);
+      var tbTier = getRackTopAffixTier(b);
+
+      if (sortMode === 'type') {
+        var typeCmp = compareRackType(a, b);
+        if (typeCmp !== 0) return typeCmp;
+        if (lb !== la) return lb - la;
+        if (tbTier !== taTier) return tbTier - taTier;
+        if (ab !== aa) return ab - aa;
+        return parseNumericId(a.id) - parseNumericId(b.id);
+      }
+
+      if (sortMode === 'affix') {
+        if (tbTier !== taTier) return tbTier - taTier;
+        if (ab !== aa) return ab - aa;
+        if (ua !== ub) return ub - ua;
+        if (lb !== la) return lb - la;
+        var afTypeCmp = compareRackType(a, b);
+        if (afTypeCmp !== 0) return afTypeCmp;
+        return parseNumericId(a.id) - parseNumericId(b.id);
+      }
+
+      if (sortMode === 'locked') {
+        var lka = a.locked ? 1 : 0;
+        var lkb = b.locked ? 1 : 0;
+        if (lka !== lkb) return lkb - lka;
+      }
+
+      // 默认 'level'（及 'locked' 次级）：限定优先 -> 等级 -> 最高词条档位 -> 词条数 -> 类型 -> ID
+      if (ua !== ub) return ub - ua;
+      if (lb !== la) return lb - la;
+      if (tbTier !== taTier) return tbTier - taTier;
+      if (ab !== aa) return ab - aa;
+      var defTypeCmp = compareRackType(a, b);
+      if (defTypeCmp !== 0) return defTypeCmp;
+      return parseNumericId(a.id) - parseNumericId(b.id);
     });
 
     var cntAll = sortedIdle.length;
@@ -18603,10 +18793,25 @@ window.CoreGrid = window.CoreGrid || {};
         '</button>';
     }
 
+    var sortDefs = [
+      { id: 'level', label: '排序：按等级' },
+      { id: 'type', label: '排序：按类型' },
+      { id: 'affix', label: '排序：按词条品质' },
+      { id: 'locked', label: '排序：锁定优先' }
+    ];
+    var sortOptionsHtml = '';
+    for (var sl = 0; sl < sortDefs.length; sl++) {
+      var sd = sortDefs[sl];
+      sortOptionsHtml += '<option value="' + sd.id + '"' + (sortMode === sd.id ? ' selected' : '') + '>' + sd.label + '</option>';
+    }
+
     var invSectionHtml =
       '<div class="inv-section">' +
       '<div class="inv-head">' +
+      '<div class="inv-head-left">' +
       '<span class="inv-count">闲置库存 (' + sortedIdle.length + ')</span>' +
+      '<select class="inv-sort-select" data-rack-sort="1" aria-label="闲置库存排序">' + sortOptionsHtml + '</select>' +
+      '</div>' +
       '<div class="inv-filter-group">' + filterHtml + '</div>' +
       '</div>' +
       '<div class="inv-tray">' + trayHtml + '</div>' +
@@ -18661,6 +18866,16 @@ window.CoreGrid = window.CoreGrid || {};
           });
         });
       })(tiles[ti], filteredIdle[ti]);
+    }
+
+    var sortSelect = this.dom.hangarModuleRack.querySelector('[data-rack-sort]');
+    if (sortSelect) {
+      sortSelect.addEventListener('change', function () {
+        ns.Audio.unlock();
+        ns.Audio.playPlace();
+        self.rackSort = this.value || 'level';
+        self.render();
+      });
     }
 
     var filterBtns = this.dom.hangarModuleRack.querySelectorAll('[data-rack-filter]');
