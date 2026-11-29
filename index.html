@@ -2364,6 +2364,86 @@ body {
   color: var(--muted);
 }
 
+.unique-merge-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 50vh;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.unique-merge-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(10, 18, 34, 0.84);
+  text-align: left;
+  font-family: var(--font-mono);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s, box-shadow 0.14s;
+}
+
+.unique-merge-card:hover {
+  border-color: rgba(0, 240, 255, 0.55);
+}
+
+.unique-merge-card.is-selected {
+  border-color: #FACC15;
+  background: rgba(250, 204, 21, 0.12);
+  box-shadow: 0 0 10px rgba(250, 204, 21, 0.22);
+}
+
+.um-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.um-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.um-lv {
+  font-size: 10.5px;
+}
+
+.um-badge-sub,
+.um-badge-uniq {
+  font-size: 9px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-weight: 700;
+}
+
+.um-badge-sub {
+  color: var(--amber);
+  border: 1px solid rgba(255, 184, 0, 0.5);
+  background: rgba(255, 184, 0, 0.12);
+}
+
+.um-badge-uniq {
+  color: #FACC15;
+  border: 1px solid rgba(250, 204, 21, 0.5);
+  background: rgba(250, 204, 21, 0.12);
+}
+
+.um-stats {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
 .btn-transfer {
   border-color: rgba(250, 204, 21, 0.55);
   color: #FACC15;
@@ -3100,6 +3180,7 @@ body {
     width: min(300px, 88vw);
   }
   .affix-pick-list,
+  .unique-merge-list,
   .transfer-split,
   .balance-grid {
     grid-template-columns: 1fr;
@@ -3239,6 +3320,28 @@ body {
 
 .settings-feedback.is-error {
   color: #ff5e84;
+}
+
+.settle-save-status {
+  margin-top: 10px;
+  padding: 7px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(6, 12, 24, 0.78);
+  color: var(--text);
+}
+
+.settle-save-status.is-ok {
+  border-color: rgba(0, 255, 157, 0.45);
+  color: var(--emerald);
+  background: rgba(0, 255, 157, 0.09);
+}
+
+.settle-save-status.is-error {
+  border-color: rgba(255, 42, 95, 0.55);
+  color: #ff85a1;
+  background: rgba(255, 42, 95, 0.12);
 }
 
   </style>
@@ -3469,8 +3572,10 @@ body {
         <div class="settle-lost-drops-title">✕ 途中损毁战利品（永久丢失）</div>
         <div id="settle-lost-drops-list" class="settle-real-drops-list"></div>
       </div>
+      <div id="settle-save-status" class="settle-save-status is-hidden"></div>
       <div class="actions">
-        <button id="btn-back-hangar" class="btn-primary" type="button" style="width:100%">返回太空港 // HANGAR</button>
+        <button id="btn-retry-settlement" class="btn-secondary is-hidden" type="button">重试入库</button>
+        <button id="btn-back-hangar" class="btn-primary" type="button" style="flex:1">返回太空港 // HANGAR</button>
       </div>
       <div class="hint-kbd">按 Space / Enter 返回太空港</div>
     </div>
@@ -3518,6 +3623,21 @@ body {
       <div class="actions" style="margin-top:14px">
         <button id="btn-affix-cancel" class="btn-secondary" type="button">取消合成</button>
         <button id="btn-affix-confirm" class="btn-primary" type="button" style="flex:1">确认融合升阶</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Unique Block Upgrade Material Picker Modal -->
+  <div id="overlay-unique-merge" class="overlay is-hidden">
+    <div class="modal affix-modal">
+      <div class="modal-tag">UNIQUE UPGRADE // 特殊核心升阶</div>
+      <h2 id="unique-merge-title" class="modal-title" style="margin-bottom:6px">选择升阶消耗材料</h2>
+      <p id="unique-merge-desc" class="modal-desc" style="margin-bottom:10px">请选择要消耗的闲置部件（支持使用更高阶方块替代低阶材料）。</p>
+      <div id="unique-merge-count" class="affix-pick-count">已选 0 / 2</div>
+      <div id="unique-merge-list" class="unique-merge-list"></div>
+      <div class="actions" style="margin-top:14px">
+        <button id="btn-unique-merge-cancel" class="btn-secondary" type="button">取消</button>
+        <button id="btn-unique-merge-confirm" class="btn-primary" type="button" style="flex:1" disabled>确认升阶</button>
       </div>
     </div>
   </div>
@@ -9003,6 +9123,36 @@ window.CoreGrid = window.CoreGrid || {};
 
   var CRAFTABLE_TYPES = ['turret', 'armor', 'cargo', 'rail', 'pulse', 'shield', 'tesla', 'laser'];
   var SAVE_CODE_PREFIX = 'COREPORT1:';
+  var MAX_COMMITTED_SETTLEMENTS = 50;
+
+  function generateProfileId() {
+    return 'p_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function isValidBlockId(id) {
+    return typeof id === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(id);
+  }
+
+  function cloneProfileData(obj) {
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  function isPlainObject(v) {
+    return !!v && typeof v === 'object' && !Array.isArray(v);
+  }
+
+  function isFiniteNonNegInt(v) {
+    return typeof v === 'number' && isFinite(v) && v >= 0 && Math.floor(v) === v;
+  }
 
   function encodeSaveCode(obj) {
     var json = JSON.stringify(obj);
@@ -9125,7 +9275,9 @@ window.CoreGrid = window.CoreGrid || {};
     var mainShip = createStarterShipState();
     var subShip = createStarterShipState();
     return {
+      profileId: generateProfileId(),
       saveVersion: 1,
+      committedSettlements: [],
       scraps: createEmptyScraps(),
       forgeLevel: mainShip.forgeLevel,
       nextBlockId: mainShip.nextBlockId,
@@ -9150,7 +9302,8 @@ window.CoreGrid = window.CoreGrid || {};
       acknowledgedGuides: [],
       runsCompleted: 0,
       bestScrapRun: 0,
-      lastTickAt: Date.now()
+      lastTickAt: Date.now(),
+      facilityTickAt: Date.now()
     };
   }
 
@@ -9424,9 +9577,16 @@ window.CoreGrid = window.CoreGrid || {};
     this._saveAccumulator = 0;
     this._activeGuideUnlockIds = [];
     this.pendingMerge = null;
+    this.uniqueMergeState = null;
     this.transferState = null;
     this._pendingDismantleId = null;
     this._staleSaveWarned = false;
+    this._canImportCheck = null;
+    this._dirtyScrapTiers = new Set();
+    this._scrapPillCache = Object.create(null);
+    this._scrapVisibleTiers = [];
+    this._forgeUiCache = null;
+    this._craftUiCache = null;
 
     this.profile = this._loadProfile();
     this._loadedSaveVersion = typeof this.profile.saveVersion === 'number' ? this.profile.saveVersion : 0;
@@ -9437,6 +9597,245 @@ window.CoreGrid = window.CoreGrid || {};
     this.render();
     this._checkPendingGuideUnlock();
   }
+
+  Hangar.prototype.setCanImportCheck = function (fn) {
+    this._canImportCheck = typeof fn === 'function' ? fn : null;
+  };
+
+  Hangar.prototype.canImportSave = function () {
+    if (typeof this._canImportCheck === 'function') {
+      return !!this._canImportCheck();
+    }
+    return true;
+  };
+
+  Hangar.prototype._validateShipDataForImport = function (rawShip, label, requireInventoryOrOwned) {
+    var R = ns.CONFIG.HANGAR_GRID_RADIUS;
+    var maxBlocks = ns.CONFIG.MAX_BLOCKS;
+    var maxLevel = ns.CONFIG.BLOCK_TIERS.MAX_LEVEL;
+    var maxForge = ns.CONFIG.FORGE_TIERS.length;
+
+    if (!isPlainObject(rawShip)) {
+      return label + ' 字段格式无效（应为对象）';
+    }
+    if (rawShip.forgeLevel !== undefined) {
+      if (!isFiniteNonNegInt(rawShip.forgeLevel) || rawShip.forgeLevel < 1 || rawShip.forgeLevel > maxForge) {
+        return label + '.forgeLevel 数值无效（应为 1-' + maxForge + ' 的整数）';
+      }
+    }
+    if (rawShip.nextBlockId !== undefined) {
+      if (!isFiniteNonNegInt(rawShip.nextBlockId) || rawShip.nextBlockId < 1) {
+        return label + '.nextBlockId 数值无效（应为正整数）';
+      }
+    }
+    if (!Array.isArray(rawShip.blueprint)) {
+      return label + '.blueprint 缺失或不是数组';
+    }
+    if (rawShip.blueprint.length === 0) {
+      return label + '.blueprint 为空，缺少位于 (0,0) 的核心';
+    }
+    if (rawShip.blueprint.length > maxBlocks) {
+      return label + '.blueprint 方块数量超过上限 (' + maxBlocks + ')';
+    }
+
+    var hasOwned = Array.isArray(rawShip.ownedBlocks);
+    var hasLegacyInv = !hasOwned && isPlainObject(rawShip.inventory);
+    if (!hasOwned && !hasLegacyInv) {
+      return label + ' 缺少有效的 ownedBlocks 数组' + (requireInventoryOrOwned ? '或旧版 inventory 对象' : '');
+    }
+
+    var ownedMap = new Map();
+    if (hasOwned) {
+      for (var i = 0; i < rawShip.ownedBlocks.length; i++) {
+        var ob = rawShip.ownedBlocks[i];
+        if (!isPlainObject(ob)) {
+          return label + '.ownedBlocks[' + i + '] 格式无效';
+        }
+        if (!isValidBlockId(ob.id)) {
+          return label + '.ownedBlocks[' + i + '].id 无效（需为合法非空标识）';
+        }
+        if (ownedMap.has(ob.id)) {
+          return label + '.ownedBlocks 存在重复方块 ID: ' + ob.id;
+        }
+        if (typeof ob.type !== 'string' || !ns.CONFIG.BLOCK_TYPES[ob.type] || ob.type === 'core') {
+          return label + '.ownedBlocks[' + i + '].type 无效: ' + String(ob.type);
+        }
+        if (ob.level !== undefined && (!isFiniteNonNegInt(ob.level) || ob.level < 1 || ob.level > maxLevel)) {
+          return label + '.ownedBlocks[' + i + '].level 超出范围 (1-' + maxLevel + ')';
+        }
+        if (ob.scrapTier !== undefined && (!isFiniteNonNegInt(ob.scrapTier) || ob.scrapTier < 1 || ob.scrapTier > 6)) {
+          return label + '.ownedBlocks[' + i + '].scrapTier 超出范围 (1-6)';
+        }
+        if (ob.investedCost !== undefined && (typeof ob.investedCost !== 'number' || !isFinite(ob.investedCost) || ob.investedCost < 0)) {
+          return label + '.ownedBlocks[' + i + '].investedCost 数值无效';
+        }
+        ownedMap.set(ob.id, ob);
+      }
+    } else {
+      var invKeys = Object.keys(rawShip.inventory);
+      for (var ik = 0; ik < invKeys.length; ik++) {
+        var invType = invKeys[ik];
+        if (CRAFTABLE_TYPES.indexOf(invType) === -1 && !ns.CONFIG.BLOCK_TYPES[invType]) {
+          return label + '.inventory 包含未知方块类型: ' + invType;
+        }
+        if (!isFiniteNonNegInt(rawShip.inventory[invType])) {
+          return label + '.inventory.' + invType + ' 数值无效（应为非负整数）';
+        }
+      }
+    }
+
+    var coreCount = 0;
+    var seenPos = new Set();
+    var usedIds = new Set();
+    var legacyPlacedCountByType = {};
+
+    for (var j = 0; j < rawShip.blueprint.length; j++) {
+      var slot = rawShip.blueprint[j];
+      if (!isPlainObject(slot)) {
+        return label + '.blueprint[' + j + '] 格式无效';
+      }
+      if (typeof slot.gx !== 'number' || !isFinite(slot.gx) || Math.floor(slot.gx) !== slot.gx ||
+          typeof slot.gy !== 'number' || !isFinite(slot.gy) || Math.floor(slot.gy) !== slot.gy) {
+        return label + '.blueprint[' + j + '] 坐标 gx/gy 必须是整数';
+      }
+      if (slot.gx < -R || slot.gx > R || slot.gy < -R || slot.gy > R) {
+        return label + '.blueprint[' + j + '] 坐标 (' + slot.gx + ',' + slot.gy + ') 超出装配半径 ±' + R;
+      }
+      var posKey = slot.gx + ',' + slot.gy;
+      if (seenPos.has(posKey)) {
+        return label + '.blueprint[' + j + '] 坐标 (' + posKey + ') 重复占用';
+      }
+      seenPos.add(posKey);
+
+      if (slot.gx === 0 && slot.gy === 0) {
+        if (slot.type !== 'core') {
+          return label + '.blueprint 中心 (0,0) 必须是 core 核心';
+        }
+        coreCount += 1;
+        continue;
+      }
+
+      if (slot.type === 'core') {
+        return label + '.blueprint[' + j + '] 核心只能位于 (0,0)';
+      }
+
+      if (hasOwned) {
+        if (!isValidBlockId(slot.blockId)) {
+          return label + '.blueprint[' + j + '] 缺少有效的 blockId 引用';
+        }
+        var refBlk = ownedMap.get(slot.blockId);
+        if (!refBlk) {
+          return label + '.blueprint[' + j + '] 引用了不存在的方块 ID: ' + slot.blockId;
+        }
+        if (usedIds.has(slot.blockId)) {
+          return label + '.blueprint[' + j + '] 重复引用了方块 ID: ' + slot.blockId;
+        }
+        if (slot.type && slot.type !== refBlk.type) {
+          return label + '.blueprint[' + j + '] type (' + slot.type + ') 与库存方块类型 (' + refBlk.type + ') 不一致';
+        }
+        usedIds.add(slot.blockId);
+      } else {
+        if (typeof slot.type !== 'string' || !ns.CONFIG.BLOCK_TYPES[slot.type]) {
+          return label + '.blueprint[' + j + '].type 无效: ' + String(slot.type);
+        }
+        var avail = rawShip.inventory[slot.type] || 0;
+        legacyPlacedCountByType[slot.type] = (legacyPlacedCountByType[slot.type] || 0) + 1;
+        if (legacyPlacedCountByType[slot.type] > avail) {
+          return label + '.blueprint 中 ' + slot.type + ' 数量超出 inventory 库存';
+        }
+      }
+    }
+
+    if (coreCount !== 1) {
+      return label + '.blueprint 必须包含且仅包含一个位于 (0,0) 的核心';
+    }
+    return null;
+  };
+
+  Hangar.prototype._validateImportProfile = function (parsed) {
+    if (!isPlainObject(parsed)) {
+      return { ok: false, error: '存档根节点无效（需要 JSON 对象或有效的 COREPORT1 存档码）' };
+    }
+
+    var hasScraps = false;
+    if (parsed.scraps !== undefined) {
+      if (!isPlainObject(parsed.scraps)) {
+        return { ok: false, error: '存档 scraps 字段格式无效（应为对象）' };
+      }
+      for (var st = 1; st <= 6; st++) {
+        var rawSv = parsed.scraps[st] !== undefined ? parsed.scraps[st] : parsed.scraps[String(st)];
+        if (rawSv !== undefined && !isFiniteNonNegInt(rawSv)) {
+          return { ok: false, error: '存档 scraps[' + st + '] 数值无效（应为非负整数）' };
+        }
+      }
+      hasScraps = true;
+    } else if (parsed.scrap !== undefined) {
+      if (!isFiniteNonNegInt(parsed.scrap)) {
+        return { ok: false, error: '存档 scrap 数值无效（应为非负整数）' };
+      }
+      hasScraps = true;
+    }
+    if (!hasScraps) {
+      return { ok: false, error: '存档缺少有效的废料余额字段（scraps 或 scrap）' };
+    }
+
+    if (parsed.runsCompleted !== undefined && !isFiniteNonNegInt(parsed.runsCompleted)) {
+      return { ok: false, error: '存档 runsCompleted 数值无效（应为非负整数）' };
+    }
+    if (parsed.bestScrapRun !== undefined && !isFiniteNonNegInt(parsed.bestScrapRun)) {
+      return { ok: false, error: '存档 bestScrapRun 数值无效（应为非负整数）' };
+    }
+    if (parsed.saveVersion !== undefined && !isFiniteNonNegInt(parsed.saveVersion)) {
+      return { ok: false, error: '存档 saveVersion 数值无效（应为非负整数）' };
+    }
+
+    var arrayFields = ['unlockedStages', 'clearedStages', 'defeatedBosses', 'acknowledgedGuides'];
+    for (var af = 0; af < arrayFields.length; af++) {
+      var fname = arrayFields[af];
+      if (parsed[fname] !== undefined && !Array.isArray(parsed[fname])) {
+        return { ok: false, error: '存档 ' + fname + ' 字段格式无效（应为数组）' };
+      }
+    }
+
+    var mainErr = this._validateShipDataForImport(parsed, '主舰', true);
+    if (mainErr) {
+      return { ok: false, error: mainErr };
+    }
+
+    if (parsed.subFighter !== undefined && parsed.subFighter !== null) {
+      var subErr = this._validateShipDataForImport(parsed.subFighter, 'subFighter', false);
+      if (subErr) {
+        return { ok: false, error: subErr };
+      }
+    }
+
+    if (parsed.smelter !== undefined && parsed.smelter !== null) {
+      if (!isPlainObject(parsed.smelter)) {
+        return { ok: false, error: '存档 smelter 字段格式无效' };
+      }
+      if (parsed.smelter.jobs !== undefined) {
+        if (!Array.isArray(parsed.smelter.jobs)) {
+          return { ok: false, error: '存档 smelter.jobs 字段格式无效（应为数组）' };
+        }
+        for (var ji = 0; ji < parsed.smelter.jobs.length; ji++) {
+          var jb = parsed.smelter.jobs[ji];
+          if (!isPlainObject(jb) ||
+              !isFiniteNonNegInt(jb.fromTier) || jb.fromTier < 1 || jb.fromTier > ns.CONFIG.SMELTER.MAX_SOURCE_TIER ||
+              !isFiniteNonNegInt(jb.count) || jb.count < 1) {
+            return { ok: false, error: '存档 smelter.jobs[' + ji + '] 熔炼任务字段无效' };
+          }
+        }
+      }
+    }
+
+    var candidate = this._parseProfileObject(parsed);
+    if (!candidate) {
+      return { ok: false, error: '存档迁移失败，请检查各字段完整性' };
+    }
+    candidate.profileId = generateProfileId();
+    candidate.committedSettlements = [];
+    return { ok: true, profile: candidate };
+  };
 
   Hangar.prototype._parseProfileObject = function (parsed) {
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.blueprint)) {
@@ -9506,6 +9905,9 @@ window.CoreGrid = window.CoreGrid || {};
       var subMetrics = computeBlueprintMetrics(subShip.blueprint, subShip.ownedBlocks);
       var missionSectorId = Math.max(1, Math.min(6, Math.floor(rawMission.sectorId || 1)));
       var missionActiveSectorId = Math.max(1, Math.min(6, Math.floor(rawMission.activeSectorId || missionSectorId)));
+      var normalizedLog = Array.isArray(rawMission.log)
+        ? rawMission.log.slice(0, 8).map(function (entry) { return String(entry == null ? '' : entry); })
+        : [];
       var mission = {
         enabled: !!rawMission.enabled,
         sectorId: missionSectorId,
@@ -9522,7 +9924,7 @@ window.CoreGrid = window.CoreGrid || {};
         kills: Math.max(0, Math.floor(rawMission.kills || 0)),
         sortiesCompleted: Math.max(0, Math.floor(rawMission.sortiesCompleted || 0)),
         totalScrapCollected: Math.max(0, Math.floor(rawMission.totalScrapCollected || 0)),
-        log: Array.isArray(rawMission.log) ? rawMission.log.slice(0, 8) : []
+        log: normalizedLog
       };
 
       var rawSmelter = parsed.smelter || {};
@@ -9545,8 +9947,29 @@ window.CoreGrid = window.CoreGrid || {};
         }
       }
 
+      var committed = [];
+      if (Array.isArray(parsed.committedSettlements)) {
+        for (var csi = 0; csi < parsed.committedSettlements.length; csi++) {
+          var sid = parsed.committedSettlements[csi];
+          if (typeof sid === 'string' && sid && committed.indexOf(sid) === -1) {
+            committed.push(sid);
+          }
+        }
+        if (committed.length > MAX_COMMITTED_SETTLEMENTS) {
+          committed = committed.slice(committed.length - MAX_COMMITTED_SETTLEMENTS);
+        }
+      }
+
+      var pid = typeof parsed.profileId === 'string' && parsed.profileId.trim()
+        ? parsed.profileId.trim()
+        : generateProfileId();
+      var lastTickAt = typeof parsed.lastTickAt === 'number' && isFinite(parsed.lastTickAt) ? parsed.lastTickAt : Date.now();
+      var facilityTickAt = typeof parsed.facilityTickAt === 'number' && isFinite(parsed.facilityTickAt) ? parsed.facilityTickAt : lastTickAt;
+
       return {
+        profileId: pid,
         saveVersion: typeof parsed.saveVersion === 'number' && isFinite(parsed.saveVersion) ? Math.floor(parsed.saveVersion) : 0,
+        committedSettlements: committed,
         scraps: scraps,
         forgeLevel: mainShip.forgeLevel,
         nextBlockId: mainShip.nextBlockId,
@@ -9569,9 +9992,10 @@ window.CoreGrid = window.CoreGrid || {};
         clearedStages: clearedStages,
         defeatedBosses: defeated,
         acknowledgedGuides: Array.isArray(parsed.acknowledgedGuides) ? parsed.acknowledgedGuides.slice() : [],
-        runsCompleted: parsed.runsCompleted || 0,
-        bestScrapRun: parsed.bestScrapRun || 0,
-        lastTickAt: typeof parsed.lastTickAt === 'number' ? parsed.lastTickAt : Date.now()
+        runsCompleted: Math.max(0, Math.floor(parsed.runsCompleted || 0)),
+        bestScrapRun: Math.max(0, Math.floor(parsed.bestScrapRun || 0)),
+        lastTickAt: lastTickAt,
+        facilityTickAt: facilityTickAt
       };
     } catch (e) {
       return null;
@@ -9604,12 +10028,39 @@ window.CoreGrid = window.CoreGrid || {};
   };
 
   Hangar.prototype.importSaveText = function (rawText) {
-    var parsed = decodeSaveCode(rawText);
-    var nextProfile = this._parseProfileObject(parsed);
-    if (!nextProfile) {
-      return { ok: false, error: '存档格式无效，请确认已完整复制存档码或选择正确的 JSON 存档文件' };
+    if (!this.canImportSave()) {
+      return { ok: false, error: '当前处于出击或暂停状态，返航回到机库后才可导入存档' };
     }
-    nextProfile.lastTickAt = Date.now();
+    var parsed = decodeSaveCode(rawText);
+    if (!parsed) {
+      return { ok: false, error: '存档格式无效，未能解析为合法 JSON 或 COREPORT1 存档码' };
+    }
+    var check = this._validateImportProfile(parsed);
+    if (!check.ok) {
+      return { ok: false, error: check.error || '存档校验未通过' };
+    }
+
+    var nextProfile = check.profile;
+    var nowImport = Date.now();
+    nextProfile.lastTickAt = nowImport;
+    nextProfile.facilityTickAt = nowImport;
+    var subMetrics = computeBlueprintMetrics(nextProfile.subFighter.blueprint, nextProfile.subFighter.ownedBlocks);
+    nextProfile.subFighter.mission.maxHp = subMetrics.totalHp;
+    nextProfile.subFighter.mission.cargoCap = subMetrics.totalCap;
+    nextProfile.subFighter.mission.currentHp = Math.min(nextProfile.subFighter.mission.currentHp, subMetrics.totalHp);
+    nextProfile.subFighter.mission.cargo = Math.min(nextProfile.subFighter.mission.cargo, subMetrics.totalCap);
+
+    var saveRes = this._saveProfile({
+      forceOverwrite: true,
+      candidateProfile: nextProfile
+    });
+    if (!saveRes.ok) {
+      return {
+        ok: false,
+        error: '本地存储写入失败（存储空间已满或不可写），已保留当前存档'
+      };
+    }
+
     this.profile = nextProfile;
     this.editingShip = 'main';
     this.activeLowerTab = 'campaign';
@@ -9618,64 +10069,94 @@ window.CoreGrid = window.CoreGrid || {};
     this._activeGuideUnlockIds = [];
     this._closeDismantleConfirm();
     this._syncSubFighterStats();
-    this._saveProfile(true);
     this.render();
     return { ok: true };
   };
 
-  Hangar.prototype._readRemoteSaveVersion = function () {
+  Hangar.prototype._readRemoteProfileRaw = function () {
     try {
       var raw = window.localStorage.getItem(ns.CONFIG.STORAGE_KEY);
       if (!raw) return null;
       var parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed !== 'object') return null;
-      return typeof parsed.saveVersion === 'number' && isFinite(parsed.saveVersion)
-        ? Math.floor(parsed.saveVersion)
-        : 0;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+      return parsed;
     } catch (e) {
       return null;
     }
   };
 
-  Hangar.prototype._saveProfile = function (forceOverwrite) {
+  Hangar.prototype._readRemoteSaveVersion = function () {
+    var parsed = this._readRemoteProfileRaw();
+    if (!parsed) return null;
+    return typeof parsed.saveVersion === 'number' && isFinite(parsed.saveVersion)
+      ? Math.floor(parsed.saveVersion)
+      : 0;
+  };
+
+  Hangar.prototype._saveProfile = function (options) {
+    var opts = typeof options === 'boolean'
+      ? { forceOverwrite: options }
+      : (options && typeof options === 'object' ? options : {});
+    var forceOverwrite = !!opts.forceOverwrite;
+    var isAutoSave = !!opts.isAutoSave;
+    var targetProfile = opts.candidateProfile || this.profile;
+    if (!targetProfile) {
+      return { ok: false, status: 'storage_error', error: 'missing profile' };
+    }
+    if (!targetProfile.profileId) {
+      targetProfile.profileId = generateProfileId();
+    }
+
     try {
-      var remoteVer = this._readRemoteSaveVersion();
-      var baseVer = remoteVer != null ? remoteVer : (this._loadedSaveVersion || 0);
-      if (!forceOverwrite && remoteVer !== null && remoteVer > (this._loadedSaveVersion || 0)) {
-        if (!this._staleSaveWarned) {
-          this._staleSaveWarned = true;
-          this._showToast('检测到其他标签页已更新存档，本页已暂停覆盖写入，请刷新同步最新进度');
+      var remoteRaw = this._readRemoteProfileRaw();
+      var remoteVer = remoteRaw
+        ? (typeof remoteRaw.saveVersion === 'number' && isFinite(remoteRaw.saveVersion) ? Math.floor(remoteRaw.saveVersion) : 0)
+        : null;
+      var remoteProfileId = remoteRaw && typeof remoteRaw.profileId === 'string' ? remoteRaw.profileId : null;
+      var expectedPid = opts.expectedProfileId || targetProfile.profileId;
+
+      if (!forceOverwrite && remoteRaw) {
+        if (remoteProfileId && expectedPid && remoteProfileId !== expectedPid) {
+          if (!isAutoSave && !this._staleSaveWarned) {
+            this._staleSaveWarned = true;
+            this._showToast('检测到其他标签页已更换存档，本页已暂停覆盖写入');
+          }
+          return { ok: false, status: 'profile_changed', remoteRaw: remoteRaw, remoteVersion: remoteVer };
         }
-        return false;
+        if (remoteVer !== null && remoteVer > (this._loadedSaveVersion || 0)) {
+          if (!isAutoSave && !this._staleSaveWarned) {
+            this._staleSaveWarned = true;
+            this._showToast('检测到其他标签页已更新存档，本页已暂停覆盖写入，请刷新同步最新进度');
+          }
+          return { ok: false, status: 'conflict', remoteRaw: remoteRaw, remoteVersion: remoteVer };
+        }
+      }
+
+      var baseVer = remoteVer != null ? remoteVer : (this._loadedSaveVersion || 0);
+      if (targetProfile.saveVersion && targetProfile.saveVersion > baseVer && forceOverwrite) {
+        baseVer = targetProfile.saveVersion;
       }
       var nextVer = baseVer + 1;
+      var now = Date.now();
+      var snapshot = cloneProfileData(targetProfile);
+      snapshot.profileId = targetProfile.profileId;
+      snapshot.saveVersion = nextVer;
+      snapshot.lastTickAt = now;
+
+      window.localStorage.setItem(ns.CONFIG.STORAGE_KEY, JSON.stringify(snapshot));
+
+      targetProfile.saveVersion = nextVer;
+      targetProfile.lastTickAt = now;
       this._loadedSaveVersion = nextVer;
       this._staleSaveWarned = false;
-      this.profile.saveVersion = nextVer;
-      this.profile.lastTickAt = Date.now();
-      window.localStorage.setItem(ns.CONFIG.STORAGE_KEY, JSON.stringify(this.profile));
-      return true;
+      return { ok: true, status: 'ok', saveVersion: nextVer, profile: targetProfile };
     } catch (e) {
-      return false;
+      return { ok: false, status: 'storage_error', error: e && e.message ? e.message : 'storage write failed' };
     }
   };
 
   Hangar.prototype._applyOfflineProgress = function () {
-    var now = Date.now();
-    var last = this.profile.lastTickAt || now;
-    var elapsedSec = Math.max(0, Math.min(3600, (now - last) / 1000));
-    this.profile.lastTickAt = now;
-    if (elapsedSec < 0.2) return;
-
-    var step = 1.0;
-    var remaining = elapsedSec;
-    while (remaining > 0) {
-      var dt = Math.min(step, remaining);
-      this._tickSmelter(dt);
-      this._tickSubFighter(dt);
-      remaining -= dt;
-    }
-    this._saveProfile();
+    this.syncBackgroundToNow(Date.now(), false);
   };
 
   Hangar.prototype._cacheDom = function () {
@@ -9731,6 +10212,13 @@ window.CoreGrid = window.CoreGrid || {};
       affixPickList: document.getElementById('affix-pick-list'),
       btnAffixCancel: document.getElementById('btn-affix-cancel'),
       btnAffixConfirm: document.getElementById('btn-affix-confirm'),
+      overlayUniqueMerge: document.getElementById('overlay-unique-merge'),
+      uniqueMergeTitle: document.getElementById('unique-merge-title'),
+      uniqueMergeDesc: document.getElementById('unique-merge-desc'),
+      uniqueMergeCount: document.getElementById('unique-merge-count'),
+      uniqueMergeList: document.getElementById('unique-merge-list'),
+      btnUniqueMergeCancel: document.getElementById('btn-unique-merge-cancel'),
+      btnUniqueMergeConfirm: document.getElementById('btn-unique-merge-confirm'),
       btnAffixTransfer: document.getElementById('btn-affix-transfer'),
       overlayAffixTransfer: document.getElementById('overlay-affix-transfer'),
       transferModalDesc: document.getElementById('transfer-modal-desc'),
@@ -9804,7 +10292,17 @@ window.CoreGrid = window.CoreGrid || {};
       self.dom.btnResetSave.textContent = '重置';
       self.dom.btnResetSave.style.borderColor = '';
       self.dom.btnResetSave.style.color = '';
-      self.profile = createDefaultProfile();
+      var freshProfile = createDefaultProfile();
+      var subMetricsReset = computeBlueprintMetrics(freshProfile.subFighter.blueprint, freshProfile.subFighter.ownedBlocks);
+      freshProfile.subFighter.mission.maxHp = subMetricsReset.totalHp;
+      freshProfile.subFighter.mission.cargoCap = subMetricsReset.totalCap;
+      freshProfile.subFighter.mission.currentHp = subMetricsReset.totalHp;
+      var resetSave = self._saveProfile({ forceOverwrite: true, candidateProfile: freshProfile });
+      if (!resetSave.ok) {
+        self._showToast('重置保存失败，本地存储写入受限');
+        return;
+      }
+      self.profile = freshProfile;
       self.editingShip = 'main';
       self.activeLowerTab = 'campaign';
       self.selectedBlockId = null;
@@ -9815,7 +10313,6 @@ window.CoreGrid = window.CoreGrid || {};
         self.dom.overlayGuideUnlock.classList.add('is-hidden');
       }
       self._syncSubFighterStats();
-      self._saveProfile(true);
       ns.Audio.playPlace();
       self._showToast('已重置为初始存档');
       self.render();
@@ -9867,6 +10364,9 @@ window.CoreGrid = window.CoreGrid || {};
         }
         if (ev.code === 'Escape' && self.dom.overlayAffixPick && !self.dom.overlayAffixPick.classList.contains('is-hidden')) {
           self._closeAffixPicker();
+        }
+        if (ev.code === 'Escape' && self.dom.overlayUniqueMerge && !self.dom.overlayUniqueMerge.classList.contains('is-hidden')) {
+          self._closeUniqueMergePicker();
         }
         if (ev.code === 'Escape' && self.dom.overlayAffixTransfer && !self.dom.overlayAffixTransfer.classList.contains('is-hidden')) {
           self._closeAffixTransferModal();
@@ -10005,6 +10505,11 @@ window.CoreGrid = window.CoreGrid || {};
     if (this.dom.btnSaveImportFile && this.dom.settingsSaveFileInput) {
       this.dom.btnSaveImportFile.addEventListener('click', function () {
         ns.Audio.unlock();
+        if (!self.canImportSave()) {
+          self._syncSettingsImportState();
+          self._setSettingsFeedback('当前处于出击或暂停状态，返航回到机库后才可导入存档。', true);
+          return;
+        }
         self.dom.settingsSaveFileInput.click();
       });
       this.dom.settingsSaveFileInput.addEventListener('change', function () {
@@ -10021,6 +10526,7 @@ window.CoreGrid = window.CoreGrid || {};
             self._setSettingsFeedback('已从文件导入存档并同步至本地保存！', false);
             self._showToast('已导入存档并刷新机库');
           } else {
+            self._syncSettingsImportState();
             self._setSettingsFeedback(res.error, true);
           }
         };
@@ -10030,6 +10536,11 @@ window.CoreGrid = window.CoreGrid || {};
     if (this.dom.btnSaveImportText) {
       this.dom.btnSaveImportText.addEventListener('click', function () {
         ns.Audio.unlock();
+        if (!self.canImportSave()) {
+          self._syncSettingsImportState();
+          self._setSettingsFeedback('当前处于出击或暂停状态，返航回到机库后才可导入存档。', true);
+          return;
+        }
         var raw = self.dom.settingsSaveText ? self.dom.settingsSaveText.value : '';
         var res = self.importSaveText(raw);
         if (res.ok) {
@@ -10074,6 +10585,22 @@ window.CoreGrid = window.CoreGrid || {};
       this.dom.btnAffixConfirm.addEventListener('click', function () {
         ns.Audio.unlock();
         self._confirmAffixPicker();
+      });
+    }
+    if (this.dom.btnUniqueMergeCancel && this.dom.btnUniqueMergeConfirm && this.dom.overlayUniqueMerge) {
+      this.dom.btnUniqueMergeCancel.addEventListener('click', function () {
+        ns.Audio.playPlace();
+        self._closeUniqueMergePicker();
+      });
+      this.dom.btnUniqueMergeConfirm.addEventListener('click', function () {
+        ns.Audio.unlock();
+        self._confirmUniqueMergePicker();
+      });
+      this.dom.overlayUniqueMerge.addEventListener('click', function (ev) {
+        if (ev.target === self.dom.overlayUniqueMerge) {
+          ns.Audio.playPlace();
+          self._closeUniqueMergePicker();
+        }
       });
     }
     if (this.dom.btnAffixTransfer) {
@@ -10132,18 +10659,120 @@ window.CoreGrid = window.CoreGrid || {};
 
     this._onStorageSync = function (ev) {
       if (!ev || ev.key !== ns.CONFIG.STORAGE_KEY) return;
-      var remoteVer = self._readRemoteSaveVersion();
-      if (remoteVer !== null && remoteVer > (self._loadedSaveVersion || 0)) {
-        self.profile = self._loadProfile();
-        self._loadedSaveVersion = typeof self.profile.saveVersion === 'number' ? self.profile.saveVersion : remoteVer;
-        self._staleSaveWarned = false;
-        self.selectedBlockId = null;
-        self.selectedPlacedKey = null;
-        self._syncSubFighterStats();
-        self.render();
+      var remoteRaw = null;
+      if (typeof ev.newValue === 'string' && ev.newValue) {
+        try {
+          remoteRaw = JSON.parse(ev.newValue);
+        } catch (e) {
+          remoteRaw = null;
+        }
       }
+      if (!remoteRaw) {
+        remoteRaw = self._readRemoteProfileRaw();
+      }
+      if (!remoteRaw) return;
+      var remoteProfile = self._parseProfileObject(remoteRaw);
+      if (!remoteProfile) return;
+
+      var remoteVer = typeof remoteProfile.saveVersion === 'number' ? remoteProfile.saveVersion : 0;
+      if (remoteProfile.profileId === self.profile.profileId && remoteVer <= (self._loadedSaveVersion || 0)) {
+        return;
+      }
+
+      var scope = self._classifyProfileSyncScope(self.profile, remoteProfile);
+      self._loadedSaveVersion = remoteVer;
+      self._staleSaveWarned = false;
+
+      if (scope === 'noop') {
+        self.profile.saveVersion = remoteVer;
+        self.profile.lastTickAt = remoteProfile.lastTickAt;
+        self.profile.facilityTickAt = remoteProfile.facilityTickAt;
+        return;
+      }
+
+      if (scope === 'dynamic') {
+        var changedTiers = new Set();
+        for (var st = 1; st <= 6; st++) {
+          var prevVal = (self.profile.scraps && self.profile.scraps[st]) || 0;
+          var nextVal = (remoteProfile.scraps && remoteProfile.scraps[st]) || 0;
+          if (prevVal !== nextVal) changedTiers.add(st);
+        }
+        self.profile.saveVersion = remoteVer;
+        self.profile.lastTickAt = remoteProfile.lastTickAt;
+        self.profile.facilityTickAt = remoteProfile.facilityTickAt;
+        self.profile.scraps = remoteProfile.scraps;
+        self.profile.runsCompleted = remoteProfile.runsCompleted;
+        self.profile.bestScrapRun = remoteProfile.bestScrapRun;
+        self.profile.committedSettlements = remoteProfile.committedSettlements;
+        self.profile.smelter = remoteProfile.smelter;
+        self.profile.subFighter.mission = remoteProfile.subFighter.mission;
+        self._syncDynamicUiFromProfile(changedTiers);
+        return;
+      }
+
+      self.profile = remoteProfile;
+      self.selectedBlockId = null;
+      self.selectedPlacedKey = null;
+      self._syncSubFighterStats();
+      self.render();
     };
     window.addEventListener('storage', this._onStorageSync);
+  };
+
+  Hangar.prototype._classifyProfileSyncScope = function (cur, next) {
+    if (!cur || !next) return 'full';
+    if (cur.profileId !== next.profileId) return 'full';
+
+    if (cur.forgeLevel !== next.forgeLevel ||
+        cur.nextBlockId !== next.nextBlockId ||
+        cur.selectedStageId !== next.selectedStageId ||
+        cur.activeSectorTab !== next.activeSectorTab) {
+      return 'full';
+    }
+    if (cur.subFighter.forgeLevel !== next.subFighter.forgeLevel ||
+        cur.subFighter.nextBlockId !== next.subFighter.nextBlockId) {
+      return 'full';
+    }
+    if (JSON.stringify(cur.ownedBlocks) !== JSON.stringify(next.ownedBlocks) ||
+        JSON.stringify(cur.blueprint) !== JSON.stringify(next.blueprint) ||
+        JSON.stringify(cur.subFighter.ownedBlocks) !== JSON.stringify(next.subFighter.ownedBlocks) ||
+        JSON.stringify(cur.subFighter.blueprint) !== JSON.stringify(next.subFighter.blueprint) ||
+        JSON.stringify(cur.unlockedStages) !== JSON.stringify(next.unlockedStages) ||
+        JSON.stringify(cur.clearedStages) !== JSON.stringify(next.clearedStages) ||
+        JSON.stringify(cur.defeatedBosses) !== JSON.stringify(next.defeatedBosses) ||
+        JSON.stringify(cur.acknowledgedGuides) !== JSON.stringify(next.acknowledgedGuides)) {
+      return 'full';
+    }
+
+    if (JSON.stringify(cur.scraps) !== JSON.stringify(next.scraps) ||
+        cur.runsCompleted !== next.runsCompleted ||
+        cur.bestScrapRun !== next.bestScrapRun ||
+        JSON.stringify(cur.committedSettlements) !== JSON.stringify(next.committedSettlements) ||
+        JSON.stringify(cur.smelter) !== JSON.stringify(next.smelter) ||
+        JSON.stringify(cur.subFighter.mission) !== JSON.stringify(next.subFighter.mission)) {
+      return 'dynamic';
+    }
+
+    return 'noop';
+  };
+
+  Hangar.prototype._syncDynamicUiFromProfile = function (changedTiers) {
+    if (!this._isHangarVisible()) {
+      return;
+    }
+    var tiers = changedTiers instanceof Set ? changedTiers : new Set([1, 2, 3, 4, 5, 6]);
+    if (tiers.size > 0) {
+      this._syncScrapBar(tiers);
+      this._syncForgeUpgradeButton(tiers);
+      this._syncCraftButtons(tiers);
+    }
+    this._updateLowerTabBadges();
+    if (this.activeLowerTab === 'smelter') {
+      this._renderSmelterPanel();
+    } else if (this.activeLowerTab === 'subfighter') {
+      this._renderSubFighterPanel();
+      this._renderLaunchTarget();
+    }
   };
 
   Hangar.prototype._showToast = function (msg) {
@@ -10367,48 +10996,102 @@ window.CoreGrid = window.CoreGrid || {};
     return Math.max(1, highest - 1);
   };
 
-  Hangar.prototype.unlockStageClear = function (stageId) {
+  Hangar.prototype.unlockStageClear = function (stageId, expectedProfileId) {
     var pair = ns.CONFIG.getStageById(stageId);
     if (!pair || !pair.stage) return null;
 
-    var wasSubUnlocked = this.isSubFighterUnlocked();
-    var wasSmelterUnlocked = this.isSmelterUnlocked();
-    var isFirstClear = this.profile.clearedStages.indexOf(stageId) === -1;
-    if (isFirstClear) {
-      this.profile.clearedStages.push(stageId);
-    }
+    var targetPid = expectedProfileId || (this.profile && this.profile.profileId) || null;
+    for (var attempt = 0; attempt < 5; attempt++) {
+      var remoteRaw = this._readRemoteProfileRaw();
+      if (remoteRaw && remoteRaw.profileId && targetPid && remoteRaw.profileId !== targetPid) {
+        return { blockedByProfileChange: true };
+      }
 
-    var unlockedStageId = null;
-    if (pair.stage.unlockStageId && this.profile.unlockedStages.indexOf(pair.stage.unlockStageId) === -1) {
-      this.profile.unlockedStages.push(pair.stage.unlockStageId);
-      unlockedStageId = pair.stage.unlockStageId;
-    }
+      var baseProfile = null;
+      if (remoteRaw) {
+        var remoteVer = typeof remoteRaw.saveVersion === 'number' && isFinite(remoteRaw.saveVersion)
+          ? Math.floor(remoteRaw.saveVersion)
+          : 0;
+        if (!remoteRaw.profileId || remoteRaw.profileId === targetPid) {
+          if (remoteVer > (this._loadedSaveVersion || 0)) {
+            baseProfile = this._parseProfileObject(remoteRaw);
+          }
+        }
+      }
+      if (!baseProfile) {
+        baseProfile = cloneProfileData(this.profile);
+      }
 
-    var unlockedBlockId = null;
-    if (pair.stage.hasBoss) {
-      var isFirstBoss = this.profile.defeatedBosses.indexOf(pair.sector.id) === -1;
-      if (isFirstBoss) {
-        this.profile.defeatedBosses.push(pair.sector.id);
-        unlockedBlockId = pair.sector.unlockBlockId || null;
+      var subUnlockStage = ns.CONFIG.SUB_FIGHTER.UNLOCK_STAGE_ID;
+      var smelterUnlockStage = ns.CONFIG.SMELTER.UNLOCK_STAGE_ID;
+      var wasSubUnlocked = baseProfile.clearedStages.indexOf(subUnlockStage) !== -1;
+      var wasSmelterUnlocked = baseProfile.clearedStages.indexOf(smelterUnlockStage) !== -1;
+      var isFirstClear = baseProfile.clearedStages.indexOf(stageId) === -1;
+      if (isFirstClear) {
+        baseProfile.clearedStages.push(stageId);
+      }
+
+      var unlockedStageId = null;
+      if (pair.stage.unlockStageId && baseProfile.unlockedStages.indexOf(pair.stage.unlockStageId) === -1) {
+        baseProfile.unlockedStages.push(pair.stage.unlockStageId);
+        unlockedStageId = pair.stage.unlockStageId;
+      }
+
+      var unlockedBlockId = null;
+      if (pair.stage.hasBoss) {
+        var isFirstBoss = baseProfile.defeatedBosses.indexOf(pair.sector.id) === -1;
+        if (isFirstBoss) {
+          baseProfile.defeatedBosses.push(pair.sector.id);
+          unlockedBlockId = pair.sector.unlockBlockId || null;
+        }
+      }
+
+      var unlockedSubFighter = !wasSubUnlocked && baseProfile.clearedStages.indexOf(subUnlockStage) !== -1;
+      var unlockedSmelter = !wasSmelterUnlocked && baseProfile.clearedStages.indexOf(smelterUnlockStage) !== -1;
+
+      if (unlockedStageId) {
+        baseProfile.selectedStageId = unlockedStageId;
+        var nextPair = ns.CONFIG.getStageById(unlockedStageId);
+        baseProfile.activeSectorTab = nextPair.sector.id;
+      }
+
+      var saveRes = this._saveProfile({
+        forceOverwrite: true,
+        candidateProfile: baseProfile
+      });
+      if (!saveRes.ok) {
+        return {
+          isFirstClear: isFirstClear,
+          unlockedStageId: unlockedStageId,
+          unlockedBlockId: unlockedBlockId,
+          unlockedSubFighter: unlockedSubFighter,
+          unlockedSmelter: unlockedSmelter,
+          isCampaignClear: pair.sector.id === 6 && pair.stage.hasBoss,
+          saveError: saveRes.error || 'storage failed'
+        };
+      }
+
+      var verifyRaw = this._readRemoteProfileRaw();
+      if (verifyRaw && verifyRaw.profileId === baseProfile.profileId && verifyRaw.saveVersion === baseProfile.saveVersion) {
+        this.profile = baseProfile;
+        this._loadedSaveVersion = baseProfile.saveVersion;
+        return {
+          isFirstClear: isFirstClear,
+          unlockedStageId: unlockedStageId,
+          unlockedBlockId: unlockedBlockId,
+          unlockedSubFighter: unlockedSubFighter,
+          unlockedSmelter: unlockedSmelter,
+          isCampaignClear: pair.sector.id === 6 && pair.stage.hasBoss
+        };
       }
     }
 
-    var unlockedSubFighter = !wasSubUnlocked && this.isSubFighterUnlocked();
-    var unlockedSmelter = !wasSmelterUnlocked && this.isSmelterUnlocked();
-
-    if (unlockedStageId) {
-      this.profile.selectedStageId = unlockedStageId;
-      var nextPair = ns.CONFIG.getStageById(unlockedStageId);
-      this.profile.activeSectorTab = nextPair.sector.id;
-    }
-
-    this._saveProfile();
     return {
-      isFirstClear: isFirstClear,
-      unlockedStageId: unlockedStageId,
-      unlockedBlockId: unlockedBlockId,
-      unlockedSubFighter: unlockedSubFighter,
-      unlockedSmelter: unlockedSmelter,
+      isFirstClear: false,
+      unlockedStageId: null,
+      unlockedBlockId: null,
+      unlockedSubFighter: false,
+      unlockedSmelter: false,
       isCampaignClear: pair.sector.id === 6 && pair.stage.hasBoss
     };
   };
@@ -10423,7 +11106,35 @@ window.CoreGrid = window.CoreGrid || {};
   Hangar.prototype._addScrapCount = function (tier, delta) {
     var t = Math.max(1, Math.min(6, Math.floor(tier || 1)));
     if (!this.profile.scraps) this.profile.scraps = createEmptyScraps();
-    this.profile.scraps[t] = Math.max(0, Math.floor((this.profile.scraps[t] || 0) + delta));
+    var oldVal = Math.max(0, Math.floor(this.profile.scraps[t] || 0));
+    var newVal = Math.max(0, Math.floor(oldVal + delta));
+    if (newVal !== oldVal) {
+      this.profile.scraps[t] = newVal;
+      if (this._dirtyScrapTiers) {
+        this._dirtyScrapTiers.add(t);
+      }
+    }
+  };
+
+  Hangar.prototype._isHangarVisible = function () {
+    return !!(this.dom && this.dom.overlayHangar && !this.dom.overlayHangar.classList.contains('is-hidden'));
+  };
+
+  Hangar.prototype._consumeDirtyScrapTiers = function () {
+    var out = new Set();
+    if (this._dirtyScrapTiers && this._dirtyScrapTiers.size > 0) {
+      this._dirtyScrapTiers.forEach(function (t) { out.add(t); });
+      this._dirtyScrapTiers.clear();
+    }
+    return out;
+  };
+
+  Hangar.prototype._flushScrapUiUpdates = function (isHangarVisible) {
+    var dirty = this._consumeDirtyScrapTiers();
+    if (!isHangarVisible || dirty.size === 0) return;
+    this._syncScrapBar(dirty);
+    this._syncForgeUpgradeButton(dirty);
+    this._syncCraftButtons(dirty);
   };
 
   Hangar.prototype.upgradeForge = function () {
@@ -10872,16 +11583,19 @@ window.CoreGrid = window.CoreGrid || {};
     for (var i = 0; i < owned.length; i++) {
       var b = owned[i];
       if (b.id === uniqueBlk.id) continue;
-      if (b.level !== uniqueBlk.level) continue;
+      if ((b.level || 1) < (uniqueBlk.level || 1)) continue;
       if (placedIds.has(b.id)) continue;
       candidates.push(b);
     }
 
-    // 优先消耗白板普通方块，其次带词缀普通方块，最后空闲同级限定方块
+    // 优先展示普通方块、同级材料（较低阶在前）、白板方块，方便挑选（支持高阶替代低阶）
     candidates.sort(function (a, b) {
       var ua = ns.CONFIG.isUniqueBlock(a.type) ? 1 : 0;
       var ub = ns.CONFIG.isUniqueBlock(b.type) ? 1 : 0;
       if (ua !== ub) return ua - ub;
+      var la = a.level || 1;
+      var lb = b.level || 1;
+      if (la !== lb) return la - lb;
       var aa = (a.affixes && a.affixes.length) || 0;
       var ab = (b.affixes && b.affixes.length) || 0;
       if (aa !== ab) return aa - ab;
@@ -10893,12 +11607,13 @@ window.CoreGrid = window.CoreGrid || {};
       forgeMaxLevel: forge.maxBlockLevel,
       availableCount: candidates.length,
       needCount: needMats,
+      candidates: candidates,
       materials: candidates.slice(0, needMats),
       canMergeNow: !blockedByForge && candidates.length >= needMats
     };
   };
 
-  Hangar.prototype.mergeUniqueBlock = function (uniqueBlockId) {
+  Hangar.prototype.mergeUniqueBlock = function (uniqueBlockId, chosenIds) {
     var blk = this._getOwnedBlockById(uniqueBlockId);
     if (!blk || !ns.CONFIG.isUniqueBlock(blk.type)) return false;
 
@@ -10910,12 +11625,41 @@ window.CoreGrid = window.CoreGrid || {};
       return false;
     }
     if (info.availableCount < info.needCount) {
-      this._showToast('需要任意 ' + info.needCount + ' 个闲置的 Lv.' + blk.level + ' 方块作为升阶材料');
+      this._showToast('需要任意 ' + info.needCount + ' 个闲置的 Lv.' + blk.level + ' 及以上方块作为升阶材料');
       return false;
     }
 
-    var isPlaced = this._getPlacedBlockIdSet().has(blk.id);
-    var allParticipants = [blk].concat(info.materials);
+    if (!Array.isArray(chosenIds)) {
+      this._openUniqueMergePicker(blk, info);
+      return true;
+    }
+
+    var uniqueIds = [];
+    var seenId = new Set();
+    for (var ci = 0; ci < chosenIds.length; ci++) {
+      var cid = String(chosenIds[ci] || '');
+      if (!cid || seenId.has(cid)) continue;
+      seenId.add(cid);
+      uniqueIds.push(cid);
+    }
+    if (uniqueIds.length !== info.needCount) {
+      this._showToast('请选择恰好 ' + info.needCount + ' 个闲置方块作为升阶材料');
+      return false;
+    }
+
+    var placedIds = this._getPlacedBlockIdSet();
+    var chosenMaterials = [];
+    for (var mi = 0; mi < uniqueIds.length; mi++) {
+      var mat = this._getOwnedBlockById(uniqueIds[mi]);
+      if (!mat || mat.id === blk.id || placedIds.has(mat.id) || (mat.level || 1) < (blk.level || 1)) {
+        this._showToast('所选升阶材料无效或已不在闲置库存中，请重新选择');
+        return false;
+      }
+      chosenMaterials.push(mat);
+    }
+
+    var isPlaced = placedIds.has(blk.id);
+    var allParticipants = [blk].concat(chosenMaterials);
     var pool = this._collectAffixesForMerge(allParticipants, true);
     var ctx = {
       type: blk.type,
@@ -10923,7 +11667,7 @@ window.CoreGrid = window.CoreGrid || {};
       nextLevel: blk.level + 1,
       keepPlacedTarget: isPlaced ? blk : null,
       participants: allParticipants,
-      consumeIds: info.materials.map(function (m) { return m.id; }),
+      consumeIds: chosenMaterials.map(function (m) { return m.id; }),
       mainBlockId: blk.id,
       candidateAffixes: pool
     };
@@ -11186,6 +11930,152 @@ window.CoreGrid = window.CoreGrid || {};
     this._commitMerge(ctx, chosen);
   };
 
+  Hangar.prototype._openUniqueMergePicker = function (blk, info) {
+    if (!this.dom || !this.dom.overlayUniqueMerge) return;
+    this.uniqueMergeState = {
+      uniqueBlockId: blk.id,
+      needCount: info.needCount,
+      selectedIds: []
+    };
+    this._renderUniqueMergePicker();
+    this.dom.overlayUniqueMerge.classList.remove('is-hidden');
+  };
+
+  Hangar.prototype._renderUniqueMergePicker = function () {
+    var st = this.uniqueMergeState;
+    if (!st || !this.dom || !this.dom.uniqueMergeList) return;
+    var blk = this._getOwnedBlockById(st.uniqueBlockId);
+    if (!blk || !ns.CONFIG.isUniqueBlock(blk.type)) {
+      this._closeUniqueMergePicker();
+      return;
+    }
+    var info = this._getUniqueMergeInfo(blk);
+    if (info.blockedByForge || info.availableCount < info.needCount) {
+      this._closeUniqueMergePicker();
+      return;
+    }
+    st.needCount = info.needCount;
+
+    var candIdSet = new Set();
+    for (var i = 0; i < info.candidates.length; i++) {
+      candIdSet.add(info.candidates[i].id);
+    }
+    var validSel = [];
+    for (var j = 0; j < st.selectedIds.length; j++) {
+      if (candIdSet.has(st.selectedIds[j])) validSel.push(st.selectedIds[j]);
+    }
+    st.selectedIds = validSel.slice(0, st.needCount);
+
+    var uSpec = ns.CONFIG.BLOCK_TYPES[blk.type];
+    var curCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[blk.level] || '#FACC15';
+    var nextCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[blk.level + 1] || '#FACC15';
+    if (this.dom.uniqueMergeTitle) {
+      this.dom.uniqueMergeTitle.innerHTML =
+        '★ ' + (uSpec ? uSpec.label : blk.type) +
+        ' <span style="color:' + curCol + '">Lv.' + blk.level + '</span> → ' +
+        '<span style="color:' + nextCol + '">Lv.' + (blk.level + 1) + '</span>';
+    }
+    if (this.dom.uniqueMergeDesc) {
+      this.dom.uniqueMergeDesc.textContent =
+        '请自选恰好 ' + st.needCount + ' 个闲置 Lv.' + blk.level + ' 及以上部件消耗（可用更高阶方块替代低阶材料）。';
+    }
+
+    var selectedSet = new Set(st.selectedIds);
+    var hasHigher = false;
+    var hasAffixMat = false;
+    var hasUniqueMat = false;
+    var html = '';
+
+    for (var c = 0; c < info.candidates.length; c++) {
+      var mat = info.candidates[c];
+      var mSpec = ns.CONFIG.BLOCK_TYPES[mat.type];
+      if (!mSpec) continue;
+      var isSel = selectedSet.has(mat.id);
+      var mLv = mat.level || 1;
+      var isHigher = mLv > (blk.level || 1);
+      var isUniqMat = ns.CONFIG.isUniqueBlock(mat.type);
+      var mAffixes = mat.affixes || [];
+      if (isSel) {
+        if (isHigher) hasHigher = true;
+        if (!isUniqMat && mAffixes.length > 0) hasAffixMat = true;
+        if (isUniqMat) hasUniqueMat = true;
+      }
+      var mStats = ns.CONFIG.getBlockStats(mat.type, mLv, mAffixes);
+      var mTierCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[mLv] || '#94A3B8';
+
+      html +=
+        '<button class="unique-merge-card' + (isSel ? ' is-selected' : '') + '" type="button" data-um-id="' + mat.id + '">' +
+        '<div class="um-head">' +
+        '<span class="um-name" style="color:' + mSpec.color + '">' + (isUniqMat ? '★ ' : '') + mSpec.label + '</span>' +
+        '<span class="um-badges">' +
+        '<span class="um-lv" style="color:' + mTierCol + '">Lv.' + mLv + '</span>' +
+        (isHigher ? '<span class="um-badge-sub">高阶替代</span>' : '') +
+        (isUniqMat ? '<span class="um-badge-uniq">限定</span>' : '') +
+        '</span>' +
+        '</div>' +
+        '<div class="um-stats">' + formatCardStatsHtml(mat.type, mStats) + '</div>' +
+        (mAffixes.length > 0 ? formatAffixChipsHtml(mAffixes) : '') +
+        '</button>';
+    }
+
+    this.dom.uniqueMergeList.innerHTML = html;
+
+    if (this.dom.uniqueMergeCount) {
+      var warns = [];
+      if (hasHigher) warns.push('含高阶替代');
+      if (hasAffixMat) warns.push('含词条普通块(词条不继承)');
+      if (hasUniqueMat) warns.push('含限定核心');
+      this.dom.uniqueMergeCount.textContent =
+        '已选 ' + st.selectedIds.length + ' / ' + st.needCount + (warns.length > 0 ? (' · ⚠ ' + warns.join('、')) : '');
+    }
+    if (this.dom.btnUniqueMergeConfirm) {
+      this.dom.btnUniqueMergeConfirm.disabled = st.selectedIds.length !== st.needCount;
+    }
+
+    var self = this;
+    var cards = this.dom.uniqueMergeList.querySelectorAll('[data-um-id]');
+    for (var k = 0; k < cards.length; k++) {
+      cards[k].addEventListener('click', function () {
+        var curSt = self.uniqueMergeState;
+        if (!curSt) return;
+        var mid = this.getAttribute('data-um-id');
+        var idx = curSt.selectedIds.indexOf(mid);
+        if (idx >= 0) {
+          curSt.selectedIds.splice(idx, 1);
+        } else {
+          if (curSt.selectedIds.length >= curSt.needCount) {
+            self._showToast('最多选择 ' + curSt.needCount + ' 个消耗部件（请先取消已选部件）');
+            return;
+          }
+          curSt.selectedIds.push(mid);
+        }
+        ns.Audio.unlock();
+        ns.Audio.playPlace();
+        self._renderUniqueMergePicker();
+      });
+    }
+  };
+
+  Hangar.prototype._closeUniqueMergePicker = function () {
+    this.uniqueMergeState = null;
+    if (this.dom && this.dom.overlayUniqueMerge) {
+      this.dom.overlayUniqueMerge.classList.add('is-hidden');
+    }
+  };
+
+  Hangar.prototype._confirmUniqueMergePicker = function () {
+    var st = this.uniqueMergeState;
+    if (!st) return;
+    if (st.selectedIds.length !== st.needCount) {
+      this._showToast('请选择恰好 ' + st.needCount + ' 个闲置方块作为升阶材料');
+      return;
+    }
+    var targetId = st.uniqueBlockId;
+    var chosen = st.selectedIds.slice();
+    this._closeUniqueMergePicker();
+    this.mergeUniqueBlock(targetId, chosen);
+  };
+
   /* ---------------- Same-Type Affix Transfer ---------------- */
 
   Hangar.prototype.getTransferCostInfo = function (sourceBlk) {
@@ -11432,7 +12322,7 @@ window.CoreGrid = window.CoreGrid || {};
       var isTSel = tb.id === ts.targetId;
       var tAfCnt = (tb.affixes && tb.affixes.length) || 0;
       targetHtml +=
-        '<button type="button" class="transfer-card' + (isTSel ? ' is-selected' : '') + '" data-tr-target="' + tb.id + '">' +
+        '<button type="button" class="transfer-card' + (isTSel ? ' is-selected' : '') + '" data-tr-target="">' +
         '<span style="color:' + (tSpec ? tSpec.color : '#38BDF8') + '">' +
         (pr.isPlaced ? '[已装] ' : '[闲置] ') + (tSpec ? tSpec.label : tb.type) + ' Lv.' + tb.level +
         '</span>' +
@@ -11449,7 +12339,7 @@ window.CoreGrid = window.CoreGrid || {};
       var sCost = this.getTransferCostInfo(sb);
       var isSSel = sb.id === ts.sourceId;
       srcHtml +=
-        '<button type="button" class="transfer-card' + (isSSel ? ' is-selected' : '') + '" data-tr-source="' + sb.id + '">' +
+        '<button type="button" class="transfer-card' + (isSSel ? ' is-selected' : '') + '" data-tr-source="">' +
         '<span style="color:' + (sSpec ? sSpec.color : '#38BDF8') + '">' + (sSpec ? sSpec.label : sb.type) + ' Lv.' + sb.level + '</span>' +
         '<span class="transfer-card-sub">' + sb.affixes.length + '条 · 耗 ' + sCost.summaryText + '</span>' +
         '</button>';
@@ -11538,8 +12428,11 @@ window.CoreGrid = window.CoreGrid || {};
     // Bind interactive clicks
     var tBtns = this.dom.transferTargetList.querySelectorAll('[data-tr-target]');
     for (var tbIdx = 0; tbIdx < tBtns.length; tbIdx++) {
+      if (pairs[tbIdx] && pairs[tbIdx].target) {
+        tBtns[tbIdx].dataset.trTarget = pairs[tbIdx].target.id;
+      }
       tBtns[tbIdx].addEventListener('click', function () {
-        var nextId = this.getAttribute('data-tr-target');
+        var nextId = this.dataset.trTarget;
         if (ts.targetId === nextId) return;
         ts.targetId = nextId;
         var nextPair = pairs.find(function (x) { return x.target.id === nextId; });
@@ -11556,8 +12449,11 @@ window.CoreGrid = window.CoreGrid || {};
 
     var sBtns = this.dom.transferSourceList.querySelectorAll('[data-tr-source]');
     for (var sbIdx = 0; sbIdx < sBtns.length; sbIdx++) {
+      if (activePair.sources[sbIdx]) {
+        sBtns[sbIdx].dataset.trSource = activePair.sources[sbIdx].id;
+      }
       sBtns[sbIdx].addEventListener('click', function () {
-        ts.sourceId = this.getAttribute('data-tr-source');
+        ts.sourceId = this.dataset.trSource;
         ts.sourceAffixIdx = 0;
         ns.Audio.playPlace();
         self._renderAffixTransferModal();
@@ -11654,11 +12550,28 @@ window.CoreGrid = window.CoreGrid || {};
     }
   };
 
+  Hangar.prototype._syncSettingsImportState = function () {
+    if (!this.dom) return;
+    var canImport = this.canImportSave();
+    if (this.dom.btnSaveImportFile) {
+      this.dom.btnSaveImportFile.disabled = !canImport;
+      this.dom.btnSaveImportFile.textContent = canImport ? '从文件导入' : '从文件导入（返航后可导入）';
+    }
+    if (this.dom.btnSaveImportText) {
+      this.dom.btnSaveImportText.disabled = !canImport;
+      this.dom.btnSaveImportText.textContent = canImport ? '导入文本框存档' : '导入文本框存档（返航后可导入）';
+    }
+  };
+
   Hangar.prototype._openSettingsModal = function () {
     if (!this.dom || !this.dom.overlaySettings) return;
     this._syncSettingsMuteButton();
     this._syncControlSettingsUi();
-    this._setSettingsFeedback('', false);
+    this._syncSettingsImportState();
+    this._setSettingsFeedback(
+      this.canImportSave() ? '' : '战斗或暂停期间仅可调整操控、音效与导出存档，返航后可导入新存档。',
+      false
+    );
     this.dom.overlaySettings.classList.remove('is-hidden');
   };
 
@@ -11729,6 +12642,7 @@ window.CoreGrid = window.CoreGrid || {};
       this._showToast('通关 ' + ns.CONFIG.SMELTER.UNLOCK_STAGE_ID + ' 后解锁熔炼炉');
       return false;
     }
+    this.syncBackgroundToNow(Date.now(), false);
     var cfg = ns.CONFIG.SMELTER;
     var ft = Math.max(1, Math.min(cfg.MAX_SOURCE_TIER, Math.floor(fromTier || 1)));
     var have = this.getScrapCount(ft);
@@ -11822,6 +12736,7 @@ window.CoreGrid = window.CoreGrid || {};
 
   Hangar.prototype.toggleSubFighterMission = function () {
     if (!this.isSubFighterUnlocked()) return false;
+    this.syncBackgroundToNow(Date.now(), false);
     this._syncSubFighterStats();
     var m = this.profile.subFighter.mission;
     var maxSec = this.getMaxAutoSector();
@@ -12012,7 +12927,7 @@ window.CoreGrid = window.CoreGrid || {};
     }
   };
 
-  Hangar.prototype.tickBackgroundSystems = function (dt, isHangarVisible) {
+  Hangar.prototype._advanceFacilitiesByDt = function (dt, isHangarVisible) {
     var smelterChanged = false;
     var subChanged = false;
     var subExtracted = null;
@@ -12034,19 +12949,16 @@ window.CoreGrid = window.CoreGrid || {};
     var anyChanged = smelterChanged || subChanged;
     var scrapChanged = smelterChanged || !!subExtracted;
 
-    this._saveAccumulator += dt;
+    this._saveAccumulator += Math.max(0, dt || 0);
     if (anyChanged || this._saveAccumulator >= 5.0) {
       this._saveAccumulator = 0;
-      this._saveProfile();
+      this._saveProfile({ isAutoSave: true });
     }
 
     if (isHangarVisible) {
       if (anyChanged) {
         this._updateLowerTabBadges();
-        if (scrapChanged) {
-          this._renderScrapBar();
-          this._renderForgeBar(this._getActiveShip());
-        }
+        this._flushScrapUiUpdates(true);
         if (this.activeLowerTab === 'smelter' && (smelterChanged || scrapChanged)) {
           this._renderSmelterPanel();
         } else if (this.activeLowerTab === 'subfighter' && subChanged) {
@@ -12056,18 +12968,52 @@ window.CoreGrid = window.CoreGrid || {};
           this._updateDynamicProgressDom();
         }
       } else {
-        this._bgUiAccumulator += dt;
+        this._consumeDirtyScrapTiers();
+        this._bgUiAccumulator += Math.max(0, dt || 0);
         if (this._bgUiAccumulator >= 0.05) {
           this._bgUiAccumulator = 0;
           this._updateDynamicProgressDom();
         }
       }
+    } else {
+      this._consumeDirtyScrapTiers();
     }
 
     return {
+      anyChanged: anyChanged,
       scrapChanged: scrapChanged,
       subExtracted: subExtracted
     };
+  };
+
+  Hangar.prototype.syncBackgroundToNow = function (nowMs, isHangarVisible) {
+    var now = typeof nowMs === 'number' && isFinite(nowMs) ? nowMs : Date.now();
+    var last = typeof this.profile.facilityTickAt === 'number' && isFinite(this.profile.facilityTickAt)
+      ? this.profile.facilityTickAt
+      : now;
+    var rawElapsed = Math.max(0, (now - last) / 1000);
+    this.profile.facilityTickAt = Math.max(last, now);
+    var clampedDt = Math.min(3600, rawElapsed);
+    if (clampedDt <= 0) {
+      if (isHangarVisible) {
+        this._updateDynamicProgressDom();
+      }
+      return {
+        anyChanged: false,
+        scrapChanged: false,
+        subExtracted: null
+      };
+    }
+    return this._advanceFacilitiesByDt(clampedDt, !!isHangarVisible);
+  };
+
+  Hangar.prototype.tickBackgroundSystems = function (dt, isHangarVisible) {
+    var clampedDt = Math.max(0, Math.min(3600, dt || 0));
+    var baseTick = typeof this.profile.facilityTickAt === 'number' && isFinite(this.profile.facilityTickAt)
+      ? this.profile.facilityTickAt
+      : Date.now();
+    this.profile.facilityTickAt = baseTick + clampedDt * 1000;
+    return this._advanceFacilitiesByDt(clampedDt, !!isHangarVisible);
   };
 
   Hangar.prototype._formatSmeltLabel = function (head) {
@@ -12139,24 +13085,86 @@ window.CoreGrid = window.CoreGrid || {};
     return ns.CONFIG.getStageById(sid);
   };
 
-  Hangar.prototype.applySortieResult = function (broughtScrap, scrapTier, realDrops) {
-    var amt = Math.max(0, Math.floor(broughtScrap || 0));
-    var tier = Math.max(1, Math.min(6, Math.floor(scrapTier || 1)));
-    this._addScrapCount(tier, amt);
-    this.profile.runsCompleted += 1;
-    if (amt > this.profile.bestScrapRun) {
-      this.profile.bestScrapRun = amt;
-    }
+  Hangar.prototype.applySortieResult = function (payloadOrScrap, scrapTier, realDrops) {
+    var payload = isPlainObject(payloadOrScrap)
+      ? payloadOrScrap
+      : {
+        settlementId: 'settle_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8),
+        profileId: this.profile && this.profile.profileId,
+        broughtScrap: payloadOrScrap,
+        scrapTier: scrapTier,
+        realDrops: realDrops,
+        runsIncrement: 1
+      };
 
-    if (Array.isArray(realDrops) && realDrops.length > 0) {
-      for (var i = 0; i < realDrops.length; i++) {
-        var rd = realDrops[i];
+    var settlementId = typeof payload.settlementId === 'string' && payload.settlementId
+      ? payload.settlementId
+      : ('settle_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8));
+    var expectedPid = payload.profileId || (this.profile && this.profile.profileId) || null;
+    var amt = Math.max(0, Math.floor(payload.broughtScrap || 0));
+    var tier = Math.max(1, Math.min(6, Math.floor(payload.scrapTier || 1)));
+    var drops = Array.isArray(payload.realDrops) ? payload.realDrops : [];
+    var runsInc = typeof payload.runsIncrement === 'number' && isFinite(payload.runsIncrement)
+      ? Math.max(0, Math.floor(payload.runsIncrement))
+      : 1;
+
+    for (var attempt = 0; attempt < 5; attempt++) {
+      var remoteRaw = this._readRemoteProfileRaw();
+      if (remoteRaw && remoteRaw.profileId && expectedPid && remoteRaw.profileId !== expectedPid) {
+        return {
+          ok: false,
+          status: 'profile_changed',
+          error: '检测到其他标签页已导入或重置存档，本局所属档案已变更，保留待处理结果且未写入新档。'
+        };
+      }
+
+      var baseProfile = null;
+      var remoteVer = remoteRaw && typeof remoteRaw.saveVersion === 'number' && isFinite(remoteRaw.saveVersion)
+        ? Math.floor(remoteRaw.saveVersion)
+        : 0;
+
+      if (remoteRaw && (!remoteRaw.profileId || remoteRaw.profileId === expectedPid)) {
+        if (remoteVer > (this._loadedSaveVersion || 0)) {
+          baseProfile = this._parseProfileObject(remoteRaw);
+        }
+      }
+      if (!baseProfile) {
+        if (this.profile && expectedPid && this.profile.profileId !== expectedPid) {
+          return {
+            ok: false,
+            status: 'profile_changed',
+            error: '当前内存档案已变更，本局收益未写入新档。'
+          };
+        }
+        baseProfile = cloneProfileData(this.profile);
+      }
+
+      if (!Array.isArray(baseProfile.committedSettlements)) {
+        baseProfile.committedSettlements = [];
+      }
+      if (baseProfile.committedSettlements.indexOf(settlementId) !== -1) {
+        this.profile = baseProfile;
+        this._loadedSaveVersion = baseProfile.saveVersion || this._loadedSaveVersion;
+        this._syncSubFighterStats();
+        this.render();
+        return { ok: true, status: 'already_committed', settlementId: settlementId };
+      }
+
+      if (!baseProfile.scraps) baseProfile.scraps = createEmptyScraps();
+      baseProfile.scraps[tier] = Math.max(0, Math.floor((baseProfile.scraps[tier] || 0) + amt));
+      baseProfile.runsCompleted = Math.max(0, Math.floor((baseProfile.runsCompleted || 0) + runsInc));
+      if (amt > (baseProfile.bestScrapRun || 0)) {
+        baseProfile.bestScrapRun = amt;
+      }
+
+      for (var i = 0; i < drops.length; i++) {
+        var rd = drops[i];
         if (!rd || !ns.CONFIG.BLOCK_TYPES[rd.type]) continue;
         var sTier = Math.max(1, Math.min(6, Math.floor(rd.scrapTier || tier)));
         var lv = Math.max(1, Math.min(ns.CONFIG.BLOCK_TIERS.MAX_LEVEL, Math.floor(rd.level || 1)));
         var eqInvest = Math.round(10 * Math.pow(ns.CONFIG.BLOCK_TIERS.MERGE_COUNT, Math.max(0, lv - (2 * sTier - 1))));
-        var newId = 'b' + (this.profile.nextBlockId++);
-        this.profile.ownedBlocks.push({
+        var newId = 'b' + (baseProfile.nextBlockId++);
+        baseProfile.ownedBlocks.push({
           id: newId,
           type: rd.type,
           level: lv,
@@ -12167,10 +13175,44 @@ window.CoreGrid = window.CoreGrid || {};
           isRealDrop: true
         });
       }
+
+      baseProfile.committedSettlements.push(settlementId);
+      if (baseProfile.committedSettlements.length > MAX_COMMITTED_SETTLEMENTS) {
+        baseProfile.committedSettlements = baseProfile.committedSettlements.slice(
+          baseProfile.committedSettlements.length - MAX_COMMITTED_SETTLEMENTS
+        );
+      }
+
+      var saveRes = this._saveProfile({
+        forceOverwrite: true,
+        candidateProfile: baseProfile
+      });
+      if (!saveRes.ok) {
+        return {
+          ok: false,
+          status: saveRes.status || 'storage_error',
+          error: '本地存储写入失败（空间可能已满），请清理后点击重试。'
+        };
+      }
+
+      var verifyRaw = this._readRemoteProfileRaw();
+      if (!verifyRaw ||
+          (verifyRaw.profileId === baseProfile.profileId &&
+           Array.isArray(verifyRaw.committedSettlements) &&
+           verifyRaw.committedSettlements.indexOf(settlementId) !== -1)) {
+        this.profile = baseProfile;
+        this._loadedSaveVersion = baseProfile.saveVersion;
+        this._syncSubFighterStats();
+        this.render();
+        return { ok: true, status: 'ok', settlementId: settlementId };
+      }
     }
 
-    this._saveProfile();
-    this.render();
+    return {
+      ok: false,
+      status: 'conflict',
+      error: '并发写入冲突，请点击重试入库。'
+    };
   };
 
   Hangar.prototype.setVisible = function (visible) {
@@ -12178,6 +13220,7 @@ window.CoreGrid = window.CoreGrid || {};
     if (!visible) {
       this._cleanupDrag();
     } else {
+      this.syncBackgroundToNow(Date.now(), false);
       this.render();
       this._checkPendingGuideUnlock();
     }
@@ -12569,6 +13612,7 @@ window.CoreGrid = window.CoreGrid || {};
     this._renderLaunchTarget();
     this._renderHelpBody();
     this._refreshOpenModals();
+    this._consumeDirtyScrapTiers();
   };
 
   Hangar.prototype._renderBlockActionBar = function (map) {
@@ -12598,7 +13642,7 @@ window.CoreGrid = window.CoreGrid || {};
           '</div>' +
           '<div class="block-action-btns">' +
           '<button class="btn-tiny" type="button" data-act-remove="1">卸下</button>' +
-          (ownedBlk ? '<button class="btn-tiny btn-act-dismantle" type="button" data-act-dismantle="' + ownedBlk.id + '">拆解 (' + refundInfo.summaryText + ')</button>' : '') +
+          (ownedBlk ? '<button class="btn-tiny btn-act-dismantle" type="button" data-act-dismantle="">拆解 (' + refundInfo.summaryText + ')</button>' : '') +
           '<button class="btn-tiny" type="button" data-act-clear="1">✕</button>' +
           '</div>';
 
@@ -12611,11 +13655,12 @@ window.CoreGrid = window.CoreGrid || {};
           });
         }
         var disBtn = bar.querySelector('[data-act-dismantle]');
-        if (disBtn) {
+        if (disBtn && ownedBlk) {
+          disBtn.dataset.actDismantle = ownedBlk.id;
           disBtn.addEventListener('click', function () {
             ns.Audio.unlock();
             self.selectedPlacedKey = null;
-            self.dismantleBlock(this.getAttribute('data-act-dismantle'));
+            self.dismantleBlock(this.dataset.actDismantle);
           });
         }
         var clrBtn = bar.querySelector('[data-act-clear]');
@@ -12670,7 +13715,7 @@ window.CoreGrid = window.CoreGrid || {};
           '</div>' +
           '<div class="block-action-btns">' +
           '<button class="btn-tiny btn-act-place" type="button" data-act-autoplace="1"' + (bestSlot ? '' : ' disabled') + '>' + (bestSlot ? '一键装入' : '已满格') + '</button>' +
-          '<button class="btn-tiny btn-act-dismantle" type="button" data-act-dismantle="' + idleBlk.id + '">拆解 (' + iRefund.summaryText + ')</button>' +
+          '<button class="btn-tiny btn-act-dismantle" type="button" data-act-dismantle="">拆解 (' + iRefund.summaryText + ')</button>' +
           '<button class="btn-tiny" type="button" data-act-clear="1">✕</button>' +
           '</div>';
 
@@ -12683,9 +13728,10 @@ window.CoreGrid = window.CoreGrid || {};
         }
         var iDisBtn = bar.querySelector('[data-act-dismantle]');
         if (iDisBtn) {
+          iDisBtn.dataset.actDismantle = idleBlk.id;
           iDisBtn.addEventListener('click', function () {
             ns.Audio.unlock();
-            self.dismantleBlock(this.getAttribute('data-act-dismantle'));
+            self.dismantleBlock(this.dataset.actDismantle);
           });
         }
         var iClrBtn = bar.querySelector('[data-act-clear]');
@@ -12707,6 +13753,9 @@ window.CoreGrid = window.CoreGrid || {};
     this._refreshGuideUnlockBody();
     if (this.pendingMerge && this.dom.overlayAffixPick && !this.dom.overlayAffixPick.classList.contains('is-hidden')) {
       this._renderAffixPicker();
+    }
+    if (this.uniqueMergeState && this.dom.overlayUniqueMerge && !this.dom.overlayUniqueMerge.classList.contains('is-hidden')) {
+      this._renderUniqueMergePicker();
     }
     if (this.transferState && this.dom.overlayAffixTransfer && !this.dom.overlayAffixTransfer.classList.contains('is-hidden')) {
       this._renderAffixTransferModal();
@@ -12743,12 +13792,14 @@ window.CoreGrid = window.CoreGrid || {};
   Hangar.prototype._renderScrapBar = function () {
     var html = '';
     var sectors = ns.CONFIG.SECTORS;
+    var visibleTiers = [];
     for (var i = 0; i < sectors.length; i++) {
       var sec = sectors[i];
       var cnt = this.getScrapCount(sec.id);
       if (!this.isSectorUnlocked(sec.id) && cnt <= 0) continue;
+      visibleTiers.push(sec.id);
       html +=
-        '<div class="scrap-pill' + (cnt === 0 ? ' is-zero' : '') + '" style="--scrap-color:' + sec.scrapColor + '">' +
+        '<div class="scrap-pill' + (cnt === 0 ? ' is-zero' : '') + '" data-scrap-tier="' + sec.id + '" style="--scrap-color:' + sec.scrapColor + '">' +
         '<div class="scrap-pill-meta">' +
         '<span class="scrap-pill-sec">' + sec.shortName + '</span>' +
         '<span class="scrap-pill-name">' + sec.scrapName + '</span>' +
@@ -12757,6 +13808,61 @@ window.CoreGrid = window.CoreGrid || {};
         '</div>';
     }
     this.dom.hangarScrapBar.innerHTML = html;
+
+    this._scrapPillCache = Object.create(null);
+    this._scrapVisibleTiers = visibleTiers;
+    var pills = this.dom.hangarScrapBar.querySelectorAll('.scrap-pill');
+    for (var pi = 0; pi < pills.length; pi++) {
+      var pillEl = pills[pi];
+      var tid = Number(pillEl.getAttribute('data-scrap-tier'));
+      var valEl = pillEl.querySelector('.scrap-pill-val');
+      if (tid >= 1 && tid <= 6 && valEl) {
+        this._scrapPillCache[tid] = {
+          el: pillEl,
+          valEl: valEl,
+          count: this.getScrapCount(tid)
+        };
+      }
+    }
+  };
+
+  Hangar.prototype._syncScrapBar = function (changedTiers) {
+    if (!this.dom || !this.dom.hangarScrapBar) return;
+    if (!this._scrapPillCache) {
+      this._renderScrapBar();
+      return;
+    }
+    var tiersList = [];
+    if (changedTiers instanceof Set) {
+      changedTiers.forEach(function (t) { tiersList.push(t); });
+    } else if (Array.isArray(changedTiers)) {
+      tiersList = changedTiers;
+    } else {
+      tiersList = [1, 2, 3, 4, 5, 6];
+    }
+
+    for (var i = 0; i < tiersList.length; i++) {
+      var t = tiersList[i];
+      var cnt = this.getScrapCount(t);
+      var shouldShow = this.isSectorUnlocked(t) || cnt > 0;
+      var entry = this._scrapPillCache[t];
+      if (Boolean(entry) !== shouldShow) {
+        this._renderScrapBar();
+        return;
+      }
+    }
+
+    for (var j = 0; j < tiersList.length; j++) {
+      var tj = tiersList[j];
+      var e = this._scrapPillCache[tj];
+      if (!e) continue;
+      var c = this.getScrapCount(tj);
+      if (e.count !== c) {
+        e.valEl.textContent = String(c);
+        e.el.classList.toggle('is-zero', c === 0);
+        e.count = c;
+      }
+    }
   };
 
   Hangar.prototype._renderShipTabs = function () {
@@ -12836,25 +13942,68 @@ window.CoreGrid = window.CoreGrid || {};
       var nextScrap = ns.CONFIG.getScrapSpec(nextForge.scrapTier);
       var have = this.getScrapCount(nextForge.scrapTier);
       var showUpgrade = this.isSectorUnlocked(nextForge.scrapTier) || have > 0 || this.isSmelterUnlocked();
+      var createdUpBtn = null;
+      var canUp = have >= nextForge.upgradeCost;
       if (showUpgrade) {
-        var canUp = have >= nextForge.upgradeCost;
-        var upBtn = document.createElement('button');
-        upBtn.className = 'btn-forge-upgrade';
-        upBtn.type = 'button';
-        upBtn.id = 'btn-upgrade-forge';
-        upBtn.disabled = !canUp;
-        upBtn.innerHTML = '升级至 ' + nextForge.name + ' · ' + f(nextForge.upgradeCost, 'FORGE_TIERS.upgradeCost') + ' ' + nextScrap.name;
-        upBtn.addEventListener('click', function () {
+        createdUpBtn = document.createElement('button');
+        createdUpBtn.className = 'btn-forge-upgrade';
+        createdUpBtn.type = 'button';
+        createdUpBtn.id = 'btn-upgrade-forge';
+        createdUpBtn.disabled = !canUp;
+        createdUpBtn.appendChild(document.createTextNode('升级至 ' + String(nextForge.name || '') + ' · '));
+        var costNumSpan = document.createElement('span');
+        costNumSpan.innerHTML = f(nextForge.upgradeCost, 'FORGE_TIERS.upgradeCost');
+        createdUpBtn.appendChild(costNumSpan);
+        createdUpBtn.appendChild(document.createTextNode(' ' + String(nextScrap.name || '')));
+        createdUpBtn.addEventListener('click', function () {
           ns.Audio.unlock();
           self.upgradeForge();
         });
-        bar.appendChild(upBtn);
+        bar.appendChild(createdUpBtn);
       }
+      this._forgeUiCache = {
+        shipKey: ship.isSub ? 'sub' : 'main',
+        hasNext: true,
+        nextScrapTier: nextForge.scrapTier,
+        upgradeCost: nextForge.upgradeCost,
+        visible: showUpgrade,
+        canUp: canUp,
+        button: createdUpBtn
+      };
     } else {
       var maxPill = document.createElement('span');
       maxPill.className = 'forge-max-pill';
       maxPill.textContent = '已达满阶';
       bar.appendChild(maxPill);
+      this._forgeUiCache = {
+        shipKey: ship.isSub ? 'sub' : 'main',
+        hasNext: false,
+        nextScrapTier: 0,
+        upgradeCost: 0,
+        visible: false,
+        canUp: false,
+        button: null
+      };
+    }
+  };
+
+  Hangar.prototype._syncForgeUpgradeButton = function (changedTiers) {
+    var cache = this._forgeUiCache;
+    if (!cache || !cache.hasNext) return;
+    if (changedTiers && typeof changedTiers.has === 'function' && !changedTiers.has(cache.nextScrapTier)) {
+      return;
+    }
+    var have = this.getScrapCount(cache.nextScrapTier);
+    var shouldShow = this.isSectorUnlocked(cache.nextScrapTier) || have > 0 || this.isSmelterUnlocked();
+    if (shouldShow !== cache.visible) {
+      this._renderForgeBar(this._getActiveShip());
+      return;
+    }
+    if (!cache.visible || !cache.button) return;
+    var nextCanUp = have >= cache.upgradeCost;
+    if (nextCanUp !== cache.canUp) {
+      cache.button.disabled = !nextCanUp;
+      cache.canUp = nextCanUp;
     }
   };
 
@@ -12899,9 +14048,8 @@ window.CoreGrid = window.CoreGrid || {};
           gridHtml +=
             '<div class="grid-cell is-filled' + (isCore ? ' is-core' : '') + (isUnique ? ' is-unique' : '') + (affixes.length > 0 ? ' has-affix' : '') + (isSelPlaced ? ' is-selected' : '') + '" ' +
             'data-gx="' + gx + '" data-gy="' + gy + '" ' +
-            (placed.blockId ? ('data-block-id="' + placed.blockId + '" ') : '') +
             'data-type="' + placed.type + '" data-level="' + lv + '" ' +
-            'title="' + titleText + '" ' +
+            'title="' + escapeHtml(titleText) + '" ' +
             'style="--cell-color:' + pSpec.color + ';background:' + pSpec.fill + '">' +
             (lv > 1 ? '<span class="cell-lv" style="color:' + tierCol + '">L' + lv + '</span>' : '') +
             '<span class="cell-label">' + (isUnique ? '★' : '') + pSpec.label + '</span>' +
@@ -12927,13 +14075,17 @@ window.CoreGrid = window.CoreGrid || {};
       (function (cellEl) {
         var gxVal = Number(cellEl.getAttribute('data-gx'));
         var gyVal = Number(cellEl.getAttribute('data-gy'));
+        var placedSlot = map.get(gxVal + ',' + gyVal);
+        if (placedSlot && placedSlot.blockId) {
+          cellEl.dataset.blockId = placedSlot.blockId;
+        }
 
         if (cellEl.classList.contains('is-filled') && !cellEl.classList.contains('is-core')) {
           cellEl.addEventListener('pointerdown', function (ev) {
             if (ev.pointerType === 'mouse' && ev.button !== undefined && ev.button !== 0) return;
             self._startPendingDrag(ev, {
               source: 'grid',
-              blockId: cellEl.getAttribute('data-block-id'),
+              blockId: cellEl.dataset.blockId,
               fromGx: gxVal,
               fromGy: gyVal,
               type: cellEl.getAttribute('data-type'),
@@ -12976,6 +14128,7 @@ window.CoreGrid = window.CoreGrid || {};
     // 1. 按需升阶合成条（仅存在可升阶组合或未满阶限定武装时展示）
     var allOwned = ship.getOwnedBlocks();
     var mergeChipsHtml = '';
+    var uniqueMergeIds = [];
 
     for (var ui = 0; ui < allOwned.length; ui++) {
       var uBlk = allOwned[ui];
@@ -12988,10 +14141,11 @@ window.CoreGrid = window.CoreGrid || {};
       var uStatTxt = uMerge.blockedByForge
         ? '需升炉'
         : (uMerge.canMergeNow ? '可升阶' : ('缺材料 ' + uMerge.availableCount + '/' + uMerge.needCount));
+      uniqueMergeIds.push(uBlk.id);
       mergeChipsHtml +=
-        '<button class="merge-chip is-unique" type="button" data-merge-unique="' + uBlk.id + '"' +
+        '<button class="merge-chip is-unique" type="button" data-merge-unique=""' +
         (uMerge.canMergeNow ? '' : ' disabled') +
-        ' title="限定武装升阶：需闲置 Lv.' + uBlk.level + ' ×' + uMerge.needCount + '">' +
+        ' title="限定武装升阶：需闲置 Lv.' + uBlk.level + '+ ×' + uMerge.needCount + '（可用高阶替代，点击自选消耗部件）">' +
         '<span class="merge-chip-name" style="color:' + uSpec.color + '">★' + uSpec.label + '</span> ' +
         '<span>L' + uBlk.level + '→<b style="color:' + uNextCol + '">L' + (uBlk.level + 1) + '</b></span> ' +
         '<span class="merge-chip-act">' + uStatTxt + '</span>' +
@@ -13071,10 +14225,11 @@ window.CoreGrid = window.CoreGrid || {};
         var isSel = this.selectedBlockId === item.id;
         var itemAfTip = formatAffixTooltip(itemAffixes);
 
+        var trayTitle = (isUniq ? '★' : '') + spec.label + ' Lv.' + item.level + ' | ' + formatBlockStatShort(item.type, iStats) + (itemAfTip ? (' | ' + itemAfTip) : '') + ' | 拆解返还 ' + refundInfo.summaryText;
         trayHtml +=
           '<div class="rack-block' + (isUniq ? ' is-unique' : '') + (itemAffixes.length > 0 ? ' has-affix' : '') + (isSel ? ' is-selected' : '') + '" ' +
-          'data-block-id="' + item.id + '" data-type="' + item.type + '" data-level="' + item.level + '" ' +
-          'title="' + (isUniq ? '★' : '') + spec.label + ' Lv.' + item.level + ' | ' + formatBlockStatShort(item.type, iStats) + (itemAfTip ? (' | ' + itemAfTip) : '') + ' | 拆解返还 ' + refundInfo.summaryText + '" ' +
+          'data-type="' + item.type + '" data-level="' + item.level + '" ' +
+          'title="' + escapeHtml(trayTitle) + '" ' +
           'style="--mod-color:' + spec.color + ';--mod-fill:' + spec.fill + '">' +
           (item.level > 1 ? '<span class="cell-lv" style="color:' + tierCol + '">L' + item.level + '</span>' : '') +
           '<span class="cell-label">' + (isUniq ? '★' : '') + spec.label + '</span>' +
@@ -13142,18 +14297,21 @@ window.CoreGrid = window.CoreGrid || {};
 
     var tiles = this.dom.hangarModuleRack.querySelectorAll('.rack-block');
     for (var ti = 0; ti < tiles.length; ti++) {
-      (function (tileEl) {
+      (function (tileEl, itemObj) {
+        if (itemObj) {
+          tileEl.dataset.blockId = itemObj.id;
+        }
         tileEl.addEventListener('pointerdown', function (ev) {
           if (ev.pointerType === 'mouse' && ev.button !== undefined && ev.button !== 0) return;
           self._startPendingDrag(ev, {
             source: 'inventory',
-            blockId: tileEl.getAttribute('data-block-id'),
+            blockId: tileEl.dataset.blockId,
             type: tileEl.getAttribute('data-type'),
             level: Number(tileEl.getAttribute('data-level') || 1),
             sourceEl: tileEl
           });
         });
-      })(tiles[ti]);
+      })(tiles[ti], filteredIdle[ti]);
     }
 
     var filterBtns = this.dom.hangarModuleRack.querySelectorAll('[data-rack-filter]');
@@ -13167,12 +14325,21 @@ window.CoreGrid = window.CoreGrid || {};
     }
 
     var craftBtns = this.dom.hangarModuleRack.querySelectorAll('[data-craft]');
+    var cachedCraftButtons = [];
     for (var cb = 0; cb < craftBtns.length; cb++) {
+      cachedCraftButtons.push(craftBtns[cb]);
       craftBtns[cb].addEventListener('click', function () {
         ns.Audio.unlock();
         self.craftModule(this.getAttribute('data-craft'));
       });
     }
+    this._craftUiCache = {
+      shipKey: ship.isSub ? 'sub' : 'main',
+      scrapTier: forge.scrapTier,
+      cost: cost,
+      canBuy: canBuy,
+      buttons: cachedCraftButtons
+    };
 
     var mergeBtns = this.dom.hangarModuleRack.querySelectorAll('[data-merge-type]');
     for (var mb = 0; mb < mergeBtns.length; mb++) {
@@ -13186,10 +14353,29 @@ window.CoreGrid = window.CoreGrid || {};
 
     var mergeUniqueBtns = this.dom.hangarModuleRack.querySelectorAll('[data-merge-unique]');
     for (var umb = 0; umb < mergeUniqueBtns.length; umb++) {
+      if (uniqueMergeIds[umb]) {
+        mergeUniqueBtns[umb].dataset.mergeUnique = uniqueMergeIds[umb];
+      }
       mergeUniqueBtns[umb].addEventListener('click', function () {
         ns.Audio.unlock();
-        self.mergeUniqueBlock(this.getAttribute('data-merge-unique'));
+        self.mergeUniqueBlock(this.dataset.mergeUnique);
       });
+    }
+  };
+
+  Hangar.prototype._syncCraftButtons = function (changedTiers) {
+    var cache = this._craftUiCache;
+    if (!cache || !cache.buttons || cache.buttons.length === 0) return;
+    if (changedTiers && typeof changedTiers.has === 'function' && !changedTiers.has(cache.scrapTier)) {
+      return;
+    }
+    var nextCanBuy = this.getScrapCount(cache.scrapTier) >= cache.cost;
+    if (nextCanBuy !== cache.canBuy) {
+      cache.canBuy = nextCanBuy;
+      var btns = cache.buttons;
+      for (var i = 0; i < btns.length; i++) {
+        btns[i].disabled = !nextCanBuy;
+      }
     }
   };
 
@@ -13461,9 +14647,6 @@ window.CoreGrid = window.CoreGrid || {};
     }
 
     var spct = m.enabled ? Math.min(100, Math.round((m.phaseTimer / Math.max(0.1, m.phaseDuration)) * 100)) : 0;
-    var logHtml = m.log.length > 0
-      ? m.log.slice(0, 4).map(function (line) { return '<div>· ' + line + '</div>'; }).join('')
-      : '<div>· 暂无探索记录</div>';
 
     var f = ns.CONFIG.fmtNumHtml.bind(ns.CONFIG);
     this.dom.panelSubFighter.innerHTML =
@@ -13481,8 +14664,18 @@ window.CoreGrid = window.CoreGrid || {};
       '<div class="sub-stat-card">耐久：' + f(Math.round(m.currentHp), 'BLOCKS.hp') + ' / ' + f(m.maxHp, 'BLOCKS.hp') + '</div>' +
       '<div class="sub-stat-card">舱内：' + f(m.cargo, 'BLOCKS.scrapCap') + ' / ' + f(m.cargoCap, 'BLOCKS.scrapCap') + ' · 累计 ' + f(m.totalScrapCollected, 'medium') + '</div>' +
       '</div>' +
-      '<div class="sub-log-list">' + logHtml + '</div>' +
+      '<div class="sub-log-list"></div>' +
       '</div>';
+
+    var logListEl = this.dom.panelSubFighter.querySelector('.sub-log-list');
+    if (logListEl) {
+      var logLines = m.log && m.log.length > 0 ? m.log.slice(0, 4) : ['暂无探索记录'];
+      for (var li = 0; li < logLines.length; li++) {
+        var logRow = document.createElement('div');
+        logRow.textContent = '· ' + String(logLines[li] == null ? '' : logLines[li]);
+        logListEl.appendChild(logRow);
+      }
+    }
 
     var toggleBtn = document.getElementById('btn-toggle-sub');
     if (toggleBtn) {
@@ -13667,6 +14860,8 @@ window.CoreGrid = window.CoreGrid || {};
     this.autoReturnTimer = -1;
     this.autoReturnDuration = 10.0;
     this.runUnlockInfo = null;
+    this.sortieProfileId = null;
+    this.pendingSettlement = null;
     this.lastFrameTime = 0;
     this.lastWallTime = Date.now();
     this.hudCache = {};
@@ -13675,6 +14870,11 @@ window.CoreGrid = window.CoreGrid || {};
     this.hangar = new ns.Hangar(function () {
       self.launchSortie();
     });
+    if (typeof this.hangar.setCanImportCheck === 'function') {
+      this.hangar.setCanImportCheck(function () {
+        return self.mode === 'hangar';
+      });
+    }
 
     if (typeof ns.CONFIG.onBalanceApplied === 'function') {
       ns.CONFIG.onBalanceApplied(function () {
@@ -13745,10 +14945,12 @@ window.CoreGrid = window.CoreGrid || {};
       settleRealDropsList: document.getElementById('settle-real-drops-list'),
       settleLostDropsBox: document.getElementById('settle-lost-drops-box'),
       settleLostDropsList: document.getElementById('settle-lost-drops-list'),
+      settleSaveStatus: document.getElementById('settle-save-status'),
 
       btnResume: document.getElementById('btn-resume'),
       btnPauseSettings: document.getElementById('btn-pause-settings'),
       btnAbort: document.getElementById('btn-abort'),
+      btnRetrySettlement: document.getElementById('btn-retry-settlement'),
       btnBackHangar: document.getElementById('btn-back-hangar'),
 
       touchJoystick: document.getElementById('touch-joystick'),
@@ -13803,6 +15005,16 @@ window.CoreGrid = window.CoreGrid || {};
         self.pause();
       }
     });
+
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && self.hangar && typeof self.hangar.syncBackgroundToNow === 'function') {
+          var nowWall = Date.now();
+          self.lastWallTime = nowWall;
+          self.hangar.syncBackgroundToNow(nowWall, self.mode === 'hangar');
+        }
+      });
+    }
 
     if (ns.Controls && typeof ns.Controls.onChange === 'function') {
       ns.Controls.onChange(function (ctrl) {
@@ -13922,6 +15134,12 @@ window.CoreGrid = window.CoreGrid || {};
       ns.Audio.unlock();
       self._finishSortie(false, true);
     });
+    if (this.dom.btnRetrySettlement) {
+      this.dom.btnRetrySettlement.addEventListener('click', function () {
+        ns.Audio.unlock();
+        self._commitPendingSettlement();
+      });
+    }
     this.dom.btnBackHangar.addEventListener('click', function () {
       ns.Audio.unlock();
       self._returnToHangar();
@@ -14032,6 +15250,8 @@ window.CoreGrid = window.CoreGrid || {};
   };
 
   Game.prototype.launchSortie = function () {
+    this.sortieProfileId = (this.hangar && this.hangar.profile && this.hangar.profile.profileId) || null;
+    this.pendingSettlement = null;
     var blueprint = this.hangar.getLaunchBlueprint();
     var pair = this.hangar.getSelectedStageConfig();
     this.sector = pair.sector;
@@ -14099,6 +15319,11 @@ window.CoreGrid = window.CoreGrid || {};
 
   Game.prototype.pause = function () {
     if (this.mode !== 'playing') return;
+    var nowWall = Date.now();
+    this.lastWallTime = nowWall;
+    if (this.hangar && typeof this.hangar.syncBackgroundToNow === 'function') {
+      this.hangar.syncBackgroundToNow(nowWall, false);
+    }
     this.mode = 'paused';
     this._resetTouchMove();
     this._syncOverlay();
@@ -14106,6 +15331,14 @@ window.CoreGrid = window.CoreGrid || {};
 
   Game.prototype.resume = function () {
     if (this.mode !== 'paused') return;
+    var nowWall = Date.now();
+    this.lastWallTime = nowWall;
+    if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
+      this.lastFrameTime = performance.now();
+    }
+    if (this.hangar && typeof this.hangar.syncBackgroundToNow === 'function') {
+      this.hangar.syncBackgroundToNow(nowWall, false);
+    }
     this.mode = 'playing';
     this._syncOverlay();
   };
@@ -14159,6 +15392,27 @@ window.CoreGrid = window.CoreGrid || {};
     this.lastBroughtScrap = brought;
     this.lastBroughtScrapTier = this.sector.id || 1;
     this.lastRealDropsBrought = realDrops;
+    var frozenDrops = [];
+    for (var fi = 0; fi < realDrops.length; fi++) {
+      var fd = realDrops[fi];
+      if (!fd) continue;
+      frozenDrops.push({
+        type: fd.type,
+        level: fd.level,
+        scrapTier: fd.scrapTier,
+        affixes: Array.isArray(fd.affixes) ? fd.affixes.map(function (a) { return { id: a.id, tier: a.tier, value: a.value }; }) : []
+      });
+    }
+    this.pendingSettlement = {
+      settlementId: 'settle_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8),
+      profileId: this.sortieProfileId || (this.hangar && this.hangar.profile && this.hangar.profile.profileId) || null,
+      broughtScrap: brought,
+      scrapTier: this.sector.id || 1,
+      realDrops: frozenDrops,
+      runsIncrement: 1,
+      commitStatus: 'pending',
+      commitError: ''
+    };
     this.lastSortieMeta = {
       extracted: !!extracted,
       aborted: !!aborted,
@@ -14166,7 +15420,7 @@ window.CoreGrid = window.CoreGrid || {};
       survivingScrap: survivingScrap,
       savedSafeScrap: savedSafeScrap,
       tempCount: tempCount,
-      realDrops: realDrops,
+      realDrops: frozenDrops,
       lostRealDrops: allLostRealDrops,
       sectorName: this.sector.scrapName || '废料',
       sectorColor: this.sector.scrapColor || '#FFB800',
@@ -14175,14 +15429,33 @@ window.CoreGrid = window.CoreGrid || {};
       elapsed: this.elapsed,
       runUnlockInfo: this.runUnlockInfo
     };
-    this.hangar.applySortieResult(this.lastBroughtScrap, this.lastBroughtScrapTier, this.lastRealDropsBrought);
     this.mode = 'settlement';
     this.keys = Object.create(null);
     this._resetTouchMove();
 
-    this._renderSettlementModal();
+    this._commitPendingSettlement();
     this._syncOverlay();
     this._syncHud(true);
+  };
+
+  Game.prototype._commitPendingSettlement = function () {
+    var ps = this.pendingSettlement;
+    if (!ps) return false;
+    if (ps.commitStatus === 'saved') return true;
+
+    var res = this.hangar.applySortieResult(ps);
+    if (res && res.ok) {
+      ps.commitStatus = 'saved';
+      ps.commitError = '';
+    } else if (res && res.status === 'profile_changed') {
+      ps.commitStatus = 'profile_changed';
+      ps.commitError = res.error || '当前存档已变更，本局待处理结果未写入新档。';
+    } else {
+      ps.commitStatus = 'failed';
+      ps.commitError = (res && res.error) || '本地存储写入失败，请重试入库。';
+    }
+    this._renderSettlementModal();
+    return ps.commitStatus === 'saved';
   };
 
   Game.prototype._renderSettlementModal = function () {
@@ -14321,6 +15594,27 @@ window.CoreGrid = window.CoreGrid || {};
       } else {
         this.dom.settleLostDropsBox.classList.add('is-hidden');
       }
+    }
+
+    var ps = this.pendingSettlement;
+    if (this.dom.settleSaveStatus) {
+      if (!ps) {
+        this.dom.settleSaveStatus.classList.add('is-hidden');
+        this.dom.settleSaveStatus.textContent = '';
+      } else if (ps.commitStatus === 'saved') {
+        this.dom.settleSaveStatus.className = 'settle-save-status is-ok';
+        this.dom.settleSaveStatus.textContent = '✓ 已入库：本次收益已安全写入本地存档。';
+      } else if (ps.commitStatus === 'profile_changed') {
+        this.dom.settleSaveStatus.className = 'settle-save-status is-error';
+        this.dom.settleSaveStatus.textContent = '⚠ 尚未保存：' + (ps.commitError || '本局所属档案已被替换，未写入新档。');
+      } else {
+        this.dom.settleSaveStatus.className = 'settle-save-status is-error';
+        this.dom.settleSaveStatus.textContent = '⚠ 尚未保存：' + (ps.commitError || '本地存储写入失败，请点击重试入库。');
+      }
+    }
+    if (this.dom.btnRetrySettlement) {
+      var showRetry = !!(ps && ps.commitStatus === 'failed');
+      this.dom.btnRetrySettlement.classList.toggle('is-hidden', !showRetry);
     }
   };
 
@@ -14646,11 +15940,10 @@ window.CoreGrid = window.CoreGrid || {};
     this.lastFrameTime = now;
 
     var dt = Math.min(rawDt, 0.05);
-    var bgDt = Math.max(0, Math.min(3600, Math.max(rawDt, wallDt)));
 
     try {
+      var bgRes = this.hangar.syncBackgroundToNow(wallNow, this.mode === 'hangar');
       if (this.mode === 'playing') {
-        var bgRes = this.hangar.tickBackgroundSystems(bgDt, false);
         if (bgRes && bgRes.subExtracted) {
           this._pushFloatingText(
             this.player.x,
@@ -14662,7 +15955,6 @@ window.CoreGrid = window.CoreGrid || {};
         this._update(dt);
         this._syncHud(false);
       } else if (this.mode === 'hangar') {
-        this.hangar.tickBackgroundSystems(bgDt, true);
         this.renderer.time += dt;
       }
       this.renderer.render(this);
@@ -16000,9 +17292,15 @@ window.CoreGrid = window.CoreGrid || {};
       this.elitesKilled += 1;
       if (!this.stage.hasBoss && !this.stageClearedThisRun && this.elitesKilled >= this.stage.targetElites) {
         this.stageClearedThisRun = true;
-        this.runUnlockInfo = this.hangar.unlockStageClear(this.stage.id);
-        ns.Audio.playUnlock();
-        this._pushFloatingText(this.player.x, this.player.y - 40, '★ 目标达成! 停止刷怪，清空残敌后自动返航', '#00FF9D');
+        var unlockRes = this.hangar.unlockStageClear(this.stage.id, this.sortieProfileId);
+        if (unlockRes && unlockRes.blockedByProfileChange) {
+          this.runUnlockInfo = null;
+          this._pushFloatingText(this.player.x, this.player.y - 40, '★ 目标达成（检测到档案已变更，未写入新档）', '#FFB800');
+        } else {
+          this.runUnlockInfo = unlockRes;
+          ns.Audio.playUnlock();
+          this._pushFloatingText(this.player.x, this.player.y - 40, '★ 目标达成! 停止刷怪，清空残敌后自动返航', '#00FF9D');
+        }
       }
     } else if (!e.isBoss && !e.isSplitChild && !this.bossSpawned) {
       this.killsTowardElite += 1;
@@ -16065,9 +17363,15 @@ window.CoreGrid = window.CoreGrid || {};
           this.scrapDrops.push(new ns.Entities.ScrapDrop(e.x + Math.cos(bAng) * 22, e.y + Math.sin(bAng) * 22, bVal, scrapColor));
         }
       }
-      this.runUnlockInfo = this.hangar.unlockStageClear(this.stage.id);
-      ns.Audio.playUnlock();
-      this._pushFloatingText(e.x, e.y - 32, '★ BOSS 击败! 清空残敌后自动返航', '#00FF9D');
+      var bossUnlockRes = this.hangar.unlockStageClear(this.stage.id, this.sortieProfileId);
+      if (bossUnlockRes && bossUnlockRes.blockedByProfileChange) {
+        this.runUnlockInfo = null;
+        this._pushFloatingText(e.x, e.y - 32, '★ BOSS 击败（档案已变更，解锁未写入新档）', '#FFB800');
+      } else {
+        this.runUnlockInfo = bossUnlockRes;
+        ns.Audio.playUnlock();
+        this._pushFloatingText(e.x, e.y - 32, '★ BOSS 击败! 清空残敌后自动返航', '#00FF9D');
+      }
     } else {
       var orbCount = Math.min(dropVal, availSlots);
       if (orbCount > 0) {
