@@ -1070,9 +1070,9 @@ body {
   margin-top: 2px;
 }
 
-.rack-block .cell-affix-dots {
-  top: 5px;
-  right: 4px;
+.rack-block .cell-affix-badge {
+  top: 3px;
+  right: 3px;
 }
 
 .rack-merge-bar {
@@ -1122,6 +1122,51 @@ body {
 
 .merge-chip.is-unique .merge-chip-act {
   color: #FACC15;
+}
+
+.merge-chip-batch {
+  border-color: rgba(0, 240, 255, 0.72);
+  background: linear-gradient(90deg, rgba(0, 240, 255, 0.16), rgba(0, 255, 157, 0.16));
+  color: #e2f8ff;
+  font-weight: 700;
+}
+
+.merge-chip-batch:hover {
+  border-color: #00F0FF;
+  box-shadow: 0 0 8px rgba(0, 240, 255, 0.25);
+}
+
+.rack-merge-none {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.merge-toggle-blocked {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 3px 7px;
+  border-radius: 3px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.72);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.merge-toggle-blocked:hover {
+  color: var(--text);
+  border-color: rgba(148, 163, 184, 0.55);
+}
+
+.rack-merge-blocked-list {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-top: 5px;
+  margin-top: 2px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.2);
+  opacity: 0.78;
 }
 
 .inv-section {
@@ -2380,22 +2425,25 @@ body {
 }
 
 /* ---------------- Affixes, Unique Cards & Settlement Drops ---------------- */
-.cell-affix-dots {
+.cell-affix-badge {
   position: absolute;
   top: 2px;
   right: 2px;
   bottom: auto;
-  display: flex;
-  gap: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 0 3.5px;
+  border-radius: 3px;
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  color: var(--affix-color, #4ADE80);
+  background: rgba(5, 8, 17, 0.88);
+  border: 1px solid color-mix(in srgb, var(--affix-color, #4ADE80) 65%, transparent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--affix-color, #4ADE80) 35%, transparent);
   pointer-events: none;
-}
-
-.affix-dot {
-  width: 4.5px;
-  height: 4.5px;
-  border-radius: 50%;
-  background: var(--dot-color, #4ADE80);
-  box-shadow: 0 0 4px var(--dot-color, #4ADE80);
 }
 
 .grid-cell.is-unique,
@@ -2405,7 +2453,15 @@ body {
 
 .rack-block.has-affix,
 .grid-cell.has-affix {
-  box-shadow: inset 0 0 0 1px rgba(74, 222, 128, 0.45);
+  border-color: color-mix(in srgb, var(--affix-top-color, #4ADE80) 58%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--affix-top-color, #4ADE80) 42%, transparent);
+}
+
+.grid-cell.is-unique.has-affix,
+.rack-block.is-unique.has-affix {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--affix-top-color, #FACC15) 75%, transparent),
+    0 0 8px rgba(250, 204, 21, 0.24);
 }
 
 .rack-unique-badge {
@@ -2418,20 +2474,228 @@ body {
   letter-spacing: 0.04em;
 }
 
-.rack-affix-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+.affix-panel {
   margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(5, 10, 22, 0.78);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
 
-.affix-chip {
+.affix-panel.is-compact {
+  padding: 5px 6px;
+  gap: 4px;
+}
+
+.affix-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.affix-panel-title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #e2e8f0;
+}
+
+.affix-panel-slots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.affix-slot-count {
   font-size: 9.5px;
-  padding: 1px 5px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(5, 8, 17, 0.72);
-  color: var(--chip-color, #4ADE80);
-  border-color: color-mix(in srgb, var(--chip-color, #4ADE80) 45%, transparent);
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.affix-slot-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.affix-slot-pip {
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: rgba(148, 163, 184, 0.22);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+.affix-slot-pip.is-filled {
+  background: var(--pip-color, #4ADE80);
+  border-color: var(--pip-color, #4ADE80);
+  box-shadow: 0 0 5px color-mix(in srgb, var(--pip-color, #4ADE80) 60%, transparent);
+}
+
+.affix-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.affix-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 4px 7px;
+  border-radius: 3px;
+  border-left: 2.5px solid var(--tier-color, #4ADE80);
+  background: color-mix(in srgb, var(--tier-color, #4ADE80) 8%, rgba(10, 18, 36, 0.85));
+}
+
+.affix-panel.is-compact .affix-row {
+  padding: 3px 6px;
+  gap: 2px 6px;
+}
+
+.affix-row-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.affix-tier-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px;
+  border-radius: 2px;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.45;
+  letter-spacing: 0.03em;
+  color: var(--tier-color, #4ADE80);
+  background: color-mix(in srgb, var(--tier-color, #4ADE80) 15%, rgba(5, 8, 17, 0.85));
+  border: 1px solid color-mix(in srgb, var(--tier-color, #4ADE80) 55%, transparent);
+  flex-shrink: 0;
+}
+
+.affix-name {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #f1f5f9;
+  white-space: nowrap;
+}
+
+.affix-scope-pill {
+  font-size: 8.5px;
+  font-weight: 700;
+  padding: 0 3.5px;
+  border-radius: 2px;
+  line-height: 1.45;
+  color: #38BDF8;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  flex-shrink: 0;
+}
+
+.affix-desc {
+  font-size: 10.5px;
+  color: #cbd5e1;
+  margin-left: auto;
+}
+
+.affix-panel.is-compact .affix-name,
+.affix-panel.is-compact .affix-desc {
+  font-size: 9.5px;
+}
+
+.affix-replace-idx {
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.affix-pick-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+/* Instant Desktop Block Hover Inspector */
+.block-hover-card {
+  position: fixed;
+  z-index: 9500;
+  pointer-events: none;
+  min-width: 230px;
+  max-width: min(330px, calc(100vw - 20px));
+  padding: 9px 11px;
+  border-radius: 6px;
+  border: 1px solid rgba(0, 240, 255, 0.45);
+  background: rgba(6, 12, 26, 0.96);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.68), 0 0 14px rgba(0, 240, 255, 0.12);
+  backdrop-filter: blur(6px);
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.block-hover-card.is-hidden {
+  display: none;
+}
+
+.bhc-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.bhc-lv {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.bhc-badge-uniq {
+  margin-left: auto;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 0 4px;
+  border-radius: 2px;
+  color: #FACC15;
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  background: rgba(250, 204, 21, 0.12);
+}
+
+.bhc-stats {
+  font-size: 10.5px;
+  color: #cbd5e1;
+}
+
+.bhc-desc {
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.bhc-no-affix {
+  font-size: 10px;
+  color: rgba(148, 163, 184, 0.72);
+  padding: 3px 0;
+}
+
+.bhc-hint {
+  margin-top: 2px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  font-size: 9.5px;
+  color: rgba(148, 163, 184, 0.8);
 }
 
 .settle-real-drops {
@@ -2464,27 +2728,29 @@ body {
   letter-spacing: 0.06em;
 }
 
-.settle-drop-item--lost {
-  border-left: 2px solid #FF2A5F;
-  opacity: 0.85;
-}
-
 .settle-real-drops-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  max-height: 120px;
+  gap: 6px;
+  max-height: 185px;
   overflow-y: auto;
 }
 
 .settle-drop-item {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
   font-size: 11px;
-  padding: 4px 6px;
-  background: rgba(5, 8, 17, 0.65);
+  padding: 6px 8px;
+  background: rgba(5, 8, 17, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 4px;
+}
+
+.settle-drop-item--lost {
+  border-left: 2px solid #FF2A5F;
+  opacity: 0.88;
 }
 
 .settle-drop-name {
@@ -2493,9 +2759,35 @@ body {
 }
 
 .settle-drop-affixes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  text-align: left;
+  font-size: 10px;
+}
+
+.settle-affix-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  border-left: 2px solid var(--tier-color, #4ADE80);
+  background: color-mix(in srgb, var(--tier-color, #4ADE80) 9%, rgba(10, 18, 36, 0.88));
+}
+
+.settle-affix-name {
+  font-weight: 700;
+  color: #f1f5f9;
+}
+
+.settle-affix-desc {
+  color: #cbd5e1;
+}
+
+.settle-affix-empty {
   color: var(--muted);
-  text-align: right;
-  font-size: 10.5px;
+  font-size: 10px;
 }
 
 .affix-modal {
@@ -3018,6 +3310,23 @@ body {
   color: var(--emerald);
   background: rgba(0, 255, 157, 0.12);
   font-weight: 700;
+}
+
+.btn-act-upgrade {
+  border-color: rgba(250, 204, 21, 0.68);
+  color: #FACC15;
+  background: rgba(250, 204, 21, 0.12);
+  font-weight: 700;
+}
+
+.btn-act-upgrade:hover:not(:disabled) {
+  border-color: #FACC15;
+  box-shadow: 0 0 8px rgba(250, 204, 21, 0.22);
+}
+
+.btn-act-upgrade:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .btn-act-place:disabled {
@@ -4328,17 +4637,17 @@ window.GAME_BALANCE_TABLE = {
       "costStep": 0
     },
     "shield": {
-      "hp": 120,
+      "hp": 64,
       "scrapCap": 2,
-      "range": 0,
-      "fireRate": 0,
-      "damage": 0,
-      "projSpeed": 0,
+      "range": 295,
+      "fireRate": 0.95,
+      "damage": 11,
+      "projSpeed": 840,
       "piercing": 0,
       "baseCost": 10,
       "costStep": 0,
-      "regenDelay": 3,
-      "regenRate": 7.2
+      "volleyCount": 5,
+      "spreadAngle": 0.12
     },
     "tesla": {
       "hp": 50,
@@ -4393,15 +4702,18 @@ window.GAME_BALANCE_TABLE = {
       "droneSpeed": 210
     },
     "repair": {
-      "hp": 145,
+      "hp": 76,
       "scrapCap": 2,
-      "range": 0,
-      "fireRate": 0,
-      "damage": 0,
-      "projSpeed": 0,
+      "range": 440,
+      "fireRate": 0.5,
+      "damage": 17,
+      "projSpeed": 440,
       "piercing": 0,
-      "repairRate": 11,
-      "repairInterval": 1
+      "singularityRadius": 118,
+      "singularityDuration": 2.5,
+      "singularityTickInterval": 0.45,
+      "singularityPullForce": 160,
+      "singularityCollapseMult": 2
     }
   },
   "FORGE_TIERS": [
@@ -4540,7 +4852,7 @@ window.GAME_BALANCE_TABLE = {
       "crit_chance": 10,
       "multishot": 9,
       "lifesteal": 8,
-      "regen_pct": 16,
+      "regen_pct": 0,
       "thorns": 14,
       "cargo_safe": 18,
       "scrap_drop": 4,
@@ -5000,22 +5312,22 @@ window.CoreGrid = window.CoreGrid || {};
       },
       shield: {
         id: 'shield',
-        label: '再生盾',
+        label: '重型霰弹炮',
         color: '#2DD4BF',
         fill: '#08201E',
-        hp: 120,
+        hp: 64,
         scrapCap: 2,
-        range: 0,
-        fireRate: 0,
-        damage: 0,
-        projSpeed: 0,
+        range: 295,
+        fireRate: 0.95,
+        damage: 11,
+        projSpeed: 840,
         piercing: 0,
-        regenDelay: 3.0,
-        regenRate: 7.2,
+        volleyCount: 5,
+        spreadAngle: 0.12,
         baseCost: 10,
         costStep: 0,
         unlockByBoss: 3,
-        desc: '星区 III BOSS 解锁 · 高耐久护盾，脱战 3 秒后自愈（随等级成长），应对狙击消耗'
+        desc: '星区 III BOSS 解锁 · 中近程五联扇形霰弹炮，贴脸瞬间爆发极高'
       },
       tesla: {
         id: 'tesla',
@@ -5098,21 +5410,24 @@ window.CoreGrid = window.CoreGrid || {};
       },
       repair: {
         id: 'repair',
-        label: '纳米维修塔',
-        color: '#22C55E',
-        fill: '#082012',
-        hp: 145,
+        label: '奇点引力炮',
+        color: '#E879F9',
+        fill: '#1B0929',
+        hp: 76,
         scrapCap: 2,
-        range: 0,
-        fireRate: 0,
-        damage: 0,
-        projSpeed: 0,
+        range: 440,
+        fireRate: 0.50,
+        damage: 17,
+        projSpeed: 440,
         piercing: 0,
-        repairRate: 11,
-        repairInterval: 1.0,
+        singularityRadius: 118,
+        singularityDuration: 2.5,
+        singularityTickInterval: 0.45,
+        singularityPullForce: 160,
+        singularityCollapseMult: 2.0,
         dropOnly: true,
         isUnique: true,
-        desc: '限定唯一武装 · 每秒为上下左右相邻 4 格己方方块恢复耐久'
+        desc: '限定唯一武装 · 发射奇点球展开引力场，将范围内敌舰牵引聚拢并持续脉冲碾压，终结时引发坍缩爆破'
       }
     },
 
@@ -5156,6 +5471,7 @@ window.CoreGrid = window.CoreGrid || {};
           id: 'hp_pct',
           name: '厚重装甲',
           stat: 'hpPct',
+          scope: 'block',
           weight: 14,
           appliesTo: ['turret', 'armor', 'cargo', 'rail', 'pulse', 'shield', 'tesla', 'laser', 'missile', 'drone', 'repair'],
           formatDesc: function (v) { return '最大耐久 +' + Math.round(v * 100) + '%'; }
@@ -5164,97 +5480,109 @@ window.CoreGrid = window.CoreGrid || {};
           id: 'dmg_reduce',
           name: '坚固铆接',
           stat: 'dmgReduce',
+          scope: 'block',
           weight: 10,
           appliesTo: ['turret', 'armor', 'cargo', 'rail', 'pulse', 'shield', 'tesla', 'laser', 'missile', 'drone', 'repair'],
-          formatDesc: function (v) { return '受击减免 ' + Math.round(v * 100) + '%'; }
+          formatDesc: function (v) { return '受击减伤 ' + Math.round(v * 100) + '%'; }
         },
         {
           id: 'cargo_cap',
           name: '扩容暗格',
           stat: 'cargoCapBonus',
+          scope: 'block',
           weight: 8,
           appliesTo: ['turret', 'armor', 'cargo', 'rail', 'pulse', 'shield', 'tesla', 'laser', 'missile', 'drone', 'repair'],
-          formatDesc: function (v) { return '废料容量 +' + Math.round(v * 100) + '%'; }
+          formatDesc: function (v) { return '废料容量 +' + Math.round(v * 100) + '% (至少+1)'; }
         },
         {
           id: 'dmg_pct',
           name: '高能装药',
           stat: 'dmgPct',
+          scope: 'block',
           weight: 15,
-          appliesTo: ['turret', 'rail', 'pulse', 'tesla', 'laser', 'missile', 'drone'],
-          formatDesc: function (v) { return '伤害 +' + Math.round(v * 100) + '%'; }
+          appliesTo: ['turret', 'rail', 'pulse', 'shield', 'tesla', 'laser', 'missile', 'drone', 'repair'],
+          formatDesc: function (v) { return '武器伤害 +' + Math.round(v * 100) + '%'; }
         },
         {
           id: 'firerate_pct',
           name: '超频核心',
           stat: 'fireRatePct',
+          scope: 'block',
           weight: 15,
-          appliesTo: ['turret', 'rail', 'pulse', 'tesla', 'laser', 'missile', 'drone'],
+          appliesTo: ['turret', 'rail', 'pulse', 'shield', 'tesla', 'laser', 'missile', 'drone', 'repair'],
           formatDesc: function (v) { return '射速/频率 +' + Math.round(v * 100) + '%'; }
         },
         {
           id: 'range_pct',
           name: '鹰眼雷达',
           stat: 'rangePct',
+          scope: 'block',
           weight: 12,
-          appliesTo: ['turret', 'rail', 'pulse', 'tesla', 'laser', 'missile', 'drone'],
-          formatDesc: function (v) { return '射程 +' + Math.round(v * 100) + '%'; }
+          appliesTo: ['turret', 'rail', 'pulse', 'shield', 'tesla', 'laser', 'missile', 'drone', 'repair'],
+          formatDesc: function (v) { return '攻击射程 +' + Math.round(v * 100) + '%'; }
         },
         {
           id: 'crit_chance',
           name: '会心聚焦',
           stat: 'critChance',
+          scope: 'block',
           weight: 10,
-          appliesTo: ['turret', 'rail', 'pulse', 'tesla', 'laser', 'missile', 'drone'],
+          appliesTo: ['turret', 'rail', 'pulse', 'shield', 'tesla', 'laser', 'missile', 'drone', 'repair'],
           formatDesc: function (v) {
             var mult = (ns.CONFIG.AFFIXES && ns.CONFIG.AFFIXES.CRIT_MULT) || 1.75;
-            return '暴击率 +' + Math.round(v * 100) + '% (' + Number(mult.toFixed(2)) + '×)';
+            return '暴击率 +' + Math.round(v * 100) + '% (' + Number(mult.toFixed(2)) + '×伤害)';
           }
         },
         {
           id: 'multishot',
           name: '多联齐射',
           stat: 'multishot',
+          scope: 'block',
           weight: 9,
-          appliesTo: ['turret', 'rail', 'pulse', 'tesla', 'laser', 'missile', 'drone'],
-          formatDesc: function (v) { return '额外连射 +' + Math.round(v * 100) + '%'; }
+          appliesTo: ['turret', 'rail', 'pulse', 'shield', 'tesla', 'laser', 'missile', 'drone', 'repair'],
+          formatDesc: function (v) { return Math.round(v * 100) + '% 概率额外连射 1 发'; }
         },
         {
           id: 'lifesteal',
           name: '汲取回路',
           stat: 'lifesteal',
+          scope: 'block',
           weight: 8,
-          appliesTo: ['turret', 'rail', 'pulse', 'tesla', 'laser', 'missile', 'drone'],
-          formatDesc: function (v) { return '击毁回血 ' + Math.round(v * 100) + '%'; }
+          appliesTo: ['turret', 'rail', 'pulse', 'shield', 'tesla', 'laser', 'missile', 'drone', 'repair'],
+          formatDesc: function (v) { return '击毁敌块回复 ' + Math.round(v * 100) + '% 最大耐久'; }
         },
         {
           id: 'regen_pct',
           name: '疾速充能',
           stat: 'regenPct',
-          weight: 16,
-          appliesTo: ['shield', 'repair'],
-          formatDesc: function (v) { return '修复速率 +' + Math.round(v * 100) + '%'; }
+          scope: 'block',
+          weight: 0,
+          appliesTo: [],
+          formatDesc: function (v) { return '射速/频率 +' + Math.round(v * 100) + '%'; }
         },
         {
           id: 'thorns',
           name: '反伤荆棘',
           stat: 'thorns',
+          scope: 'block',
           weight: 14,
-          appliesTo: ['armor', 'shield'],
-          formatDesc: function (v) { return '受击反伤 ' + Math.round(v * 100) + '%'; }
+          appliesTo: ['armor'],
+          formatDesc: function (v) { return '受击反弹 ' + Math.round(v * 100) + '% 伤害'; }
         },
         {
           id: 'cargo_safe',
           name: '防爆保险',
           stat: 'cargoSafe',
+          scope: 'block',
           weight: 18,
           appliesTo: ['cargo'],
-          formatDesc: function (v) { return '爆仓保留 ' + Math.round(v * 100) + '% 废料'; }
+          formatDesc: function (v) { return '爆仓额外保留 ' + Math.round(v * 100) + '% 废料'; }
         },
         {
           id: 'scrap_drop',
           name: '拾荒增幅',
           stat: 'scrapDropBonus',
+          scope: 'ship',
           weight: 4,
           appliesTo: ['turret', 'armor', 'cargo', 'rail', 'pulse', 'shield', 'tesla', 'laser', 'missile', 'drone', 'repair'],
           formatDesc: function (v) { return '全船废料掉率 +' + Math.round(v * 100) + '%'; }
@@ -5263,6 +5591,7 @@ window.CoreGrid = window.CoreGrid || {};
           id: 'pickup_range',
           name: '磁核共鸣',
           stat: 'pickupRangeBonus',
+          scope: 'ship',
           weight: 4,
           appliesTo: ['turret', 'armor', 'cargo', 'rail', 'pulse', 'shield', 'tesla', 'laser', 'missile', 'drone', 'repair'],
           formatDesc: function (v) { return '全船拾取范围 +' + Math.round(v * 100) + '%'; }
@@ -5511,7 +5840,7 @@ window.CoreGrid = window.CoreGrid || {};
           {
             id: '3-2',
             name: '3-2 赤红蜂后',
-            subtitle: '击败守关 BOSS 解锁星区 IV 与【再生盾】',
+            subtitle: '击败守关 BOSS 解锁星区 IV 与【重型霰弹炮】',
             hasBoss: true,
             enemyHpMult: 7.2,
             enemyDmgMult: 5.3,
@@ -5534,7 +5863,7 @@ window.CoreGrid = window.CoreGrid || {};
         shortName: '星区 IV',
         trait: 'sniper',
         traitLabel: '远距激光狙击阵',
-        tacticalTip: '克制教学：远距高伤狙击打持久消耗，装配【再生盾】脱战自愈稳健拉扯！',
+        tacticalTip: '克制教学：远距狙击蓄力有红线预警，侧移拉近用【重型霰弹炮】贴脸五连齐射瞬秒！',
         themeColor: '#38BDF8',
         gridMinor: 'rgba(56, 189, 248, 0.06)',
         gridMajor: 'rgba(56, 189, 248, 0.16)',
@@ -5754,6 +6083,17 @@ window.CoreGrid = window.CoreGrid || {};
       return tiers[0];
     },
 
+    getTopAffixTierSpec: function (affixes) {
+      if (!Array.isArray(affixes) || affixes.length === 0) return null;
+      var bestTier = 1;
+      for (var i = 0; i < affixes.length; i++) {
+        if (affixes[i] && affixes[i].tier > bestTier) {
+          bestTier = affixes[i].tier;
+        }
+      }
+      return ns.CONFIG.getAffixTierSpec(bestTier);
+    },
+
     getSectorBaseBlockLevel: function (sectorId) {
       var ft = ns.CONFIG.FORGE_TIERS[Math.max(0, Math.min(ns.CONFIG.FORGE_TIERS.length - 1, (sectorId || 1) - 1))];
       return ft ? ft.baseBlockLevel : 1;
@@ -5881,6 +6221,9 @@ window.CoreGrid = window.CoreGrid || {};
       }
       sum.dmgReduce = Math.min(0.60, sum.dmgReduce);
       sum.cargoSafe = Math.min(0.80, sum.cargoSafe);
+      if (sum.regenPct > 0) {
+        sum.fireRatePct += sum.regenPct;
+      }
       return sum;
     },
 
@@ -5895,8 +6238,6 @@ window.CoreGrid = window.CoreGrid || {};
       var baseHp = spec.hp * mult;
       var baseDamage = spec.damage > 0 ? spec.damage * mult : 0;
       var baseSplash = spec.splashDamage > 0 ? spec.splashDamage * mult : 0;
-      var baseRegen = spec.regenRate > 0 ? spec.regenRate * mult : 0;
-      var baseRepair = spec.repairRate > 0 ? spec.repairRate * mult : 0;
       var baseCap = spec.scrapCap || 2;
       var finalCap = af.cargoCapBonus > 0
         ? baseCap + Math.max(1, Math.ceil(baseCap * af.cargoCapBonus))
@@ -5909,16 +6250,18 @@ window.CoreGrid = window.CoreGrid || {};
         splashDamage: baseSplash > 0 ? Math.round(baseSplash * (1 + af.dmgPct)) : 0,
         splashRadius: spec.splashRadius || 0,
         volleyCount: spec.volleyCount || 1,
+        spreadAngle: spec.spreadAngle || 0,
         homing: !!spec.homing,
         scrapCap: finalCap,
         fireRate: spec.fireRate > 0 ? Math.round(spec.fireRate * (1 + af.fireRatePct) * 100) / 100 : 0,
         range: spec.range > 0 ? Math.round(spec.range * (1 + af.rangePct)) : 0,
         projSpeed: spec.projSpeed || 0,
         piercing: spec.piercing || 0,
-        regenDelay: spec.regenDelay || 0,
-        regenRate: baseRegen > 0 ? Math.round(baseRegen * (1 + af.regenPct) * 10) / 10 : 0,
-        repairRate: baseRepair > 0 ? Math.round(baseRepair * (1 + af.regenPct) * 10) / 10 : 0,
-        repairInterval: spec.repairInterval || 0,
+        singularityRadius: spec.singularityRadius || 0,
+        singularityDuration: spec.singularityDuration || 0,
+        singularityTickInterval: spec.singularityTickInterval || 0,
+        singularityPullForce: spec.singularityPullForce || 0,
+        singularityCollapseMult: spec.singularityCollapseMult || 0,
         maxDrones: spec.maxDrones || 0,
         droneRespawnSec: spec.droneRespawnSec ? Math.max(1.2, spec.droneRespawnSec / (1 + af.fireRatePct)) : 0,
         droneHp: spec.droneHp ? Math.round(spec.droneHp * mult * (1 + af.hpPct)) : 0,
@@ -5943,9 +6286,10 @@ window.CoreGrid = window.CoreGrid || {};
   var BLOCK_NUMERIC_FIELDS = [
     'hp', 'scrapCap', 'range', 'fireRate', 'damage',
     'projSpeed', 'piercing', 'baseCost', 'costStep',
-    'regenDelay', 'regenRate', 'chainCount', 'chainRange', 'beamDuration',
-    'splashRadius', 'splashDamage', 'volleyCount', 'maxDrones', 'droneRespawnSec',
-    'droneHp', 'droneFireRate', 'droneRange', 'droneSpeed', 'repairRate', 'repairInterval'
+    'chainCount', 'chainRange', 'beamDuration',
+    'splashRadius', 'splashDamage', 'volleyCount', 'spreadAngle',
+    'maxDrones', 'droneRespawnSec', 'droneHp', 'droneFireRate', 'droneRange', 'droneSpeed',
+    'singularityRadius', 'singularityDuration', 'singularityTickInterval', 'singularityPullForce', 'singularityCollapseMult'
   ];
 
   var STAGE_NUMERIC_FIELDS = [
@@ -6163,6 +6507,9 @@ window.CoreGrid = window.CoreGrid || {};
         var srcBlock = table.BLOCKS[bKey];
         var dstBlock = cfg.BLOCK_TYPES[bKey];
         if (!srcBlock || typeof srcBlock !== 'object') continue;
+        // Skip legacy shield/repair balance overrides so reworked offensive stats remain intact
+        if (bKey === 'shield' && srcBlock.regenRate !== undefined && !(srcBlock.fireRate > 0)) continue;
+        if (bKey === 'repair' && srcBlock.repairRate !== undefined && !(srcBlock.fireRate > 0)) continue;
         for (var bf = 0; bf < BLOCK_NUMERIC_FIELDS.length; bf++) {
           var fieldName = BLOCK_NUMERIC_FIELDS[bf];
           if (typeof dstBlock[fieldName] === 'number' && srcBlock[fieldName] !== undefined) {
@@ -6374,18 +6721,20 @@ window.CoreGrid = window.CoreGrid || {};
     'BLOCKS.fireRate': 'medium',
     'BLOCKS.range': 'medium',
     'BLOCKS.piercing': 'medium',
-    'BLOCKS.regenRate': 'medium',
-    'BLOCKS.repairRate': 'medium',
+    'BLOCKS.singularityRadius': 'medium',
+    'BLOCKS.singularityDuration': 'medium',
+    'BLOCKS.singularityCollapseMult': 'critical',
     'BLOCKS.chainCount': 'medium',
     'BLOCKS.chainRange': 'medium',
     'BLOCKS.volleyCount': 'medium',
+    'BLOCKS.spreadAngle': 'low',
     'BLOCKS.maxDrones': 'medium',
     'BLOCKS.droneFireRate': 'medium',
     'BLOCKS.droneRange': 'medium',
     'BLOCKS.projSpeed': 'low',
     'BLOCKS.costStep': 'low',
-    'BLOCKS.regenDelay': 'low',
-    'BLOCKS.repairInterval': 'low',
+    'BLOCKS.singularityTickInterval': 'low',
+    'BLOCKS.singularityPullForce': 'low',
     'BLOCKS.beamDuration': 'low',
     'BLOCKS.splashRadius': 'low',
     'BLOCKS.droneRespawnSec': 'low',
@@ -6547,20 +6896,20 @@ window.CoreGrid = window.CoreGrid || {};
     var imp = highValIds[defId] ? 'critical' : 'high';
     var pctHtml = this.fmtNumHtml(value, imp, { pct: true });
     if (defId === 'hp_pct') return '最大耐久 +' + pctHtml;
-    if (defId === 'dmg_reduce') return '受击减免 ' + pctHtml;
-    if (defId === 'cargo_cap') return '废料容量 +' + pctHtml;
-    if (defId === 'dmg_pct') return '伤害 +' + pctHtml;
+    if (defId === 'dmg_reduce') return '受击减伤 ' + pctHtml;
+    if (defId === 'cargo_cap') return '废料容量 +' + pctHtml + ' (至少+1)';
+    if (defId === 'dmg_pct') return '武器伤害 +' + pctHtml;
     if (defId === 'firerate_pct') return '射速/频率 +' + pctHtml;
-    if (defId === 'range_pct') return '射程 +' + pctHtml;
+    if (defId === 'range_pct') return '攻击射程 +' + pctHtml;
     if (defId === 'crit_chance') {
       var mult = (this.AFFIXES && this.AFFIXES.CRIT_MULT) || 1.75;
-      return '暴击率 +' + pctHtml + ' (' + this.fmtNumHtml(mult, 'AFFIXES.CRIT_MULT', { suffix: '×' }) + ')';
+      return '暴击率 +' + pctHtml + ' (' + this.fmtNumHtml(mult, 'AFFIXES.CRIT_MULT', { suffix: '×' }) + '伤害)';
     }
-    if (defId === 'multishot') return '额外连射 +' + pctHtml;
-    if (defId === 'lifesteal') return '击毁回血 ' + pctHtml;
-    if (defId === 'regen_pct') return '修复速率 +' + pctHtml;
-    if (defId === 'thorns') return '受击反伤 ' + pctHtml;
-    if (defId === 'cargo_safe') return '爆仓保留 ' + pctHtml + ' 废料';
+    if (defId === 'multishot') return pctHtml + ' 概率额外连射 1 发';
+    if (defId === 'lifesteal') return '击毁敌块回复 ' + pctHtml + ' 最大耐久';
+    if (defId === 'regen_pct') return '射速/频率 +' + pctHtml;
+    if (defId === 'thorns') return '受击反弹 ' + pctHtml + ' 伤害';
+    if (defId === 'cargo_safe') return '爆仓额外保留 ' + pctHtml + ' 废料';
     if (defId === 'scrap_drop') return '全船废料掉率 +' + pctHtml;
     if (defId === 'pickup_range') return '全船拾取范围 +' + pctHtml;
     return escapeCfgHtml(def.formatDesc(value));
@@ -6592,7 +6941,7 @@ window.CoreGrid = window.CoreGrid || {};
       return '星区 II BOSS 解锁 · 超高频速射机炮（射速 ' + fmt(spec.fireRate) + '/s），专克高速冲锋蜂群';
     }
     if (type === 'shield') {
-      return '星区 III BOSS 解锁 · 高耐久护盾，脱战 ' + fmt(spec.regenDelay) + ' 秒后每秒自愈 ' + fmt(spec.regenRate) + '（随等级成长），应对狙击消耗';
+      return '星区 III BOSS 解锁 · 中近程（射程 ' + fmt(spec.range) + '）' + fmt(spec.volleyCount) + ' 联扇形霰弹炮，贴脸瞬间爆发极高';
     }
     if (type === 'tesla') {
       return '星区 IV BOSS 解锁 · 链式高压闪电（' + fmt(spec.chainCount) + ' 次连锁 / 范围 ' + fmt(spec.chainRange) + '），瞬清爆后分裂的残片集群';
@@ -6607,7 +6956,7 @@ window.CoreGrid = window.CoreGrid || {};
       return '限定唯一武装 · 最多释放 ' + fmt(spec.maxDrones) + ' 架自律炮台无人机（每 ' + fmt(spec.droneRespawnSec) + 's 再造）协同护航、锁敌开火并拦截敌弹';
     }
     if (type === 'repair') {
-      return '限定唯一武装 · 每 ' + fmt(spec.repairInterval) + ' 秒为上下左右相邻 4 格己方方块恢复 ' + fmt(spec.repairRate) + ' 耐久';
+      return '限定唯一武装 · 发射奇点球展开半径 ' + fmt(spec.singularityRadius) + ' 引力场（持续 ' + fmt(spec.singularityDuration) + 's），牵引聚怪并持续脉冲碾压，终结引发 ' + fmt(spec.singularityCollapseMult) + '× 坍缩爆破';
     }
     return spec.desc || '';
   };
@@ -6933,6 +7282,12 @@ window.CoreGrid = window.CoreGrid || {};
         this._tone('sawtooth', 920, 210, 0.14, 0.05);
       } else if (type === 'pulse') {
         this._tone('triangle', 760, 320, 0.055, 0.035);
+      } else if (type === 'shield') {
+        this._tone('sawtooth', 320, 95, 0.13, 0.055);
+        this._tone('triangle', 540, 140, 0.09, 0.04);
+      } else if (type === 'repair') {
+        this._tone('sine', 180, 420, 0.19, 0.05);
+        this._tone('triangle', 120, 68, 0.21, 0.045);
       } else if (type === 'missile') {
         this._tone('sawtooth', 220, 620, 0.16, 0.05);
         this._tone('triangle', 480, 190, 0.18, 0.04);
@@ -7194,15 +7549,17 @@ window.CoreGrid = window.CoreGrid || {};
       splashDamage: stats.splashDamage || 0,
       splashRadius: stats.splashRadius || 0,
       volleyCount: stats.volleyCount || 1,
+      spreadAngle: stats.spreadAngle || 0,
       homing: !!stats.homing,
       fireRate: stats.fireRate || 0,
       range: stats.range || 0,
       projSpeed: stats.projSpeed || 0,
       piercing: stats.piercing || 0,
-      regenDelay: stats.regenDelay || 0,
-      regenRate: stats.regenRate || 0,
-      repairRate: stats.repairRate || 0,
-      repairInterval: stats.repairInterval || 0,
+      singularityRadius: stats.singularityRadius || 0,
+      singularityDuration: stats.singularityDuration || 0,
+      singularityTickInterval: stats.singularityTickInterval || 0,
+      singularityPullForce: stats.singularityPullForce || 0,
+      singularityCollapseMult: stats.singularityCollapseMult || 0,
       maxDrones: stats.maxDrones || 0,
       droneRespawnSec: stats.droneRespawnSec || 0,
       droneHp: stats.droneHp || 0,
@@ -7641,6 +7998,8 @@ window.CoreGrid = window.CoreGrid || {};
     this.vy = 0;
     this.isElite = !!opts.isElite;
     this.isBoss = !!opts.isBoss;
+    this.sectorId = (sector && sector.id) || 1;
+    this.bossName = this.isBoss ? ((sector && sector.bossName) || '守关 BOSS') : '';
     this.isSplitChild = !!opts.isSplitChild;
     this.angle = this.isBoss ? 0 : (Math.floor(Math.random() * 4) * Math.PI * 0.5);
     this.rotSpeed = this.isBoss ? 0.42 : 0;
@@ -7868,6 +8227,13 @@ window.CoreGrid = window.CoreGrid || {};
     this.turnRate = opts.turnRate || 4.8;
     this.splashRadius = opts.splashRadius || 0;
     this.splashDamage = opts.splashDamage || 0;
+    this.isSingularity = !!opts.isSingularity;
+    this.singularityRadius = opts.singularityRadius || 0;
+    this.singularityDuration = opts.singularityDuration || 0;
+    this.singularityTickInterval = opts.singularityTickInterval || 0.45;
+    this.singularityPullForce = opts.singularityPullForce || 0;
+    this.singularityCollapseMult = opts.singularityCollapseMult || 2.0;
+    this.critChance = opts.critChance || 0;
     this.sourceBlock = opts.sourceBlock || null;
     this.sourceDrone = opts.sourceDrone || null;
     this.isCrit = !!opts.isCrit;
@@ -7988,6 +8354,15 @@ window.CoreGrid = window.CoreGrid || {};
 (function (ns) {
   'use strict';
 
+  var BOSS_VISUAL_THEMES = {
+    1: { primary: '#FF3B5C', accent: '#FFB800', core: '#FFE57F', fill: '#2B0B16', glow: 'rgba(255, 59, 92, 0.24)' },
+    2: { primary: '#A855F7', accent: '#38BDF8', core: '#E879F9', fill: '#1A0F30', glow: 'rgba(168, 85, 247, 0.24)' },
+    3: { primary: '#F43F5E', accent: '#FB923C', core: '#FDA4AF', fill: '#2E0A1C', glow: 'rgba(244, 63, 94, 0.25)' },
+    4: { primary: '#F97316', accent: '#FACC15', core: '#FEF08A', fill: '#2B1408', glow: 'rgba(249, 115, 22, 0.25)' },
+    5: { primary: '#D946EF', accent: '#22D3EE', core: '#A5F3FC', fill: '#1D0A2E', glow: 'rgba(217, 70, 239, 0.25)' },
+    6: { primary: '#FACC15', accent: '#FF2A5F', core: '#FFFFFF', fill: '#1F140A', glow: 'rgba(250, 204, 21, 0.26)' }
+  };
+
   function Renderer(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
@@ -8088,6 +8463,7 @@ window.CoreGrid = window.CoreGrid || {};
     this._drawPlayerCombatOverlay(ctx, state.player, state);
     this._drawEnemies(ctx, state.enemies, halfVisW, halfVisH);
     this._drawDrones(ctx, state.drones);
+    this._drawSingularities(ctx, state.singularities);
     this._drawRepairPulses(ctx, state.repairPulses);
     this._drawLaserBeams(ctx, state.laserBeams);
     this._drawLightningArcs(ctx, state.lightningArcs);
@@ -8493,9 +8869,178 @@ window.CoreGrid = window.CoreGrid || {};
         level: blk.level || 1,
         isCore: blk.type === 'core',
         isHostile: false,
-        hasTurret: spec.fireRate > 0 && blk.type !== 'missile'
+        hasTurret: spec.fireRate > 0 && blk.type !== 'missile' && blk.type !== 'repair'
       });
     });
+  };
+
+  Renderer.prototype._getBossTheme = function (sectorId) {
+    return BOSS_VISUAL_THEMES[sectorId] || BOSS_VISUAL_THEMES[1];
+  };
+
+  Renderer.prototype._computeEnemyVisualRadius = function (e) {
+    var pitch = ns.CONFIG.PITCH;
+    var maxDist = 0;
+    if (e && Array.isArray(e.blocks)) {
+      for (var i = 0; i < e.blocks.length; i++) {
+        var b = e.blocks[i];
+        var d = Math.hypot(b.gx, b.gy) * pitch;
+        if (d > maxDist) maxDist = d;
+      }
+    }
+    return Math.max(46, maxDist + ns.CONFIG.BLOCK_SIZE * 0.65);
+  };
+
+  Renderer.prototype._drawBossChassis = function (ctx, e, theme, bossR) {
+    var pulse = 0.5 + 0.5 * Math.sin(this.time * 3.4);
+    var telegraphBoost = e.laserState !== 'idle' ? 0.16 : 0;
+
+    // 1. Dreadnought radial under-hull menace glow
+    ctx.save();
+    var glowR = bossR * 1.45;
+    var grad = ctx.createRadialGradient(e.x, e.y, bossR * 0.25, e.x, e.y, glowR);
+    grad.addColorStop(0, theme.glow);
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.globalAlpha = 0.72 + pulse * 0.28 + telegraphBoost;
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(e.x, e.y, glowR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Dual counter-rotating tactical rings
+    ctx.save();
+    ctx.translate(e.x, e.y);
+
+    // Outer ring with 4 heavy arc brackets
+    ctx.save();
+    ctx.rotate(this.time * 0.45);
+    ctx.strokeStyle = theme.accent;
+    ctx.globalAlpha = 0.62 + pulse * 0.22;
+    ctx.lineWidth = 2.4;
+    var outerR = bossR + 13;
+    for (var ai = 0; ai < 4; ai++) {
+      var startA = ai * (Math.PI * 0.5) - 0.34;
+      var endA = startA + 0.68;
+      ctx.beginPath();
+      ctx.arc(0, 0, outerR, startA, endA);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Inner dashed counter-rotating energy ring
+    ctx.save();
+    ctx.rotate(-this.time * 0.75);
+    ctx.strokeStyle = theme.primary;
+    ctx.globalAlpha = 0.48;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([10, 7]);
+    ctx.beginPath();
+    ctx.arc(0, 0, bossR + 4, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // 3. Rotated octagonal armored under-plate + 4 flagship wing-spikes
+    ctx.rotate(e.angle);
+    var hullR = bossR * 0.86;
+    var cut = hullR * 0.42;
+    ctx.fillStyle = 'rgba(10, 6, 18, 0.72)';
+    ctx.strokeStyle = theme.accent;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-hullR + cut, -hullR);
+    ctx.lineTo(hullR - cut, -hullR);
+    ctx.lineTo(hullR, -hullR + cut);
+    ctx.lineTo(hullR, hullR - cut);
+    ctx.lineTo(hullR - cut, hullR);
+    ctx.lineTo(-hullR + cut, hullR);
+    ctx.lineTo(-hullR, hullR - cut);
+    ctx.lineTo(-hullR, -hullR + cut);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 0.7;
+    ctx.stroke();
+
+    // 4 cardinal armored dreadnought fins
+    var spikeTip = bossR + 8;
+    var spikeBase = Math.max(20, hullR * 0.52);
+    ctx.globalAlpha = 0.88;
+    ctx.fillStyle = theme.fill;
+    ctx.strokeStyle = theme.primary;
+    ctx.lineWidth = 1.5;
+    for (var fi = 0; fi < 4; fi++) {
+      ctx.save();
+      ctx.rotate(fi * Math.PI * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(spikeBase, -10);
+      ctx.lineTo(spikeTip, 0);
+      ctx.lineTo(spikeBase, 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  };
+
+  Renderer.prototype._drawBossOverheadHud = function (ctx, e, theme, bossR, coreShielded) {
+    var eRatio = Math.max(0, Math.min(1, e.getTotalHp() / e.getTotalMaxHp()));
+    var uTag = e.uniqueModuleType && ns.CONFIG.BLOCK_TYPES[e.uniqueModuleType]
+      ? (' ★' + ns.CONFIG.BLOCK_TYPES[e.uniqueModuleType].label)
+      : '';
+    var label = '♛ BOSS · ' + (e.bossName || '守关 BOSS') + (coreShielded ? ' · 护盾' : '') + uTag;
+    var hudY = e.y - bossR - 24;
+
+    ctx.save();
+    ctx.font = '800 10.5px "JetBrains Mono", Consolas, "Microsoft YaHei", sans-serif';
+    var textW = ctx.measureText(label).width;
+    var pillW = Math.max(108, textW + 16);
+    var pillH = 18;
+    var pillX = e.x - pillW * 0.5;
+    var pillY = hudY - 15;
+
+    ctx.fillStyle = 'rgba(6, 10, 22, 0.88)';
+    ctx.fillRect(pillX, pillY, pillW, pillH);
+    ctx.strokeStyle = theme.accent;
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(pillX, pillY, pillW, pillH);
+
+    ctx.fillStyle = e.uniqueModuleType ? '#FACC15' : theme.accent;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, e.x, pillY + pillH * 0.5 + 0.5);
+
+    // Segmented HP bar below pill
+    var barW = 98;
+    var barH = 6;
+    var barX = e.x - barW * 0.5;
+    var barY = pillY + pillH + 3;
+
+    ctx.fillStyle = 'rgba(5, 8, 17, 0.9)';
+    ctx.fillRect(barX, barY, barW, barH);
+
+    if (eRatio > 0) {
+      var hpGrad = ctx.createLinearGradient(barX, barY, barX + barW, barY);
+      hpGrad.addColorStop(0, theme.primary);
+      hpGrad.addColorStop(1, theme.accent);
+      ctx.fillStyle = hpGrad;
+      ctx.fillRect(barX, barY, barW * eRatio, barH);
+    }
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(barX, barY, barW, barH);
+
+    // 25% / 50% / 75% divider ticks
+    ctx.fillStyle = 'rgba(5, 8, 17, 0.72)';
+    for (var ti = 1; ti <= 3; ti++) {
+      var tickX = Math.round(barX + barW * (ti * 0.25));
+      ctx.fillRect(tickX, barY, 1, barH);
+    }
+
+    ctx.restore();
   };
 
   Renderer.prototype._drawEnemies = function (ctx, enemies, halfVisW, halfVisH) {
@@ -8560,11 +9105,16 @@ window.CoreGrid = window.CoreGrid || {};
         ctx.restore();
       }
 
+      var bossTheme = e.isBoss ? this._getBossTheme(e.sectorId) : null;
+      var bossR = e.isBoss ? this._computeEnemyVisualRadius(e) : 0;
+
+      if (e.isBoss) {
+        this._drawBossChassis(ctx, e, bossTheme, bossR);
+      }
+
       // Draw seams connecting adjacent enemy sub-blocks
       if (e.blocks.length > 1) {
         ctx.save();
-        ctx.strokeStyle = e.isBoss ? 'rgba(255, 184, 0, 0.55)' : e.isElite ? 'rgba(255, 184, 0, 0.45)' : 'rgba(255, 42, 95, 0.42)';
-        ctx.lineWidth = 4;
         ctx.beginPath();
         for (var a = 0; a < e.blocks.length; a++) {
           var ba = e.blocks[a];
@@ -8578,7 +9128,20 @@ window.CoreGrid = window.CoreGrid || {};
             }
           }
         }
-        ctx.stroke();
+        if (e.isBoss) {
+          ctx.strokeStyle = bossTheme.primary;
+          ctx.globalAlpha = 0.35;
+          ctx.lineWidth = 7;
+          ctx.stroke();
+          ctx.strokeStyle = bossTheme.accent;
+          ctx.globalAlpha = 0.85;
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+        } else {
+          ctx.strokeStyle = e.isElite ? 'rgba(255, 184, 0, 0.45)' : 'rgba(255, 42, 95, 0.42)';
+          ctx.lineWidth = 4;
+          ctx.stroke();
+        }
         ctx.restore();
       }
 
@@ -8603,14 +9166,20 @@ window.CoreGrid = window.CoreGrid || {};
         var pos = e.getBlockWorldPos(sb);
         var hasUnique = !!sb.uniqueType;
         var uSpec = hasUnique ? ns.CONFIG.BLOCK_TYPES[sb.uniqueType] : null;
-        var border = hasUnique ? '#FACC15' : (e.isBoss ? '#FF2A5F' : e.isElite ? '#FFB800' : (sb.role === 'core' ? '#FF2A5F' : '#FF5E84'));
+        var border = hasUnique
+          ? '#FACC15'
+          : (e.isBoss
+            ? (sb.role === 'core' ? bossTheme.accent : bossTheme.primary)
+            : e.isElite
+              ? '#FFB800'
+              : (sb.role === 'core' ? '#FF2A5F' : '#FF5E84'));
         this._drawSingleBlock(ctx, {
           x: pos.x,
           y: pos.y,
           angle: e.angle,
           type: hasUnique ? sb.uniqueType : (sb.role === 'armor' ? 'armor' : (sb.role === 'core' ? 'core' : 'turret')),
           borderColor: border,
-          fillColor: hasUnique && uSpec ? uSpec.fill : (e.isBoss ? '#290B1A' : e.isElite ? '#221409' : ns.CONFIG.COLORS.hostileFill),
+          fillColor: hasUnique && uSpec ? uSpec.fill : (e.isBoss ? bossTheme.fill : e.isElite ? '#221409' : ns.CONFIG.COLORS.hostileFill),
           hp: sb.hp,
           maxHp: sb.maxHp,
           storedScrap: 0,
@@ -8621,25 +9190,64 @@ window.CoreGrid = window.CoreGrid || {};
           attachPulse: 0,
           isTemp: false,
           isUnique: hasUnique,
+          isBoss: e.isBoss,
+          bossTheme: bossTheme,
           isCore: sb.role === 'core' && (e.isElite || e.isBoss),
           isHostile: true,
-          hasTurret: sb.fireRate > 0 && sb.uniqueType !== 'missile'
+          hasTurret: sb.fireRate > 0 && sb.uniqueType !== 'missile' && sb.uniqueType !== 'repair'
         });
 
         // Core shield ring when outer modules protect core
         if (sb.role === 'core' && coreShielded) {
           ctx.save();
-          ctx.strokeStyle = e.isBoss ? 'rgba(255, 42, 95, 0.78)' : 'rgba(255, 184, 0, 0.78)';
-          ctx.lineWidth = 2.2;
+          if (e.isBoss) {
+            var hexR = 27 + Math.sin(this.time * 7) * 1.6;
+            ctx.translate(pos.x, pos.y);
+            ctx.rotate(this.time * 0.9);
+            ctx.strokeStyle = bossTheme.accent;
+            ctx.globalAlpha = 0.25;
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            for (var hi = 0; hi < 6; hi++) {
+              var ha = (hi / 6) * Math.PI * 2;
+              var hx = Math.cos(ha) * hexR;
+              var hy = Math.sin(ha) * hexR;
+              if (hi === 0) ctx.moveTo(hx, hy);
+              else ctx.lineTo(hx, hy);
+            }
+            ctx.closePath();
+            ctx.stroke();
+            ctx.globalAlpha = 0.88;
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          } else {
+            ctx.strokeStyle = 'rgba(255, 184, 0, 0.78)';
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.arc(pos.x, pos.y, 26 + Math.sin(this.time * 8) * 1.5, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // Boss laser telegraph converging charge ring at core
+        if (e.isBoss && sb.role === 'core' && e.laserState === 'telegraph') {
+          var chargeR = 16 + Math.abs(Math.sin(this.time * 12)) * 12;
+          ctx.save();
+          ctx.strokeStyle = bossTheme.core;
+          ctx.globalAlpha = 0.78;
+          ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.arc(pos.x, pos.y, 26 + Math.sin(this.time * 8) * 1.5, 0, Math.PI * 2);
+          ctx.arc(pos.x, pos.y, chargeR, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         }
       }
 
-      // Elite overhead badge & total HP bar
-      if (e.isElite) {
+      // Boss or Elite overhead badge & total HP bar
+      if (e.isBoss) {
+        this._drawBossOverheadHud(ctx, e, bossTheme, bossR, coreShielded);
+      } else if (e.isElite) {
         var eRatio = Math.max(0, Math.min(1, e.getTotalHp() / e.getTotalMaxHp()));
         var uTag = e.uniqueModuleType && ns.CONFIG.BLOCK_TYPES[e.uniqueModuleType]
           ? (' ★' + ns.CONFIG.BLOCK_TYPES[e.uniqueModuleType].label)
@@ -8661,6 +9269,7 @@ window.CoreGrid = window.CoreGrid || {};
   Renderer.prototype._drawSingleBlock = function (ctx, opt) {
     var size = ns.CONFIG.BLOCK_SIZE;
     var half = size * 0.5;
+    var bossTheme = opt.isBoss ? (opt.bossTheme || BOSS_VISUAL_THEMES[1]) : null;
 
     ctx.save();
     ctx.translate(opt.x, opt.y);
@@ -8764,9 +9373,37 @@ window.CoreGrid = window.CoreGrid || {};
       ctx.restore();
     }
 
+    if (opt.isBoss && opt.type === 'armor') {
+      ctx.save();
+      ctx.strokeStyle = bossTheme.accent;
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-half + 5, -half + 10); ctx.lineTo(-half + 10, -half + 5);
+      ctx.moveTo(half - 10, -half + 5); ctx.lineTo(half - 5, -half + 10);
+      ctx.moveTo(half - 5, half - 10); ctx.lineTo(half - 10, half - 5);
+      ctx.moveTo(-half + 10, half - 5); ctx.lineTo(-half + 5, half - 10);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.strokeStyle = opt.borderColor;
-    ctx.lineWidth = (opt.isCore || opt.isUnique) ? 2 : 1.5;
+    ctx.lineWidth = opt.isBoss ? (opt.isCore ? 2.8 : 2.2) : (opt.isCore || opt.isUnique) ? 2 : 1.5;
     ctx.strokeRect(-half, -half, size, size);
+
+    if (opt.isBoss) {
+      ctx.save();
+      ctx.strokeStyle = bossTheme.accent;
+      ctx.lineWidth = 1.8;
+      var bCorner = 6;
+      ctx.beginPath();
+      ctx.moveTo(-half - 1, -half + bCorner); ctx.lineTo(-half - 1, -half - 1); ctx.lineTo(-half + bCorner, -half - 1);
+      ctx.moveTo(half - bCorner, -half - 1); ctx.lineTo(half + 1, -half - 1); ctx.lineTo(half + 1, -half + bCorner);
+      ctx.moveTo(half + 1, half - bCorner); ctx.lineTo(half + 1, half + 1); ctx.lineTo(half - bCorner, half + 1);
+      ctx.moveTo(-half + bCorner, half + 1); ctx.lineTo(-half - 1, half + 1); ctx.lineTo(-half - 1, half - bCorner);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     if (opt.isTemp) {
       ctx.fillStyle = '#00FF9D';
@@ -8802,7 +9439,32 @@ window.CoreGrid = window.CoreGrid || {};
       ctx.restore();
     }
 
-    this._drawModuleGlyph(ctx, opt.type, opt.isHostile ? 'rgba(255, 92, 132, 0.72)' : opt.borderColor, opt.isCore);
+    var glyphColor = opt.isBoss ? bossTheme.accent : (opt.isHostile ? 'rgba(255, 92, 132, 0.72)' : opt.borderColor);
+    this._drawModuleGlyph(ctx, opt.type, glyphColor, opt.isCore);
+
+    if (opt.isBoss && opt.isCore) {
+      var corePulse = 0.6 + 0.4 * Math.sin(this.time * 6);
+      ctx.save();
+      ctx.rotate(-this.time * 1.3);
+      ctx.strokeStyle = bossTheme.accent;
+      ctx.globalAlpha = 0.85;
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(-10, -10, 20, 20);
+      ctx.restore();
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+      ctx.fillStyle = bossTheme.primary;
+      ctx.globalAlpha = 0.35 + corePulse * 0.25;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = bossTheme.core;
+      ctx.globalAlpha = 0.8 + corePulse * 0.2;
+      ctx.fill();
+      ctx.restore();
+    }
     ctx.restore();
 
     if (!opt.isHostile && opt.level > 1) {
@@ -8823,25 +9485,49 @@ window.CoreGrid = window.CoreGrid || {};
       ctx.save();
       ctx.rotate(opt.turretAngle);
       var kick = -(opt.recoil || 0) * 4.2;
-      var barrelLen = opt.type === 'rail' ? 16 : 13;
+      if (opt.isBoss) {
+        var bLen = 15;
+        ctx.fillStyle = opt.borderColor;
+        ctx.fillRect(3 + kick, -5.2, bLen, 2.8);
+        ctx.fillRect(3 + kick, 2.4, bLen, 2.8);
+        ctx.fillStyle = bossTheme.core;
+        ctx.fillRect(bLen + kick, -4.6, 3.2, 1.6);
+        ctx.fillRect(bLen + kick, 3.0, 3.2, 1.6);
 
-      ctx.fillStyle = opt.borderColor;
-      ctx.fillRect(3 + kick, -2.2, barrelLen, 4.4);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(barrelLen + kick, -1.3, 3, 2.6);
+        ctx.beginPath();
+        ctx.arc(0, 0, opt.isCore ? 8.5 : 7.2, 0, Math.PI * 2);
+        ctx.fillStyle = '#070E1C';
+        ctx.fill();
+        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = bossTheme.accent;
+        ctx.stroke();
 
-      ctx.beginPath();
-      ctx.arc(0, 0, opt.isCore ? 7.5 : 6.2, 0, Math.PI * 2);
-      ctx.fillStyle = '#070E1C';
-      ctx.fill();
-      ctx.lineWidth = 1.6;
-      ctx.strokeStyle = opt.borderColor;
-      ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.8, 0, Math.PI * 2);
+        ctx.fillStyle = bossTheme.core;
+        ctx.fill();
+      } else {
+        var barrelLen = opt.type === 'rail' ? 16 : opt.type === 'shield' ? 11 : 13;
+        var barrelHalfH = opt.type === 'shield' ? 3.5 : 2.2;
 
-      ctx.beginPath();
-      ctx.arc(0, 0, 2.2, 0, Math.PI * 2);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fill();
+        ctx.fillStyle = opt.borderColor;
+        ctx.fillRect(3 + kick, -barrelHalfH, barrelLen, barrelHalfH * 2);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(barrelLen + kick, -(barrelHalfH * 0.6), 3, barrelHalfH * 1.2);
+
+        ctx.beginPath();
+        ctx.arc(0, 0, opt.isCore ? 7.5 : 6.2, 0, Math.PI * 2);
+        ctx.fillStyle = '#070E1C';
+        ctx.fill();
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = opt.borderColor;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.2, 0, Math.PI * 2);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fill();
+      }
       ctx.restore();
     }
 
@@ -8875,7 +9561,7 @@ window.CoreGrid = window.CoreGrid || {};
     if (type === 'core') {
       ctx.rotate(this.time * 0.85);
       ctx.strokeRect(-9, -9, 18, 18);
-    } else if (type === 'armor' || type === 'shield') {
+    } else if (type === 'armor') {
       ctx.globalAlpha = 0.65;
       ctx.beginPath();
       for (var i = 0; i < 6; i++) {
@@ -8887,8 +9573,20 @@ window.CoreGrid = window.CoreGrid || {};
       }
       ctx.closePath();
       ctx.stroke();
-      ctx.globalAlpha = type === 'shield' ? 0.24 : 0.14;
+      ctx.globalAlpha = 0.14;
       ctx.fill();
+    } else if (type === 'shield') {
+      ctx.globalAlpha = 0.85;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 4, 8, -Math.PI * 0.8, -Math.PI * 0.2);
+      ctx.stroke();
+      var pelletOffsets = [-4.5, 0, 4.5];
+      for (var si = 0; si < pelletOffsets.length; si++) {
+        ctx.beginPath();
+        ctx.arc(pelletOffsets[si], -5 + Math.abs(pelletOffsets[si]) * 0.35, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (type === 'cargo') {
       ctx.globalAlpha = 0.68;
       ctx.strokeRect(-8, -8, 16, 16);
@@ -8943,12 +9641,25 @@ window.CoreGrid = window.CoreGrid || {};
       ctx.moveTo(0, -10); ctx.lineTo(0, 10);
       ctx.stroke();
     } else if (type === 'repair') {
+      ctx.save();
+      ctx.rotate(this.time * 1.8);
       ctx.globalAlpha = 0.85;
-      ctx.lineWidth = 2.6;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.moveTo(-7, 0); ctx.lineTo(7, 0);
-      ctx.moveTo(0, -7); ctx.lineTo(0, 7);
+      ctx.arc(0, 0, 9.5, 0.2, Math.PI * 1.15);
       ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, 9.5, Math.PI + 0.2, Math.PI * 2.15);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, 5.2, 0.7, Math.PI * 1.65);
+      ctx.stroke();
+      ctx.fillStyle = '#050811';
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
     } else {
       ctx.beginPath();
       ctx.moveTo(0, -10);
@@ -9003,6 +9714,70 @@ window.CoreGrid = window.CoreGrid || {};
         ctx.fillStyle = dr.color;
         ctx.fillRect(-half + 2, half - 4, (s - 4) * ratio, 2.5);
       }
+
+      ctx.restore();
+    }
+  };
+
+  Renderer.prototype._drawSingularities = function (ctx, singularities) {
+    if (!singularities || singularities.length === 0) return;
+    for (var i = 0; i < singularities.length; i++) {
+      var s = singularities[i];
+      var lifeRatio = Math.max(0, Math.min(1, s.life / Math.max(0.01, s.maxLife)));
+      var fade = lifeRatio < 0.2 ? (lifeRatio / 0.2) : 1;
+      var col = s.color || '#E879F9';
+      var r = s.radius || 118;
+
+      ctx.save();
+      ctx.translate(s.x, s.y);
+
+      var grad = ctx.createRadialGradient(0, 0, 4, 0, 0, r);
+      grad.addColorStop(0, s.fromPlayer ? 'rgba(15, 5, 28, 0.88)' : 'rgba(28, 5, 14, 0.88)');
+      grad.addColorStop(0.28, s.fromPlayer ? 'rgba(232, 121, 249, 0.24)' : 'rgba(255, 42, 95, 0.24)');
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.globalAlpha = 0.9 * fade;
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.globalAlpha = 0.38 * fade;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, s.spin * 0.5, s.spin * 0.5 + Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      var pulsePhase = (this.time * 2.2 + i * 0.37) % 1;
+      var pullRingR = r * (1 - pulsePhase);
+      ctx.globalAlpha = (1 - pulsePhase) * 0.45 * fade;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(8, pullRingR), 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.save();
+      ctx.rotate(s.spin);
+      ctx.globalAlpha = 0.82 * fade;
+      ctx.lineWidth = 2.0;
+      for (var arm = 0; arm < 3; arm++) {
+        var a0 = (arm / 3) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 22, a0, a0 + 1.15);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = '#050811';
+      ctx.beginPath();
+      ctx.arc(0, 0, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
 
       ctx.restore();
     }
@@ -9088,7 +9863,32 @@ window.CoreGrid = window.CoreGrid || {};
     for (var i = 0; i < projectiles.length; i++) {
       var p = projectiles[i];
 
-      if (p.homing) {
+      if (p.isSingularity) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        var pulse = 1 + Math.sin(this.time * 28 + i) * 0.16;
+        ctx.globalAlpha = 0.34;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, (p.radius || 7) * 2.1 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = 0.95;
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, (p.radius || 7) * 1.15, this.time * 8, this.time * 8 + Math.PI * 1.4);
+        ctx.stroke();
+
+        ctx.fillStyle = '#050811';
+        ctx.beginPath();
+        ctx.arc(0, 0, (p.radius || 7) * 0.72, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.restore();
+      } else if (p.homing) {
         // 1. 渐变烟焰尾迹（世界坐标）
         if (p.trail && p.trail.length >= 2) {
           for (var t = 1; t < p.trail.length; t++) {
@@ -9612,6 +10412,15 @@ window.CoreGrid = window.CoreGrid || {};
   ];
 
   var CRAFTABLE_TYPES = ['turret', 'armor', 'cargo', 'rail', 'pulse', 'shield', 'tesla', 'laser'];
+  var TILE_SHORT_LABELS = {
+    missile: '导弹巢',
+    drone: '无人机',
+    repair: '奇点炮'
+  };
+
+  function getTileLabel(type, spec) {
+    return TILE_SHORT_LABELS[type] || (spec ? spec.label : type);
+  }
   var SAVE_CODE_PREFIX = 'COREPORT1:';
   var MAX_COMMITTED_SETTLEMENTS = 50;
 
@@ -9796,7 +10605,7 @@ window.CoreGrid = window.CoreGrid || {};
 
   function createDefaultProfile() {
     var mainShip = createStarterShipState();
-    var subShip = createStarterShipState();
+    var subShip = sanitizeSharedSubShip(null, mainShip);
     var now = Date.now();
     return {
       profileId: generateProfileId(),
@@ -9808,9 +10617,9 @@ window.CoreGrid = window.CoreGrid || {};
       ownedBlocks: mainShip.ownedBlocks,
       blueprint: mainShip.blueprint,
       subFighter: {
-        forgeLevel: subShip.forgeLevel,
-        nextBlockId: subShip.nextBlockId,
-        ownedBlocks: subShip.ownedBlocks,
+        forgeLevel: mainShip.forgeLevel,
+        nextBlockId: mainShip.nextBlockId,
+        ownedBlocks: [],
         blueprint: subShip.blueprint,
         mission: createDefaultMission()
       },
@@ -9909,39 +10718,55 @@ window.CoreGrid = window.CoreGrid || {};
   }
 
   function formatAffixDotsHtml(affixes) {
-    if (!Array.isArray(affixes) || affixes.length === 0) return '';
-    var dots = '';
-    for (var i = 0; i < affixes.length; i++) {
-      var tSpec = ns.CONFIG.getAffixTierSpec(affixes[i].tier);
-      dots += '<span class="affix-dot" style="--dot-color:' + tSpec.color + '"></span>';
-    }
-    return '<span class="cell-affix-dots">' + dots + '</span>';
+    var topSpec = ns.CONFIG.getTopAffixTierSpec(affixes);
+    if (!topSpec) return '';
+    return '<span class="cell-affix-badge" style="--affix-color:' + topSpec.color + '" aria-label="含 ' + affixes.length + ' 条词条">✦' + affixes.length + '</span>';
   }
 
-  function formatAffixTooltip(affixes) {
-    if (!Array.isArray(affixes) || affixes.length === 0) return '';
-    var parts = [];
-    for (var i = 0; i < affixes.length; i++) {
-      var a = affixes[i];
-      var def = ns.CONFIG.getAffixDef(a.id);
-      if (def) parts.push('[' + def.name + ': ' + def.formatDesc(a.value) + ']');
-    }
-    return parts.join(' ');
+  function formatAffixRowHeadHtml(def, tSpec, prefixHtml) {
+    var scopeTag = (def && def.scope === 'ship') ? '<span class="affix-scope-pill">全船</span>' : '';
+    return '<span class="affix-tier-pill" style="--tier-color:' + tSpec.color + '">' + tSpec.label + '</span>' +
+      '<span class="affix-name">' + (prefixHtml || '') + escapeHtml(def ? def.name : '') + '</span>' +
+      scopeTag;
   }
 
-  function formatAffixChipsHtml(affixes) {
+  function formatAffixChipsHtml(affixes, opts) {
     if (!Array.isArray(affixes) || affixes.length === 0) return '';
-    var html = '<div class="rack-affix-chips">';
+    var compact = !!(opts && opts.compact);
+    var maxAffixes = (ns.CONFIG.AFFIXES && ns.CONFIG.AFFIXES.MAX_AFFIXES) || 4;
+    var pipsHtml = '';
+    var rowsHtml = '';
     for (var i = 0; i < affixes.length; i++) {
       var a = affixes[i];
       var def = ns.CONFIG.getAffixDef(a.id);
       var tSpec = ns.CONFIG.getAffixTierSpec(a.tier);
-      if (def) {
-        html += '<span class="affix-chip" style="--chip-color:' + tSpec.color + '">' + def.name + ' +' + Math.round(a.value * 100) + '%</span>';
+      if (!def) continue;
+      pipsHtml += '<span class="affix-slot-pip is-filled" style="--pip-color:' + tSpec.color + '"></span>';
+      var descHtml = typeof ns.CONFIG.formatAffixDescHtml === 'function'
+        ? ns.CONFIG.formatAffixDescHtml(a.id, a.value)
+        : escapeHtml(def.formatDesc(a.value));
+      rowsHtml +=
+        '<div class="affix-row" style="--tier-color:' + tSpec.color + '">' +
+        '<div class="affix-row-head">' + formatAffixRowHeadHtml(def, tSpec) + '</div>' +
+        '<div class="affix-desc">' + descHtml + '</div>' +
+        '</div>';
+    }
+    if (!rowsHtml) return '';
+    if (!compact) {
+      for (var ei = affixes.length; ei < maxAffixes; ei++) {
+        pipsHtml += '<span class="affix-slot-pip"></span>';
       }
     }
-    html += '</div>';
-    return html;
+    var headHtml = compact
+      ? '<div class="affix-panel-head"><span class="affix-panel-title">✦ 词条 (' + affixes.length + '/' + maxAffixes + ')</span></div>'
+      : '<div class="affix-panel-head">' +
+          '<span class="affix-panel-title">✦ 附加词条</span>' +
+          '<span class="affix-panel-slots">' +
+            '<span class="affix-slot-count">' + affixes.length + '/' + maxAffixes + '</span>' +
+            '<span class="affix-slot-pips">' + pipsHtml + '</span>' +
+          '</span>' +
+        '</div>';
+    return '<div class="affix-panel' + (compact ? ' is-compact' : '') + '">' + headHtml + '<div class="affix-list">' + rowsHtml + '</div></div>';
   }
 
   function computeBlueprintMetrics(blueprint, ownedBlocks) {
@@ -9963,15 +10788,13 @@ window.CoreGrid = window.CoreGrid || {};
       if (!stats) continue;
       totalHp += stats.hp;
       totalCap += stats.scrapCap;
-      if (stats.fireRate > 0 && stats.damage > 0) {
+      if (slot.type === 'repair' && stats.fireRate > 0 && stats.damage > 0) {
+        var singPulses = 1 + Math.floor((stats.singularityDuration || 2.5) / Math.max(0.15, stats.singularityTickInterval || 0.45));
+        totalDps += stats.damage * stats.fireRate * (singPulses + (stats.singularityCollapseMult || 2.0));
+      } else if (stats.fireRate > 0 && stats.damage > 0) {
         totalDps += stats.damage * stats.fireRate * (stats.volleyCount || 1);
       } else if (slot.type === 'drone' && stats.droneFireRate > 0 && stats.damage > 0) {
         totalDps += stats.damage * stats.droneFireRate * (stats.maxDrones || 3);
-      }
-      if (slot.type === 'shield' && stats.regenRate > 0) {
-        regenPerSec += stats.regenRate * 0.5;
-      } else if (slot.type === 'repair' && stats.repairRate > 0) {
-        regenPerSec += stats.repairRate;
       }
     }
     return {
@@ -10089,12 +10912,133 @@ window.CoreGrid = window.CoreGrid || {};
     };
   }
 
+  function sanitizeSharedSubShip(rawSub, mainShip) {
+    var ownedBlocks = mainShip.ownedBlocks;
+    var ownedMap = new Map();
+    for (var oi = 0; oi < ownedBlocks.length; oi++) {
+      ownedMap.set(ownedBlocks[oi].id, ownedBlocks[oi]);
+    }
+    var mainPlacedIds = new Set();
+    for (var mi = 0; mi < mainShip.blueprint.length; mi++) {
+      if (mainShip.blueprint[mi] && mainShip.blueprint[mi].blockId) {
+        mainPlacedIds.add(mainShip.blueprint[mi].blockId);
+      }
+    }
+
+    var bp = null;
+    if (rawSub && Array.isArray(rawSub.ownedBlocks) && rawSub.ownedBlocks.length > 0) {
+      var legacySub = sanitizeShipData(rawSub, false);
+      if (legacySub) {
+        mainShip.forgeLevel = Math.max(mainShip.forgeLevel, legacySub.forgeLevel || 1);
+        var idRemap = new Map();
+        for (var li = 0; li < legacySub.ownedBlocks.length; li++) {
+          var lb = legacySub.ownedBlocks[li];
+          var oldId = lb.id;
+          var nextId = oldId;
+          if (!nextId || ownedMap.has(nextId)) {
+            nextId = 'b' + (mainShip.nextBlockId++);
+          } else {
+            var num = parseNumericId(nextId);
+            if (num >= mainShip.nextBlockId) mainShip.nextBlockId = num + 1;
+          }
+          lb.id = nextId;
+          idRemap.set(oldId, nextId);
+          ownedMap.set(nextId, lb);
+          ownedBlocks.push(lb);
+        }
+        var coreLvA = ns.CONFIG.getForgeSpec(mainShip.forgeLevel).baseBlockLevel;
+        bp = [{ gx: 0, gy: 0, type: 'core', level: coreLvA }];
+        var usedA = new Set();
+        var seenA = new Set(['0,0']);
+        for (var aj = 0; aj < legacySub.blueprint.length; aj++) {
+          if (bp.length >= ns.CONFIG.MAX_BLOCKS) break;
+          var aSlot = legacySub.blueprint[aj];
+          if (!aSlot || (aSlot.gx === 0 && aSlot.gy === 0)) continue;
+          var aPosKey = aSlot.gx + ',' + aSlot.gy;
+          if (seenA.has(aPosKey)) continue;
+          var mappedId = aSlot.blockId ? idRemap.get(aSlot.blockId) : null;
+          var mappedBlk = mappedId ? ownedMap.get(mappedId) : null;
+          if (!mappedBlk || usedA.has(mappedId) || mainPlacedIds.has(mappedId)) continue;
+          usedA.add(mappedId);
+          seenA.add(aPosKey);
+          bp.push({
+            gx: aSlot.gx,
+            gy: aSlot.gy,
+            type: mappedBlk.type,
+            level: mappedBlk.level,
+            blockId: mappedBlk.id
+          });
+        }
+      }
+    } else if (rawSub && Array.isArray(rawSub.blueprint)) {
+      var coreLvB = ns.CONFIG.getForgeSpec(mainShip.forgeLevel).baseBlockLevel;
+      bp = [{ gx: 0, gy: 0, type: 'core', level: coreLvB }];
+      var usedB = new Set();
+      var seenB = new Set(['0,0']);
+      for (var bj = 0; bj < rawSub.blueprint.length; bj++) {
+        if (bp.length >= ns.CONFIG.MAX_BLOCKS) break;
+        var bSlot = rawSub.blueprint[bj];
+        if (!bSlot || (bSlot.gx === 0 && bSlot.gy === 0)) continue;
+        var bPosKey = bSlot.gx + ',' + bSlot.gy;
+        if (seenB.has(bPosKey)) continue;
+        var refBlk = bSlot.blockId ? ownedMap.get(bSlot.blockId) : null;
+        if (!refBlk || usedB.has(refBlk.id) || mainPlacedIds.has(refBlk.id)) continue;
+        usedB.add(refBlk.id);
+        seenB.add(bPosKey);
+        bp.push({
+          gx: bSlot.gx,
+          gy: bSlot.gy,
+          type: refBlk.type,
+          level: refBlk.level,
+          blockId: refBlk.id
+        });
+      }
+    }
+
+    if (!bp) {
+      var starter = createStarterShipState();
+      var starterRemap = new Map();
+      for (var si = 0; si < starter.ownedBlocks.length; si++) {
+        var sb = starter.ownedBlocks[si];
+        var oldStarterId = sb.id;
+        var newStarterId = 'b' + (mainShip.nextBlockId++);
+        sb.id = newStarterId;
+        starterRemap.set(oldStarterId, newStarterId);
+        ownedMap.set(newStarterId, sb);
+        ownedBlocks.push(sb);
+      }
+      bp = [{ gx: 0, gy: 0, type: 'core', level: ns.CONFIG.getForgeSpec(mainShip.forgeLevel).baseBlockLevel }];
+      for (var sj = 0; sj < starter.blueprint.length; sj++) {
+        var sSlot = starter.blueprint[sj];
+        if (!sSlot || (sSlot.gx === 0 && sSlot.gy === 0)) continue;
+        var newRefId = starterRemap.get(sSlot.blockId);
+        if (!newRefId) continue;
+        bp.push({
+          gx: sSlot.gx,
+          gy: sSlot.gy,
+          type: sSlot.type,
+          level: sSlot.level,
+          blockId: newRefId
+        });
+      }
+    }
+
+    syncBlueprintCoreLevel(bp, mainShip.forgeLevel, ownedBlocks);
+    return {
+      forgeLevel: mainShip.forgeLevel,
+      nextBlockId: mainShip.nextBlockId,
+      ownedBlocks: [],
+      blueprint: bp
+    };
+  }
+
   function Hangar(onLaunchCallback) {
     this.onLaunch = onLaunchCallback;
     this.editingShip = 'main'; // 'main' | 'sub'
     this.activeLowerTab = 'campaign'; // 'campaign' | 'smelter' | 'subfighter'
     this.mobileTab = 'build'; // 'build' | 'campaign'
-    this.rackFilter = 'all'; // 'all' | 'weapon' | 'utility' | 'affix'
+    this.rackFilter = 'all'; // 'all' | 'unique' | 'affix' | 'plain'
+    this.showBlockedMerges = false;
     this.selectedBlockId = null;
     this.selectedPlacedKey = null;
     this.confirmReset = false;
@@ -10161,7 +11105,7 @@ window.CoreGrid = window.CoreGrid || {};
     return true;
   };
 
-  Hangar.prototype._validateShipDataForImport = function (rawShip, label, requireInventoryOrOwned) {
+  Hangar.prototype._validateShipDataForImport = function (rawShip, label, requireInventoryOrOwned, sharedOwnedBlocks) {
     var R = ns.CONFIG.HANGAR_GRID_RADIUS;
     var maxBlocks = ns.CONFIG.MAX_BLOCKS;
     var maxLevel = ns.CONFIG.BLOCK_TIERS.MAX_LEVEL;
@@ -10190,7 +11134,9 @@ window.CoreGrid = window.CoreGrid || {};
       return label + '.blueprint 方块数量超过上限 (' + maxBlocks + ')';
     }
 
-    var hasOwned = Array.isArray(rawShip.ownedBlocks);
+    var hasOwnArray = Array.isArray(rawShip.ownedBlocks);
+    var useSharedOwned = Array.isArray(sharedOwnedBlocks) && (!hasOwnArray || rawShip.ownedBlocks.length === 0);
+    var hasOwned = hasOwnArray || useSharedOwned;
     var hasLegacyInv = !hasOwned && isPlainObject(rawShip.inventory);
     if (!hasOwned && !hasLegacyInv) {
       return label + ' 缺少有效的 ownedBlocks 数组' + (requireInventoryOrOwned ? '或旧版 inventory 对象' : '');
@@ -10198,8 +11144,9 @@ window.CoreGrid = window.CoreGrid || {};
 
     var ownedMap = new Map();
     if (hasOwned) {
-      for (var i = 0; i < rawShip.ownedBlocks.length; i++) {
-        var ob = rawShip.ownedBlocks[i];
+      var ownedSource = useSharedOwned ? sharedOwnedBlocks : rawShip.ownedBlocks;
+      for (var i = 0; i < ownedSource.length; i++) {
+        var ob = ownedSource[i];
         if (!isPlainObject(ob)) {
           return label + '.ownedBlocks[' + i + '] 格式无效';
         }
@@ -10376,7 +11323,12 @@ window.CoreGrid = window.CoreGrid || {};
     }
 
     if (parsed.subFighter !== undefined && parsed.subFighter !== null) {
-      var subErr = this._validateShipDataForImport(parsed.subFighter, 'subFighter', false);
+      var subErr = this._validateShipDataForImport(
+        parsed.subFighter,
+        'subFighter',
+        false,
+        Array.isArray(parsed.ownedBlocks) ? parsed.ownedBlocks : null
+      );
       if (subErr) {
         return { ok: false, error: subErr };
       }
@@ -10505,9 +11457,10 @@ window.CoreGrid = window.CoreGrid || {};
         };
       }
 
-      var subShip = sanitizeShipData(parsed.subFighter, true);
+      var subShip = sanitizeSharedSubShip(parsed.subFighter, mainShip);
+      syncBlueprintCoreLevel(mainShip.blueprint, mainShip.forgeLevel, mainShip.ownedBlocks);
       var rawMission = (parsed.subFighter && parsed.subFighter.mission) || {};
-      var subMetrics = computeBlueprintMetrics(subShip.blueprint, subShip.ownedBlocks);
+      var subMetrics = computeBlueprintMetrics(subShip.blueprint, mainShip.ownedBlocks);
       var missionSectorId = Math.max(1, Math.min(6, Math.floor(rawMission.sectorId || 1)));
       var combatSnapshot = (isPlainObject(rawMission.combatSnapshot) &&
         isPlainObject(rawMission.combatSnapshot.player) &&
@@ -10758,7 +11711,7 @@ window.CoreGrid = window.CoreGrid || {};
     nextProfile.facilityTickAt = nowImport;
     nextProfile.smelterTickAt = nowImport;
     nextProfile.subTickAt = nowImport;
-    var subMetrics = computeBlueprintMetrics(nextProfile.subFighter.blueprint, nextProfile.subFighter.ownedBlocks);
+    var subMetrics = computeBlueprintMetrics(nextProfile.subFighter.blueprint, nextProfile.ownedBlocks);
     nextProfile.subFighter.mission.maxHp = subMetrics.totalHp;
     var preserveLegacyCargo = !nextProfile.subFighter.mission.combatSnapshot &&
       !nextProfile.subFighter.mission.legacyRecovered &&
@@ -11455,10 +12408,10 @@ window.CoreGrid = window.CoreGrid || {};
       syncBlueprintCoreLevel(nextBp, ship.getForgeLevel(), ship.getOwnedBlocks());
       ship.setBlueprint(nextBp);
       self.selectedPlacedKey = null;
-      if (ship.isSub) self._syncSubFighterStats();
+      self._syncSubFighterStats();
       self._saveProfile();
       ns.Audio.playPlace();
-      self._showToast('已清空' + ship.label + '外挂方块并退回对应方块库');
+      self._showToast('已清空' + ship.label + '外挂方块并退回共享方块库');
       self.render();
     });
 
@@ -11484,7 +12437,7 @@ window.CoreGrid = window.CoreGrid || {};
       self.dom.btnResetSave.style.borderColor = '';
       self.dom.btnResetSave.style.color = '';
       var freshProfile = createDefaultProfile();
-      var subMetricsReset = computeBlueprintMetrics(freshProfile.subFighter.blueprint, freshProfile.subFighter.ownedBlocks);
+      var subMetricsReset = computeBlueprintMetrics(freshProfile.subFighter.blueprint, freshProfile.ownedBlocks);
       freshProfile.subFighter.mission.maxHp = subMetricsReset.totalHp;
       freshProfile.subFighter.mission.cargoCap = subMetricsReset.totalCap;
       freshProfile.subFighter.mission.currentHp = subMetricsReset.totalHp;
@@ -11882,6 +12835,8 @@ window.CoreGrid = window.CoreGrid || {};
     window.addEventListener('pointercancel', this._onPointerCancel);
     document.addEventListener('touchmove', this._onTouchMove, { passive: false });
 
+    this._bindHoverInspector();
+
     this._onStorageSync = function (ev) {
       if (!ev || !ev.key) return;
       var evtPrefix = ns.CONFIG.STORAGE_KEY + ':evt:';
@@ -12024,13 +12979,8 @@ window.CoreGrid = window.CoreGrid || {};
         cur.activeSectorTab !== next.activeSectorTab) {
       return 'full';
     }
-    if (cur.subFighter.forgeLevel !== next.subFighter.forgeLevel ||
-        cur.subFighter.nextBlockId !== next.subFighter.nextBlockId) {
-      return 'full';
-    }
     if (JSON.stringify(cur.ownedBlocks) !== JSON.stringify(next.ownedBlocks) ||
         JSON.stringify(cur.blueprint) !== JSON.stringify(next.blueprint) ||
-        JSON.stringify(cur.subFighter.ownedBlocks) !== JSON.stringify(next.subFighter.ownedBlocks) ||
         JSON.stringify(cur.subFighter.blueprint) !== JSON.stringify(next.subFighter.blueprint) ||
         JSON.stringify(cur.unlockedStages) !== JSON.stringify(next.unlockedStages) ||
         JSON.stringify(cur.clearedStages) !== JSON.stringify(next.clearedStages) ||
@@ -12090,38 +13040,32 @@ window.CoreGrid = window.CoreGrid || {};
   Hangar.prototype._getActiveShip = function () {
     var p = this.profile;
     var isSub = this.editingShip === 'sub' && this.isSubFighterUnlocked();
-    if (!isSub) {
-      return {
-        isSub: false,
-        label: '主战机',
-        getForgeLevel: function () { return p.forgeLevel; },
-        setForgeLevel: function (v) { p.forgeLevel = v; },
-        getOwnedBlocks: function () { return p.ownedBlocks; },
-        setOwnedBlocks: function (arr) { p.ownedBlocks = arr; },
-        getBlueprint: function () { return p.blueprint; },
-        setBlueprint: function (arr) { p.blueprint = arr; },
-        allocBlockId: function () { return 'b' + (p.nextBlockId++); }
-      };
-    }
     var sub = p.subFighter;
     return {
-      isSub: true,
-      label: '子战机',
-      getForgeLevel: function () { return sub.forgeLevel; },
-      setForgeLevel: function (v) { sub.forgeLevel = v; },
-      getOwnedBlocks: function () { return sub.ownedBlocks; },
-      setOwnedBlocks: function (arr) { sub.ownedBlocks = arr; },
-      getBlueprint: function () { return sub.blueprint; },
-      setBlueprint: function (arr) { sub.blueprint = arr; },
-      allocBlockId: function () { return 'b' + (sub.nextBlockId++); }
+      isSub: isSub,
+      label: isSub ? '子战机' : '主战机',
+      getForgeLevel: function () { return p.forgeLevel; },
+      setForgeLevel: function (v) {
+        p.forgeLevel = v;
+        if (sub) sub.forgeLevel = v;
+      },
+      getOwnedBlocks: function () { return p.ownedBlocks; },
+      setOwnedBlocks: function (arr) { p.ownedBlocks = arr; },
+      getBlueprint: function () { return isSub ? sub.blueprint : p.blueprint; },
+      setBlueprint: function (arr) {
+        if (isSub) sub.blueprint = arr;
+        else p.blueprint = arr;
+      },
+      allocBlockId: function () { return 'b' + (p.nextBlockId++); }
     };
   };
 
   Hangar.prototype._syncSubFighterStats = function () {
     if (!this.profile || !this.profile.subFighter) return;
     var sub = this.profile.subFighter;
-    syncBlueprintCoreLevel(sub.blueprint, sub.forgeLevel, sub.ownedBlocks);
-    var metrics = computeBlueprintMetrics(sub.blueprint, sub.ownedBlocks);
+    var owned = this.profile.ownedBlocks || [];
+    syncBlueprintCoreLevel(sub.blueprint, this.profile.forgeLevel, owned);
+    var metrics = computeBlueprintMetrics(sub.blueprint, owned);
     var m = sub.mission;
     var oldMax = m.maxHp || metrics.totalHp;
     m.maxHp = Math.max(1, metrics.totalHp);
@@ -12475,11 +13419,14 @@ window.CoreGrid = window.CoreGrid || {};
 
     this._addScrapCount(nextSpec.scrapTier, -nextSpec.upgradeCost);
     ship.setForgeLevel(nextSpec.level);
-    syncBlueprintCoreLevel(ship.getBlueprint(), nextSpec.level, ship.getOwnedBlocks());
-    if (ship.isSub) this._syncSubFighterStats();
+    syncBlueprintCoreLevel(this.profile.blueprint, nextSpec.level, this.profile.ownedBlocks);
+    if (this.profile.subFighter) {
+      syncBlueprintCoreLevel(this.profile.subFighter.blueprint, nextSpec.level, this.profile.ownedBlocks);
+    }
+    this._syncSubFighterStats();
     this._saveProfile();
     ns.Audio.playMerge();
-    this._showToast(ship.label + '已升级至【' + nextSpec.name + '】：可直造 Lv.' + nextSpec.baseBlockLevel + '，上限 Lv.' + nextSpec.maxBlockLevel);
+    this._showToast('锻造炉已升级至【' + nextSpec.name + '】：可直造 Lv.' + nextSpec.baseBlockLevel + '，上限 Lv.' + nextSpec.maxBlockLevel);
     this.render();
     return true;
   };
@@ -12492,11 +13439,26 @@ window.CoreGrid = window.CoreGrid || {};
     return null;
   };
 
-  Hangar.prototype._getPlacedBlockIdSet = function () {
+  Hangar.prototype._getActivePlacedBlockIdSet = function () {
     var set = new Set();
     var bp = this._getActiveShip().getBlueprint();
     for (var i = 0; i < bp.length; i++) {
-      if (bp[i].blockId) set.add(bp[i].blockId);
+      if (bp[i] && bp[i].blockId) set.add(bp[i].blockId);
+    }
+    return set;
+  };
+
+  Hangar.prototype._getPlacedBlockIdSet = function () {
+    var set = new Set();
+    var mainBp = (this.profile && Array.isArray(this.profile.blueprint)) ? this.profile.blueprint : [];
+    for (var i = 0; i < mainBp.length; i++) {
+      if (mainBp[i] && mainBp[i].blockId) set.add(mainBp[i].blockId);
+    }
+    var subBp = (this.profile && this.profile.subFighter && Array.isArray(this.profile.subFighter.blueprint))
+      ? this.profile.subFighter.blueprint
+      : [];
+    for (var j = 0; j < subBp.length; j++) {
+      if (subBp[j] && subBp[j].blockId) set.add(subBp[j].blockId);
     }
     return set;
   };
@@ -12800,12 +13762,8 @@ window.CoreGrid = window.CoreGrid || {};
     var spec = ns.CONFIG.BLOCK_TYPES[type];
     if (!spec || !this.isBlockUnlocked(type)) return false;
 
-    var isSub = this.editingShip === 'sub' && this.isSubFighterUnlocked();
-    var shipLabel = isSub ? '子战机' : '主战机';
     var commitRes = this._commitProfileMutation(function (baseProfile) {
-      var useSub = isSub && !!(baseProfile && baseProfile.subFighter);
-      var targetShip = useSub ? baseProfile.subFighter : baseProfile;
-      var forge = ns.CONFIG.getForgeSpec(targetShip.forgeLevel);
+      var forge = ns.CONFIG.getForgeSpec(baseProfile.forgeLevel);
       var scrapTier = forge.scrapTier;
       var cost = forge.craftCost;
       if (!baseProfile.scraps) baseProfile.scraps = createEmptyScraps();
@@ -12820,9 +13778,9 @@ window.CoreGrid = window.CoreGrid || {};
       }
 
       baseProfile.scraps[scrapTier] = have - cost;
-      var newId = 'b' + (targetShip.nextBlockId++);
-      if (!Array.isArray(targetShip.ownedBlocks)) targetShip.ownedBlocks = [];
-      targetShip.ownedBlocks.push({
+      var newId = 'b' + (baseProfile.nextBlockId++);
+      if (!Array.isArray(baseProfile.ownedBlocks)) baseProfile.ownedBlocks = [];
+      baseProfile.ownedBlocks.push({
         id: newId,
         type: type,
         level: forge.baseBlockLevel,
@@ -12851,7 +13809,7 @@ window.CoreGrid = window.CoreGrid || {};
       this.selectedBlockId = info.newId;
     }
     ns.Audio.playCraft();
-    this._showToast(shipLabel + '制造成功：' + spec.label + ' Lv.' + (info.level || 1));
+    this._showToast('制造成功：' + spec.label + ' Lv.' + (info.level || 1));
     this.render();
     return true;
   };
@@ -12859,7 +13817,8 @@ window.CoreGrid = window.CoreGrid || {};
   Hangar.prototype._getMergeGroups = function () {
     var ship = this._getActiveShip();
     var forge = ns.CONFIG.getForgeSpec(ship.getForgeLevel());
-    var placedIds = this._getPlacedBlockIdSet();
+    var allPlacedIds = this._getPlacedBlockIdSet();
+    var activePlacedIds = this._getActivePlacedBlockIdSet();
     var owned = ship.getOwnedBlocks();
     var maxLevel = ns.CONFIG.BLOCK_TIERS.MAX_LEVEL;
     var mergeCount = ns.CONFIG.BLOCK_TIERS.MERGE_COUNT;
@@ -12868,12 +13827,14 @@ window.CoreGrid = window.CoreGrid || {};
     for (var i = 0; i < owned.length; i++) {
       var b = owned[i];
       if (b.level >= maxLevel || ns.CONFIG.isUniqueBlock(b.type)) continue;
+      var isPlacedActive = activePlacedIds.has(b.id);
+      if (!isPlacedActive && allPlacedIds.has(b.id)) continue;
       var k = b.type + ':' + b.level;
       if (!groups.has(k)) {
         groups.set(k, { type: b.type, level: b.level, idle: [], placed: [] });
       }
       var g = groups.get(k);
-      if (placedIds.has(b.id)) g.placed.push(b);
+      if (isPlacedActive) g.placed.push(b);
       else g.idle.push(b);
     }
 
@@ -13034,26 +13995,26 @@ window.CoreGrid = window.CoreGrid || {};
     return this._commitMerge(ctx, pool);
   };
 
-  Hangar.prototype.mergeBlocks = function (type, level) {
+  Hangar.prototype._buildNormalMergeContext = function (type, level) {
     var tiers = ns.CONFIG.BLOCK_TIERS;
     var ship = this._getActiveShip();
     var forge = ns.CONFIG.getForgeSpec(ship.getForgeLevel());
     if (level >= forge.maxBlockLevel || level >= tiers.MAX_LEVEL) {
-      this._showToast('当前【' + forge.name + '】合成上限为 Lv.' + forge.maxBlockLevel + '，请先升级锻造炉');
-      return false;
+      return { ok: false, reason: 'forge', message: '当前【' + forge.name + '】合成上限为 Lv.' + forge.maxBlockLevel + '，请先升级锻造炉' };
     }
     var spec = ns.CONFIG.BLOCK_TYPES[type];
-    if (!spec) return false;
+    if (!spec) return { ok: false, reason: 'invalid' };
 
-    var placedIds = this._getPlacedBlockIdSet();
+    var allPlacedIds = this._getPlacedBlockIdSet();
+    var activePlacedIds = this._getActivePlacedBlockIdSet();
     var owned = ship.getOwnedBlocks();
     var idleList = [];
     var placedList = [];
     for (var i = 0; i < owned.length; i++) {
       var b = owned[i];
       if (b.type === type && b.level === level) {
-        if (placedIds.has(b.id)) placedList.push(b);
-        else idleList.push(b);
+        if (activePlacedIds.has(b.id)) placedList.push(b);
+        else if (!allPlacedIds.has(b.id)) idleList.push(b);
       }
     }
 
@@ -13066,38 +14027,50 @@ window.CoreGrid = window.CoreGrid || {};
     });
 
     var need = Math.max(2, Math.floor(tiers.MERGE_COUNT || 3));
-    var ctx = null;
     if (idleList.length >= need) {
       var chosen = idleList.slice(0, need);
-      ctx = {
-        type: type,
-        level: level,
-        nextLevel: level + 1,
-        keepPlacedTarget: null,
-        participants: chosen,
-        consumeIds: chosen.map(function (b) { return b.id; }),
-        mainBlockId: null,
-        candidateAffixes: this._collectAffixesForMerge(chosen, false)
+      return {
+        ok: true,
+        ctx: {
+          type: type,
+          level: level,
+          nextLevel: level + 1,
+          keepPlacedTarget: null,
+          participants: chosen,
+          consumeIds: chosen.map(function (b) { return b.id; }),
+          mainBlockId: null,
+          candidateAffixes: this._collectAffixesForMerge(chosen, false)
+        }
       };
-    } else if (idleList.length === need - 1 && placedList.length >= 1) {
+    }
+    if (idleList.length === need - 1 && placedList.length >= 1) {
       var pTarget = placedList[0];
       var mats = idleList.slice(0, need - 1);
       var participants = [pTarget].concat(mats);
-      ctx = {
-        type: type,
-        level: level,
-        nextLevel: level + 1,
-        keepPlacedTarget: pTarget,
-        participants: participants,
-        consumeIds: mats.map(function (b) { return b.id; }),
-        mainBlockId: pTarget.id,
-        candidateAffixes: this._collectAffixesForMerge(participants, false)
+      return {
+        ok: true,
+        ctx: {
+          type: type,
+          level: level,
+          nextLevel: level + 1,
+          keepPlacedTarget: pTarget,
+          participants: participants,
+          consumeIds: mats.map(function (b) { return b.id; }),
+          mainBlockId: pTarget.id,
+          candidateAffixes: this._collectAffixesForMerge(participants, false)
+        }
       };
-    } else {
-      this._showToast('请先从蓝图卸下多余的同级方块至方块库，再执行 ' + need + ' 合 1');
+    }
+    return { ok: false, reason: 'count', message: '请先从蓝图卸下多余的同级方块至方块库，再执行 ' + need + ' 合 1' };
+  };
+
+  Hangar.prototype.mergeBlocks = function (type, level) {
+    var built = this._buildNormalMergeContext(type, level);
+    if (!built.ok) {
+      if (built.message) this._showToast(built.message);
       return false;
     }
-
+    var ctx = built.ctx;
     var maxAffixes = (ns.CONFIG.AFFIXES && ns.CONFIG.AFFIXES.MAX_AFFIXES) || 4;
     if (ctx.candidateAffixes.length > maxAffixes) {
       this._openAffixPicker(ctx);
@@ -13106,10 +14079,43 @@ window.CoreGrid = window.CoreGrid || {};
     return this._commitMerge(ctx, ctx.candidateAffixes);
   };
 
-  Hangar.prototype._commitMerge = function (ctx, chosenAffixes) {
+  Hangar.prototype.batchMergeNormalBlocks = function () {
+    var maxAffixes = (ns.CONFIG.AFFIXES && ns.CONFIG.AFFIXES.MAX_AFFIXES) || 4;
+    var count = 0;
+    var safety = 0;
+    while (safety < 200) {
+      safety += 1;
+      var groups = this._getMergeGroups();
+      var mergedOne = false;
+      for (var i = 0; i < groups.length; i++) {
+        var grp = groups[i];
+        if (!grp.canMergeNow) continue;
+        var built = this._buildNormalMergeContext(grp.type, grp.level);
+        if (!built.ok) continue;
+        if (built.ctx.candidateAffixes.length > maxAffixes) continue;
+        this._commitMerge(built.ctx, built.ctx.candidateAffixes, { silent: true });
+        count += 1;
+        mergedOne = true;
+        break;
+      }
+      if (!mergedOne) break;
+    }
+    if (count === 0) {
+      this._showToast('当前没有可自动合成的普通方块（词缀超上限需手动挑选）');
+      return 0;
+    }
+    this._syncSubFighterStats();
+    this._saveProfile();
+    ns.Audio.playMerge();
+    this._showToast('已一键合成 ' + count + ' 组普通方块');
+    this.render();
+    return count;
+  };
+
+  Hangar.prototype._commitMerge = function (ctx, chosenAffixes, opts) {
+    var silent = !!(opts && opts.silent);
     var ship = this._getActiveShip();
     var owned = ship.getOwnedBlocks();
-    var bp = ship.getBlueprint();
     var spec = ns.CONFIG.BLOCK_TYPES[ctx.type];
     var consumeSet = new Set(ctx.consumeIds);
 
@@ -13141,9 +14147,16 @@ window.CoreGrid = window.CoreGrid || {};
       target.affixes = finalAffixes;
       if (anyReal) target.isRealDrop = true;
 
-      for (var bpIdx = 0; bpIdx < bp.length; bpIdx++) {
-        if (bp[bpIdx].blockId === target.id) {
-          bp[bpIdx].level = ctx.nextLevel;
+      var allBlueprints = [this.profile.blueprint];
+      if (this.profile.subFighter && Array.isArray(this.profile.subFighter.blueprint)) {
+        allBlueprints.push(this.profile.subFighter.blueprint);
+      }
+      for (var bpi = 0; bpi < allBlueprints.length; bpi++) {
+        var curBp = allBlueprints[bpi];
+        for (var bpIdx = 0; bpIdx < curBp.length; bpIdx++) {
+          if (curBp[bpIdx].blockId === target.id) {
+            curBp[bpIdx].level = ctx.nextLevel;
+          }
         }
       }
       var kept = [];
@@ -13175,7 +14188,9 @@ window.CoreGrid = window.CoreGrid || {};
       this.selectedBlockId = mergedId;
     }
 
-    if (ship.isSub) this._syncSubFighterStats();
+    if (silent) return true;
+
+    this._syncSubFighterStats();
     this._saveProfile();
     ns.Audio.playMerge();
     var afNote = finalAffixes.length > 0 ? (' · 继承 ' + finalAffixes.length + ' 条词缀') : '';
@@ -13232,7 +14247,7 @@ window.CoreGrid = window.CoreGrid || {};
         '<button type="button" class="affix-pick-card' + (isSel ? ' is-selected' : '') + '" ' +
         'data-affix-idx="' + i + '" style="--tier-color:' + tSpec.color + '">' +
         '<div class="affix-pick-card-head">' +
-        '<span style="color:' + tSpec.color + '">[' + tSpec.label + '] ' + (def ? def.name : a.id) + '</span>' +
+        '<span class="affix-pick-card-title">' + formatAffixRowHeadHtml(def || { name: a.id }, tSpec) + '</span>' +
         '<span>' + (isSel ? '✓' : '') + '</span>' +
         '</div>' +
         '<div class="affix-pick-card-desc">' + descHtml + '</div>' +
@@ -13370,7 +14385,7 @@ window.CoreGrid = window.CoreGrid || {};
         '</span>' +
         '</div>' +
         '<div class="um-stats">' + formatCardStatsHtml(mat.type, mStats) + '</div>' +
-        (mAffixes.length > 0 ? formatAffixChipsHtml(mAffixes) : '') +
+        (mAffixes.length > 0 ? formatAffixChipsHtml(mAffixes, { compact: true }) : '') +
         '</button>';
     }
 
@@ -13556,12 +14571,13 @@ window.CoreGrid = window.CoreGrid || {};
   Hangar.prototype._getTransferablePairs = function () {
     var ship = this._getActiveShip();
     var owned = ship.getOwnedBlocks();
-    var placedIds = this._getPlacedBlockIdSet();
+    var allPlacedIds = this._getPlacedBlockIdSet();
+    var activePlacedIds = this._getActivePlacedBlockIdSet();
 
     var idleAffixByType = {};
     for (var i = 0; i < owned.length; i++) {
       var b = owned[i];
-      if (!placedIds.has(b.id) && Array.isArray(b.affixes) && b.affixes.length > 0) {
+      if (!allPlacedIds.has(b.id) && Array.isArray(b.affixes) && b.affixes.length > 0) {
         if (!idleAffixByType[b.type]) idleAffixByType[b.type] = [];
         idleAffixByType[b.type].push(b);
       }
@@ -13570,13 +14586,15 @@ window.CoreGrid = window.CoreGrid || {};
     var targets = [];
     for (var j = 0; j < owned.length; j++) {
       var dst = owned[j];
+      var isPlacedActive = activePlacedIds.has(dst.id);
+      if (!isPlacedActive && allPlacedIds.has(dst.id)) continue;
       var pool = idleAffixByType[dst.type] || [];
       var validSources = [];
       for (var s = 0; s < pool.length; s++) {
         if (pool[s].id !== dst.id) validSources.push(pool[s]);
       }
       if (validSources.length > 0) {
-        targets.push({ target: dst, isPlaced: placedIds.has(dst.id), sources: validSources });
+        targets.push({ target: dst, isPlaced: isPlacedActive, sources: validSources });
       }
     }
 
@@ -13719,7 +14737,7 @@ window.CoreGrid = window.CoreGrid || {};
         '<button type="button" class="affix-pick-card' + (isSaSel ? ' is-selected' : '') + '" ' +
         'data-tr-src-affix="' + sai + '" style="--tier-color:' + saTier.color + '">' +
         '<div class="affix-pick-card-head">' +
-        '<span style="color:' + saTier.color + '">[' + saTier.label + '] ' + (saDef ? saDef.name : sa.id) + '</span>' +
+        '<span class="affix-pick-card-title">' + formatAffixRowHeadHtml(saDef || { name: sa.id }, saTier) + '</span>' +
         '<span>' + (isSaSel ? '✓' : '') + '</span>' +
         '</div>' +
         '<div class="affix-pick-card-desc">' + saDescHtml + '</div>' +
@@ -13753,7 +14771,7 @@ window.CoreGrid = window.CoreGrid || {};
         '<button type="button" class="affix-pick-card' + (isDsSel ? ' is-selected' : '') + '" ' +
         'data-tr-dst-slot="' + dsi + '" style="--tier-color:' + daTier.color + '">' +
         '<div class="affix-pick-card-head">' +
-        '<span style="color:' + daTier.color + '">替换 #' + (dsi + 1) + ': ' + (daDef ? daDef.name : da.id) + '</span>' +
+        '<span class="affix-pick-card-title">' + formatAffixRowHeadHtml(daDef || { name: da.id }, daTier, '<span class="affix-replace-idx">替换 #' + (dsi + 1) + '</span> ') + '</span>' +
         '<span>' + (isDsSel ? '✓' : '') + '</span>' +
         '</div>' +
         '<div class="affix-pick-card-desc">' + daDescHtml + '</div>' +
@@ -13947,6 +14965,12 @@ window.CoreGrid = window.CoreGrid || {};
   Hangar.prototype.dismantleBlock = function (blockId, skipConfirm) {
     var blk = this._getOwnedBlockById(blockId);
     if (!blk) return false;
+    var activePlacedIds = this._getActivePlacedBlockIdSet();
+    var allPlacedIds = this._getPlacedBlockIdSet();
+    if (!activePlacedIds.has(blockId) && allPlacedIds.has(blockId)) {
+      this._showToast('该方块已装配在另一艘战机上，请先切换过去卸下');
+      return false;
+    }
     var affixes = Array.isArray(blk.affixes) ? blk.affixes : [];
     if (!skipConfirm && affixes.length > 0 && this.dom && this.dom.overlayDismantleConfirm) {
       this._openDismantleConfirm(blk);
@@ -14097,8 +15121,8 @@ window.CoreGrid = window.CoreGrid || {};
 
   Hangar.prototype.getSubLaunchBlueprint = function () {
     var sub = this.profile.subFighter;
-    var owned = sub.ownedBlocks || [];
-    syncBlueprintCoreLevel(sub.blueprint, sub.forgeLevel, owned);
+    var owned = this.profile.ownedBlocks || [];
+    syncBlueprintCoreLevel(sub.blueprint, this.profile.forgeLevel, owned);
     var ownedMap = new Map();
     for (var i = 0; i < owned.length; i++) {
       ownedMap.set(owned[i].id, owned[i]);
@@ -14164,7 +15188,7 @@ window.CoreGrid = window.CoreGrid || {};
       this._pushSubLog('旧版任务迁移：无完整战斗快照，已清理不可恢复的临时摘要');
     }
 
-    var subMetrics = computeBlueprintMetrics(this.profile.subFighter.blueprint, this.profile.subFighter.ownedBlocks);
+    var subMetrics = computeBlueprintMetrics(this.profile.subFighter.blueprint, this.profile.ownedBlocks);
     m.cargo = 0;
     m.savedSafeScrap = 0;
     m.cargoCap = Math.max(1, subMetrics.totalCap);
@@ -15511,11 +16535,179 @@ window.CoreGrid = window.CoreGrid || {};
     this.dom.overlayHangar.classList.toggle('is-hidden', !visible);
     if (!visible) {
       this._cleanupDrag();
+      this._hideBlockHoverCard();
     } else {
       this.syncBackgroundToNow(Date.now(), false);
       this.render();
       this._checkPendingGuideUnlock();
     }
+  };
+
+  /* ---------------- Hover Inspector Card ---------------- */
+
+  Hangar.prototype._ensureHoverCard = function () {
+    if (this._hoverCardEl && this._hoverCardEl.parentNode) {
+      return this._hoverCardEl;
+    }
+    var el = document.createElement('div');
+    el.id = 'block-hover-card';
+    el.className = 'block-hover-card is-hidden';
+    el.setAttribute('role', 'tooltip');
+    document.body.appendChild(el);
+    this._hoverCardEl = el;
+    return el;
+  };
+
+  Hangar.prototype._resolveHoverBlockInfo = function (targetEl) {
+    if (!targetEl) return null;
+    if (targetEl.classList.contains('grid-cell') && targetEl.classList.contains('is-filled')) {
+      var type = targetEl.getAttribute('data-type');
+      var lv = Number(targetEl.getAttribute('data-level') || 1);
+      var blockId = targetEl.dataset ? targetEl.dataset.blockId : '';
+      var ownedBlk = blockId ? this._getOwnedBlockById(blockId) : null;
+      return {
+        source: 'grid',
+        type: type,
+        level: lv,
+        affixes: (ownedBlk && ownedBlk.affixes) || [],
+        isCore: type === 'core',
+        ownedBlk: ownedBlk
+      };
+    }
+    if (targetEl.classList.contains('rack-block')) {
+      var rId = targetEl.dataset ? targetEl.dataset.blockId : '';
+      var rBlk = rId ? this._getOwnedBlockById(rId) : null;
+      if (rBlk) {
+        return {
+          source: 'rack',
+          type: rBlk.type,
+          level: rBlk.level || 1,
+          affixes: rBlk.affixes || [],
+          isCore: false,
+          ownedBlk: rBlk
+        };
+      }
+      return {
+        source: 'rack',
+        type: targetEl.getAttribute('data-type'),
+        level: Number(targetEl.getAttribute('data-level') || 1),
+        affixes: [],
+        isCore: false,
+        ownedBlk: null
+      };
+    }
+    return null;
+  };
+
+  Hangar.prototype._showBlockHoverCard = function (info, clientX, clientY) {
+    if (!info || !info.type) return;
+    var spec = ns.CONFIG.BLOCK_TYPES[info.type];
+    if (!spec) return;
+    var card = this._ensureHoverCard();
+    var affixes = Array.isArray(info.affixes) ? info.affixes : [];
+    var stats = ns.CONFIG.getBlockStats(info.type, info.level || 1, affixes);
+    var isUnique = ns.CONFIG.isUniqueBlock(info.type);
+    var tierCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[info.level || 1] || '#94A3B8';
+
+    var bodyHtml = '';
+    if (affixes.length > 0) {
+      bodyHtml = formatAffixChipsHtml(affixes);
+    } else if (info.isCore) {
+      var coreDesc = typeof ns.CONFIG.getBlockDesc === 'function' ? ns.CONFIG.getBlockDesc('core') : (spec.desc || '');
+      bodyHtml = '<div class="bhc-desc">' + escapeHtml(coreDesc) + '</div>';
+    } else {
+      bodyHtml = '<div class="bhc-no-affix">无附加词条</div>';
+    }
+
+    var hintText = info.isCore
+      ? '指挥核心 · 不可卸下'
+      : (info.source === 'grid' ? '点击选中 · 拖拽移位/互换 · 右键卸下' : '点击选中 · 拖拽装入蓝图');
+
+    card.innerHTML =
+      '<div class="bhc-head">' +
+        '<span class="bhc-name" style="color:' + spec.color + '">' + (isUnique ? '★ ' : '') + escapeHtml(spec.label) + '</span>' +
+        '<span class="bhc-lv" style="color:' + tierCol + '">Lv.' + (info.level || 1) + '</span>' +
+        (isUnique ? '<span class="bhc-badge-uniq">限定</span>' : '') +
+      '</div>' +
+      '<div class="bhc-stats">' + formatCardStatsHtml(info.type, stats) + '</div>' +
+      bodyHtml +
+      '<div class="bhc-hint">' + hintText + '</div>';
+
+    card.classList.remove('is-hidden');
+    this._moveBlockHoverCard(clientX, clientY);
+  };
+
+  Hangar.prototype._moveBlockHoverCard = function (clientX, clientY) {
+    var el = this._hoverCardEl;
+    if (!el || el.classList.contains('is-hidden')) return;
+    var rect = el.getBoundingClientRect();
+    var margin = 10;
+    var left = clientX + 16;
+    var top = clientY + 14;
+    if (left + rect.width > window.innerWidth - margin) {
+      left = Math.max(margin, clientX - rect.width - 14);
+    }
+    if (top + rect.height > window.innerHeight - margin) {
+      top = Math.max(margin, Math.min(window.innerHeight - rect.height - margin, clientY - rect.height - 12));
+    }
+    el.style.left = Math.round(left) + 'px';
+    el.style.top = Math.round(top) + 'px';
+  };
+
+  Hangar.prototype._hideBlockHoverCard = function () {
+    this._hoverTargetEl = null;
+    if (this._hoverCardEl) {
+      this._hoverCardEl.classList.add('is-hidden');
+    }
+  };
+
+  Hangar.prototype._bindHoverInspector = function () {
+    var self = this;
+    var containers = [this.dom.hangarGrid, this.dom.hangarModuleRack];
+    var selector = '.grid-cell.is-filled, .rack-block';
+    for (var i = 0; i < containers.length; i++) {
+      var container = containers[i];
+      if (!container) continue;
+      container.addEventListener('pointerover', function (ev) {
+        if (ev.pointerType !== 'mouse' || (self.dragState && self.dragState.active)) return;
+        var target = ev.target && ev.target.closest ? ev.target.closest(selector) : null;
+        if (!target) {
+          self._hideBlockHoverCard();
+          return;
+        }
+        if (target === self._hoverTargetEl) return;
+        self._hoverTargetEl = target;
+        var info = self._resolveHoverBlockInfo(target);
+        if (info) {
+          self._showBlockHoverCard(info, ev.clientX, ev.clientY);
+        } else {
+          self._hideBlockHoverCard();
+        }
+      });
+      container.addEventListener('pointermove', function (ev) {
+        if (ev.pointerType !== 'mouse' || (self.dragState && self.dragState.active)) return;
+        if (self._hoverTargetEl) {
+          self._moveBlockHoverCard(ev.clientX, ev.clientY);
+        }
+      });
+      container.addEventListener('pointerout', function (ev) {
+        if (!self._hoverTargetEl) return;
+        var rel = ev.relatedTarget;
+        var nextTarget = rel && rel.closest ? rel.closest(selector) : null;
+        if (nextTarget !== self._hoverTargetEl) {
+          self._hideBlockHoverCard();
+        }
+      });
+      container.addEventListener('pointerdown', function () {
+        self._hideBlockHoverCard();
+      });
+    }
+    window.addEventListener('blur', function () {
+      self._hideBlockHoverCard();
+    });
+    window.addEventListener('scroll', function () {
+      self._hideBlockHoverCard();
+    }, true);
   };
 
   /* ---------------- Pointer Drag & Drop ---------------- */
@@ -15699,6 +16891,7 @@ window.CoreGrid = window.CoreGrid || {};
       ds.ghostEl.style.top = pt.y + 'px';
     }
 
+    this._hideBlockHoverCard();
     this._clearHoverHighlight();
     var target = document.elementFromPoint(pt.x, pt.y);
     if (!target) return;
@@ -15838,6 +17031,7 @@ window.CoreGrid = window.CoreGrid || {};
     if (ds.sourceEl) {
       ds.sourceEl.classList.remove('is-dragging-source');
     }
+    this._hideBlockHoverCard();
     this._clearHoverHighlight();
     if (this.dom && this.dom.hangarGrid) {
       var cells = this.dom.hangarGrid.querySelectorAll('.grid-cell');
@@ -15892,7 +17086,7 @@ window.CoreGrid = window.CoreGrid || {};
     this.dom.hangarTotalCap.innerHTML = f(metrics.totalCap, 'BLOCKS.scrapCap');
 
     this.dom.hangarGridTitle.textContent = ship.label + '蓝图';
-    this.dom.hangarRackTitle.textContent = ship.label + '方块库';
+    this.dom.hangarRackTitle.textContent = '共享方块库';
 
     this._renderScrapBar();
     this._renderPendingSettlementBar();
@@ -15908,10 +17102,47 @@ window.CoreGrid = window.CoreGrid || {};
     this._consumeDirtyScrapTiers();
   };
 
+  Hangar.prototype._getActionBarUpgradeInfo = function (blk, mergeGroups) {
+    if (!blk || blk.level >= ns.CONFIG.BLOCK_TIERS.MAX_LEVEL) return null;
+    var lv = blk.level || 1;
+    if (ns.CONFIG.isUniqueBlock(blk.type)) {
+      var uMerge = this._getUniqueMergeInfo(blk);
+      return {
+        kind: 'unique',
+        blockId: blk.id,
+        label: '⬆ 升阶 L' + lv + '→L' + (lv + 1) + (uMerge.blockedByForge ? ' (需升炉)' : (!uMerge.canMergeNow ? ' (' + uMerge.availableCount + '/' + uMerge.needCount + ')' : '')),
+        disabled: !uMerge.canMergeNow,
+        title: uMerge.blockedByForge
+          ? ('当前锻造炉上限 Lv.' + uMerge.forgeMaxLevel + '，请先升级锻造炉')
+          : (uMerge.canMergeNow ? '点击自选消耗材料升阶' : ('需闲置 Lv.' + lv + '+ 方块 ×' + uMerge.needCount + '（当前 ' + uMerge.availableCount + '/' + uMerge.needCount + '）'))
+      };
+    }
+    var mergeCount = Math.max(2, Math.floor(ns.CONFIG.BLOCK_TIERS.MERGE_COUNT || 3));
+    if (Array.isArray(mergeGroups)) {
+      for (var i = 0; i < mergeGroups.length; i++) {
+        var g = mergeGroups[i];
+        if (g.type === blk.type && g.level === lv) {
+          return {
+            kind: 'normal',
+            type: blk.type,
+            level: lv,
+            label: '⬆ ' + mergeCount + '合1 L' + lv + '→L' + (lv + 1) + (g.blockedByForge ? ' (需升炉)' : (!g.canMergeNow ? ' (需卸下)' : '')),
+            disabled: !g.canMergeNow,
+            title: g.blockedByForge
+              ? '当前锻造炉上限已满，请先升级锻造炉'
+              : (g.canMergeNow ? ('立即消耗同级材料升阶至 Lv.' + (lv + 1)) : '请先从蓝图卸下多余同级方块')
+          };
+        }
+      }
+    }
+    return null;
+  };
+
   Hangar.prototype._renderBlockActionBar = function (map) {
     var bar = this.dom && this.dom.hangarBlockActions;
     if (!bar) return;
     var self = this;
+    var mergeGroups = this._getMergeGroups();
 
     if (this.selectedPlacedKey) {
       var placed = map.get(this.selectedPlacedKey);
@@ -15922,6 +17153,7 @@ window.CoreGrid = window.CoreGrid || {};
         var stats = ns.CONFIG.getBlockStats(placed.type, placed.level || 1, affixes);
         var refundInfo = ownedBlk ? this._getDismantleRefundInfo(ownedBlk) : null;
         var tierCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[placed.level || 1] || '#94A3B8';
+        var placedUp = ownedBlk ? this._getActionBarUpgradeInfo(ownedBlk, mergeGroups) : null;
 
         bar.classList.remove('is-hidden');
         bar.innerHTML =
@@ -15934,11 +17166,20 @@ window.CoreGrid = window.CoreGrid || {};
           (affixes.length > 0 ? formatAffixChipsHtml(affixes) : '<div class="block-action-hint">点空格移位，或点其他方块互换</div>') +
           '</div>' +
           '<div class="block-action-btns">' +
+          (placedUp ? '<button class="btn-tiny btn-act-upgrade" type="button" data-act-upgrade="1"' + (placedUp.disabled ? ' disabled' : '') + ' title="' + escapeHtml(placedUp.title) + '">' + placedUp.label + '</button>' : '') +
           '<button class="btn-tiny" type="button" data-act-remove="1">卸下</button>' +
           (ownedBlk ? '<button class="btn-tiny btn-act-dismantle" type="button" data-act-dismantle="">拆解 (' + refundInfo.summaryText + ')</button>' : '') +
           '<button class="btn-tiny" type="button" data-act-clear="1">✕</button>' +
           '</div>';
 
+        var placedUpBtn = bar.querySelector('[data-act-upgrade]');
+        if (placedUpBtn && placedUp && !placedUp.disabled) {
+          placedUpBtn.addEventListener('click', function () {
+            ns.Audio.unlock();
+            if (placedUp.kind === 'unique') self.mergeUniqueBlock(placedUp.blockId);
+            else self.mergeBlocks(placedUp.type, placedUp.level);
+          });
+        }
         var rmBtn = bar.querySelector('[data-act-remove]');
         if (rmBtn) {
           rmBtn.addEventListener('click', function () {
@@ -15975,6 +17216,7 @@ window.CoreGrid = window.CoreGrid || {};
         var iStats = ns.CONFIG.getBlockStats(idleBlk.type, idleBlk.level || 1, iAffixes);
         var iRefund = this._getDismantleRefundInfo(idleBlk);
         var iTierCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[idleBlk.level || 1] || '#94A3B8';
+        var idleUp = this._getActionBarUpgradeInfo(idleBlk, mergeGroups);
 
         var ship = this._getActiveShip();
         var bp = ship.getBlueprint();
@@ -16008,6 +17250,7 @@ window.CoreGrid = window.CoreGrid || {};
           '</div>' +
           '<div class="block-action-btns">' +
           '<button class="btn-tiny btn-act-place" type="button" data-act-autoplace="1"' + (bestSlot ? '' : ' disabled') + '>' + (bestSlot ? '一键装入' : '已满格') + '</button>' +
+          (idleUp ? '<button class="btn-tiny btn-act-upgrade" type="button" data-act-upgrade="1"' + (idleUp.disabled ? ' disabled' : '') + ' title="' + escapeHtml(idleUp.title) + '">' + idleUp.label + '</button>' : '') +
           '<button class="btn-tiny btn-act-dismantle" type="button" data-act-dismantle="">拆解 (' + iRefund.summaryText + ')</button>' +
           '<button class="btn-tiny" type="button" data-act-clear="1">✕</button>' +
           '</div>';
@@ -16017,6 +17260,14 @@ window.CoreGrid = window.CoreGrid || {};
           autoPlaceBtn.addEventListener('click', function () {
             ns.Audio.unlock();
             self.placeBlockAt(bestSlot.gx, bestSlot.gy, idleBlk.id);
+          });
+        }
+        var idleUpBtn = bar.querySelector('[data-act-upgrade]');
+        if (idleUpBtn && idleUp && !idleUp.disabled) {
+          idleUpBtn.addEventListener('click', function () {
+            ns.Audio.unlock();
+            if (idleUp.kind === 'unique') self.mergeUniqueBlock(idleUp.blockId);
+            else self.mergeBlocks(idleUp.type, idleUp.level);
           });
         }
         var iDisBtn = bar.querySelector('[data-act-dismantle]');
@@ -16282,7 +17533,7 @@ window.CoreGrid = window.CoreGrid || {};
 
     var titleEl = document.createElement('div');
     titleEl.className = 'forge-title';
-    titleEl.appendChild(document.createTextNode(ship.label + '锻造炉 · '));
+    titleEl.appendChild(document.createTextNode('共享锻造炉 · '));
     var nameSpan = document.createElement('span');
     nameSpan.style.color = scrapSpec.color;
     nameSpan.textContent = String(forge.name || '');
@@ -16369,6 +17620,7 @@ window.CoreGrid = window.CoreGrid || {};
   };
 
   Hangar.prototype._renderGrid = function (bp, map) {
+    this._hideBlockHoverCard();
     var self = this;
     var canPlaceSelected = !!this.selectedBlockId && bp.length < ns.CONFIG.MAX_BLOCKS;
     var selPlacedGx = null;
@@ -16403,17 +17655,15 @@ window.CoreGrid = window.CoreGrid || {};
           var isUnique = ns.CONFIG.isUniqueBlock(placed.type);
           var isSelPlaced = !isCore && this.selectedPlacedKey === key;
           var tierCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[lv] || '#94A3B8';
-          var afTip = formatAffixTooltip(affixes);
-          var titleText = pSpec.label + ' Lv.' + lv + ' | 耐久 ' + pStats.hp + (pStats.damage > 0 ? (' · 伤害 ' + pStats.damage) : '') + ' · 容量 ' + pStats.scrapCap + (afTip ? (' | ' + afTip) : '') + (isCore ? '' : '（点击选中或拖动移位/互换，右键卸下）');
+          var topAffixSpec = ns.CONFIG.getTopAffixTierSpec(affixes);
 
           gridHtml +=
             '<div class="grid-cell is-filled' + (isCore ? ' is-core' : '') + (isUnique ? ' is-unique' : '') + (affixes.length > 0 ? ' has-affix' : '') + (isSelPlaced ? ' is-selected' : '') + '" ' +
             'data-gx="' + gx + '" data-gy="' + gy + '" ' +
             'data-type="' + placed.type + '" data-level="' + lv + '" ' +
-            'title="' + escapeHtml(titleText) + '" ' +
-            'style="--cell-color:' + pSpec.color + ';background:' + pSpec.fill + '">' +
+            'style="--cell-color:' + pSpec.color + ';background:' + pSpec.fill + (topAffixSpec ? ';--affix-top-color:' + topAffixSpec.color : '') + '">' +
             (lv > 1 ? '<span class="cell-lv" style="color:' + tierCol + '">L' + lv + '</span>' : '') +
-            '<span class="cell-label">' + (isUnique ? '★' : '') + pSpec.label + '</span>' +
+            '<span class="cell-label">' + (isUnique ? '★' : '') + getTileLabel(placed.type, pSpec) + '</span>' +
             '<span class="cell-sub">' + formatCellSubHtml(placed.type, pStats) + '</span>' +
             formatAffixDotsHtml(affixes) +
             '</div>';
@@ -16478,6 +17728,7 @@ window.CoreGrid = window.CoreGrid || {};
   };
 
   Hangar.prototype._renderModuleRack = function (ship, idleBlocks) {
+    this._hideBlockHoverCard();
     var self = this;
     var forge = ns.CONFIG.getForgeSpec(ship.getForgeLevel());
     var scrapSpec = ns.CONFIG.getScrapSpec(forge.scrapTier);
@@ -16486,9 +17737,15 @@ window.CoreGrid = window.CoreGrid || {};
     var mergeCount = Math.max(2, Math.floor(ns.CONFIG.BLOCK_TIERS.MERGE_COUNT || 3));
     var f = ns.CONFIG.fmtNumHtml.bind(ns.CONFIG);
 
-    // 1. 按需升阶合成条（仅存在可升阶组合或未满阶限定武装时展示）
+    // 1. 按需升阶合成条（默认仅展示可立即合成项 + 批量合成，未就绪项折叠收纳）
     var allOwned = ship.getOwnedBlocks();
-    var mergeChipsHtml = '';
+    var allPlacedIds = this._getPlacedBlockIdSet();
+    var maxAffixes = (ns.CONFIG.AFFIXES && ns.CONFIG.AFFIXES.MAX_AFFIXES) || 4;
+    var readyChipsHtml = '';
+    var blockedChipsHtml = '';
+    var readyCount = 0;
+    var blockedCount = 0;
+    var batchNormalCount = 0;
     var uniqueMergeIds = [];
 
     for (var ui = 0; ui < allOwned.length; ui++) {
@@ -16499,18 +17756,27 @@ window.CoreGrid = window.CoreGrid || {};
       if (!uSpec) continue;
       var uMerge = this._getUniqueMergeInfo(uBlk);
       var uNextCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[uBlk.level + 1] || '#FACC15';
+      var uShortName = getTileLabel(uBlk.type, uSpec);
+      var uLocTag = allPlacedIds.has(uBlk.id) ? ' [装]' : '';
       var uStatTxt = uMerge.blockedByForge
         ? '需升炉'
         : (uMerge.canMergeNow ? '可升阶' : ('缺材料 ' + uMerge.availableCount + '/' + uMerge.needCount));
-      uniqueMergeIds.push(uBlk.id);
-      mergeChipsHtml +=
-        '<button class="merge-chip is-unique" type="button" data-merge-unique=""' +
-        (uMerge.canMergeNow ? '' : ' disabled') +
-        ' title="限定武装升阶：需闲置 Lv.' + uBlk.level + '+ ×' + uMerge.needCount + '（可用高阶替代，点击自选消耗部件）">' +
-        '<span class="merge-chip-name" style="color:' + uSpec.color + '">★' + uSpec.label + '</span> ' +
+      var uChipHtml =
+        '<button class="merge-chip is-unique" type="button" ' +
+        (uMerge.canMergeNow ? 'data-merge-unique=""' : 'disabled') +
+        ' title="限定武装升阶（' + uSpec.label + uLocTag + '）：需闲置 Lv.' + uBlk.level + '+ ×' + uMerge.needCount + '（可用高阶替代，点击自选消耗部件）">' +
+        '<span class="merge-chip-name" style="color:' + uSpec.color + '">★' + uShortName + '</span> ' +
         '<span>L' + uBlk.level + '→<b style="color:' + uNextCol + '">L' + (uBlk.level + 1) + '</b></span> ' +
         '<span class="merge-chip-act">' + uStatTxt + '</span>' +
         '</button>';
+      if (uMerge.canMergeNow) {
+        uniqueMergeIds.push(uBlk.id);
+        readyChipsHtml += uChipHtml;
+        readyCount += 1;
+      } else {
+        blockedChipsHtml += uChipHtml;
+        blockedCount += 1;
+      }
     }
 
     for (var mg = 0; mg < mergeGroups.length; mg++) {
@@ -16524,20 +17790,49 @@ window.CoreGrid = window.CoreGrid || {};
       var tipText = grp.blockedByForge
         ? ('当前锻造炉上限 Lv.' + forge.maxBlockLevel + '，请先升级锻造炉')
         : (grp.canMergeNow ? ('合成 Lv.' + (grp.level + 1) + ' ' + mSpec.label) : '请先将蓝图上多余的同级方块卸下至方块库');
-      mergeChipsHtml +=
+      var nChipHtml =
         '<button class="merge-chip" type="button" data-merge-type="' + grp.type + '" data-merge-lv="' + grp.level + '"' +
         (grp.canMergeNow ? '' : ' disabled') + ' title="' + tipText + '">' +
-        '<span class="merge-chip-name" style="color:' + mSpec.color + '">' + mSpec.label + '</span> ' +
+        '<span class="merge-chip-name" style="color:' + mSpec.color + '">' + getTileLabel(grp.type, mSpec) + '</span> ' +
         '<span>L' + grp.level + '×' + grp.totalCount + '→<b style="color:' + nextLvCol + '">L' + (grp.level + 1) + '</b></span> ' +
         '<span class="merge-chip-act">' + actText + '</span>' +
         '</button>';
+      if (grp.canMergeNow) {
+        readyChipsHtml += nChipHtml;
+        readyCount += 1;
+        var builtCtx = this._buildNormalMergeContext(grp.type, grp.level);
+        if (builtCtx.ok && builtCtx.ctx.candidateAffixes.length <= maxAffixes) {
+          batchNormalCount += 1;
+        }
+      } else {
+        blockedChipsHtml += nChipHtml;
+        blockedCount += 1;
+      }
     }
 
-    var mergeBarHtml = mergeChipsHtml
-      ? '<div class="rack-merge-bar"><span class="rack-merge-bar-label">升阶</span>' + mergeChipsHtml + '</div>'
-      : '';
+    var mergeBarHtml = '';
+    if (readyCount > 0 || blockedCount > 0) {
+      var batchBtnHtml = batchNormalCount >= 2
+        ? '<button class="merge-chip merge-chip-batch" type="button" data-merge-batch="1" title="自动完成所有无需挑选词条的普通方块 ' + mergeCount + ' 合 1">⚡ 一键合成普通块 (' + batchNormalCount + ')</button>'
+        : '';
+      var toggleBlockedHtml = blockedCount > 0
+        ? '<button class="merge-toggle-blocked" type="button" data-toggle-blocked-merges="1">未就绪 (' + blockedCount + ') ' + (this.showBlockedMerges ? '▾' : '▸') + '</button>'
+        : '';
+      var readyOrEmptyHtml = readyChipsHtml || '<span class="rack-merge-none">暂无可立即升阶项</span>';
+      var blockedDrawerHtml = (this.showBlockedMerges && blockedCount > 0)
+        ? '<div class="rack-merge-blocked-list">' + blockedChipsHtml + '</div>'
+        : '';
+      mergeBarHtml =
+        '<div class="rack-merge-bar">' +
+        '<span class="rack-merge-bar-label">升阶</span>' +
+        batchBtnHtml +
+        readyOrEmptyHtml +
+        toggleBlockedHtml +
+        blockedDrawerHtml +
+        '</div>';
+    }
 
-    // 2. 统一闲置方块托盘（含快捷筛选）
+    // 2. 统一闲置方块托盘（含快捷筛选与数量统计）
     var sortedIdle = idleBlocks.slice().sort(function (a, b) {
       var ua = ns.CONFIG.isUniqueBlock(a.type) ? 1 : 0;
       var ub = ns.CONFIG.isUniqueBlock(b.type) ? 1 : 0;
@@ -16551,21 +17846,31 @@ window.CoreGrid = window.CoreGrid || {};
       return (ta === -1 ? 99 : ta) - (tb === -1 ? 99 : tb);
     });
 
-    var filter = this.rackFilter || 'all';
+    var cntAll = sortedIdle.length;
+    var cntUnique = 0;
+    var cntAffix = 0;
+    var cntPlain = 0;
+    for (var ci = 0; ci < sortedIdle.length; ci++) {
+      var cItem = sortedIdle[ci];
+      if (!ns.CONFIG.BLOCK_TYPES[cItem.type]) continue;
+      var cIsUniq = ns.CONFIG.isUniqueBlock(cItem.type);
+      var cHasAf = Array.isArray(cItem.affixes) && cItem.affixes.length > 0;
+      if (cIsUniq) cntUnique += 1;
+      if (cHasAf) cntAffix += 1;
+      if (!cIsUniq && !cHasAf) cntPlain += 1;
+    }
+
+    var filter = ['all', 'unique', 'affix', 'plain'].indexOf(this.rackFilter) !== -1 ? this.rackFilter : 'all';
     var filteredIdle = [];
     for (var fi = 0; fi < sortedIdle.length; fi++) {
       var cand = sortedIdle[fi];
       var candSpec = ns.CONFIG.BLOCK_TYPES[cand.type];
       if (!candSpec) continue;
-      if (filter === 'weapon') {
-        var wStats = ns.CONFIG.getBlockStats(cand.type, cand.level || 1, cand.affixes);
-        if (!(wStats && wStats.damage > 0)) continue;
-      } else if (filter === 'utility') {
-        var uStats2 = ns.CONFIG.getBlockStats(cand.type, cand.level || 1, cand.affixes);
-        if (uStats2 && uStats2.damage > 0) continue;
-      } else if (filter === 'affix') {
-        if (!cand.affixes || cand.affixes.length === 0) continue;
-      }
+      var fIsUniq = ns.CONFIG.isUniqueBlock(cand.type);
+      var fHasAf = Array.isArray(cand.affixes) && cand.affixes.length > 0;
+      if (filter === 'unique' && !fIsUniq) continue;
+      if (filter === 'affix' && !fHasAf) continue;
+      if (filter === 'plain' && (fIsUniq || fHasAf)) continue;
       filteredIdle.push(cand);
     }
 
@@ -16582,18 +17887,15 @@ window.CoreGrid = window.CoreGrid || {};
         var itemAffixes = item.affixes || [];
         var iStats = ns.CONFIG.getBlockStats(item.type, item.level, itemAffixes);
         var tierCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[item.level] || '#94A3B8';
-        var refundInfo = this._getDismantleRefundInfo(item);
         var isSel = this.selectedBlockId === item.id;
-        var itemAfTip = formatAffixTooltip(itemAffixes);
+        var topItemAffixSpec = ns.CONFIG.getTopAffixTierSpec(itemAffixes);
 
-        var trayTitle = (isUniq ? '★' : '') + spec.label + ' Lv.' + item.level + ' | ' + formatBlockStatShort(item.type, iStats) + (itemAfTip ? (' | ' + itemAfTip) : '') + ' | 拆解返还 ' + refundInfo.summaryText;
         trayHtml +=
           '<div class="rack-block' + (isUniq ? ' is-unique' : '') + (itemAffixes.length > 0 ? ' has-affix' : '') + (isSel ? ' is-selected' : '') + '" ' +
           'data-type="' + item.type + '" data-level="' + item.level + '" ' +
-          'title="' + escapeHtml(trayTitle) + '" ' +
-          'style="--mod-color:' + spec.color + ';--mod-fill:' + spec.fill + '">' +
+          'style="--mod-color:' + spec.color + ';--mod-fill:' + spec.fill + (topItemAffixSpec ? ';--affix-top-color:' + topItemAffixSpec.color : '') + '">' +
           (item.level > 1 ? '<span class="cell-lv" style="color:' + tierCol + '">L' + item.level + '</span>' : '') +
-          '<span class="cell-label">' + (isUniq ? '★' : '') + spec.label + '</span>' +
+          '<span class="cell-label">' + (isUniq ? '★' : '') + getTileLabel(item.type, spec) + '</span>' +
           '<span class="cell-sub">' + formatCellSubHtml(item.type, iStats) + '</span>' +
           formatAffixDotsHtml(itemAffixes) +
           '</div>';
@@ -16601,10 +17903,10 @@ window.CoreGrid = window.CoreGrid || {};
     }
 
     var filterDefs = [
-      { id: 'all', label: '全部' },
-      { id: 'weapon', label: '武装' },
-      { id: 'utility', label: '装甲/辅助' },
-      { id: 'affix', label: '含词条' }
+      { id: 'all', label: '全部 (' + cntAll + ')' },
+      { id: 'unique', label: '★限定 (' + cntUnique + ')' },
+      { id: 'affix', label: '✦含词条 (' + cntAffix + ')' },
+      { id: 'plain', label: '普通白板 (' + cntPlain + ')' }
     ];
     var filterHtml = '';
     for (var fl = 0; fl < filterDefs.length; fl++) {
@@ -16720,6 +18022,24 @@ window.CoreGrid = window.CoreGrid || {};
       mergeUniqueBtns[umb].addEventListener('click', function () {
         ns.Audio.unlock();
         self.mergeUniqueBlock(this.dataset.mergeUnique);
+      });
+    }
+
+    var batchBtn = this.dom.hangarModuleRack.querySelector('[data-merge-batch]');
+    if (batchBtn) {
+      batchBtn.addEventListener('click', function () {
+        ns.Audio.unlock();
+        self.batchMergeNormalBlocks();
+      });
+    }
+
+    var toggleBlockedBtn = this.dom.hangarModuleRack.querySelector('[data-toggle-blocked-merges]');
+    if (toggleBlockedBtn) {
+      toggleBlockedBtn.addEventListener('click', function () {
+        ns.Audio.unlock();
+        ns.Audio.playPlace();
+        self.showBlockedMerges = !self.showBlockedMerges;
+        self.render();
       });
     }
   };
@@ -17096,6 +18416,32 @@ window.CoreGrid = window.CoreGrid || {};
     return (n / 1000000).toFixed(2) + 'M';
   }
 
+  function formatSettleAffixesHtml(affixes) {
+    if (!Array.isArray(affixes) || affixes.length === 0) {
+      return '<span class="settle-affix-empty">无附加词条</span>';
+    }
+    var parts = [];
+    for (var i = 0; i < affixes.length; i++) {
+      var a = affixes[i];
+      var aDef = ns.CONFIG.getAffixDef(a.id);
+      var aTier = ns.CONFIG.getAffixTierSpec(a.tier);
+      if (!aDef) continue;
+      var descHtml = typeof ns.CONFIG.formatAffixDescHtml === 'function'
+        ? ns.CONFIG.formatAffixDescHtml(a.id, a.value)
+        : aDef.formatDesc(a.value);
+      var scopeTag = aDef.scope === 'ship' ? '<span class="affix-scope-pill">全船</span>' : '';
+      parts.push(
+        '<span class="settle-affix-item" style="--tier-color:' + aTier.color + '">' +
+        '<span class="affix-tier-pill" style="--tier-color:' + aTier.color + '">' + aTier.label + '</span>' +
+        '<span class="settle-affix-name">' + aDef.name + '</span>' +
+        scopeTag +
+        '<span class="settle-affix-desc">' + descHtml + '</span>' +
+        '</span>'
+      );
+    }
+    return parts.length ? parts.join('') : '<span class="settle-affix-empty">无附加词条</span>';
+  }
+
   function distPointToSegment(px, py, x1, y1, x2, y2) {
     var dx = x2 - x1;
     var dy = y2 - y1;
@@ -17257,6 +18603,7 @@ window.CoreGrid = window.CoreGrid || {};
     this.fieldDrops = [];
     this.projectiles = [];
     this.drones = [];
+    this.singularities = [];
     this.repairPulses = [];
     this.lightningArcs = [];
     this.laserBeams = [];
@@ -17725,6 +19072,7 @@ window.CoreGrid = window.CoreGrid || {};
     this.fieldDrops = [];
     this.projectiles = [];
     this.drones = [];
+    this.singularities = [];
     this.repairPulses = [];
     this.lightningArcs = [];
     this.laserBeams = [];
@@ -18036,22 +19384,13 @@ window.CoreGrid = window.CoreGrid || {};
         for (var rd = 0; rd < realDrops.length; rd++) {
           var item = realDrops[rd];
           var rSpec = ns.CONFIG.BLOCK_TYPES[item.type];
-          var afParts = [];
-          for (var ai = 0; ai < item.affixes.length; ai++) {
-            var a = item.affixes[ai];
-            var aDef = ns.CONFIG.getAffixDef(a.id);
-            var aTier = ns.CONFIG.getAffixTierSpec(a.tier);
-            if (aDef) {
-              afParts.push('<span style="color:' + aTier.color + '">' + aDef.name + ' +' + f(a.value, 'AFFIXES.value', { pct: true }) + '</span>');
-            }
-          }
           var row = document.createElement('div');
           row.className = 'settle-drop-item';
           row.innerHTML =
             '<span class="settle-drop-name" style="color:' + (rSpec ? rSpec.color : '#38BDF8') + '">' +
             (rSpec && rSpec.isUnique ? '★限定 ' : '✦ ') + (rSpec ? rSpec.label : item.type) + ' Lv.' + item.level +
             '</span>' +
-            '<span class="settle-drop-affixes">' + (afParts.length ? afParts.join(' · ') : '无词缀') + '</span>';
+            '<div class="settle-drop-affixes">' + formatSettleAffixesHtml(item.affixes) + '</div>';
           this.dom.settleRealDropsList.appendChild(row);
         }
       } else {
@@ -18067,23 +19406,13 @@ window.CoreGrid = window.CoreGrid || {};
         for (var lrd = 0; lrd < lostRealDrops.length; lrd++) {
           var lItem = lostRealDrops[lrd];
           var lSpec = ns.CONFIG.BLOCK_TYPES[lItem.type];
-          var lAfParts = [];
-          var lAffixes = Array.isArray(lItem.affixes) ? lItem.affixes : [];
-          for (var lai = 0; lai < lAffixes.length; lai++) {
-            var la = lAffixes[lai];
-            var laDef = ns.CONFIG.getAffixDef(la.id);
-            var laTier = ns.CONFIG.getAffixTierSpec(la.tier);
-            if (laDef) {
-              lAfParts.push('<span style="color:' + laTier.color + '">' + laDef.name + ' +' + f(la.value, 'AFFIXES.value', { pct: true }) + '</span>');
-            }
-          }
           var lRow = document.createElement('div');
           lRow.className = 'settle-drop-item settle-drop-item--lost';
           lRow.innerHTML =
             '<span class="settle-drop-name" style="color:#FF6B8B">' +
             (lSpec && lSpec.isUnique ? '★限定 ' : '✦ ') + (lSpec ? lSpec.label : lItem.type) + ' Lv.' + lItem.level +
             '</span>' +
-            '<span class="settle-drop-affixes">' + (lAfParts.length ? lAfParts.join(' · ') : '无词缀') + '</span>';
+            '<div class="settle-drop-affixes">' + formatSettleAffixesHtml(lItem.affixes) + '</div>';
           this.dom.settleLostDropsList.appendChild(lRow);
         }
       } else {
@@ -18633,6 +19962,7 @@ window.CoreGrid = window.CoreGrid || {};
     this._updateEnemies(dt);
     this._updateDrones(dt);
     this._updateProjectiles(dt);
+    this._updateSingularities(dt);
     this._updateScrapDrops(dt);
     this._updateFieldDrops(dt);
     this._updateExtraction(dt);
@@ -18979,38 +20309,6 @@ window.CoreGrid = window.CoreGrid || {};
       if (!spec) continue;
       var pos = player.getWorldPos(blk.gx, blk.gy);
 
-      if (blk.type === 'shield' && blk.hp < blk.maxHp && blk.timeSinceHit >= spec.regenDelay) {
-        var rRate = blk.regenRate || spec.regenRate || 0;
-        blk.hp = Math.min(blk.maxHp, blk.hp + rRate * dt);
-      }
-
-      if (blk.type === 'repair') {
-        blk.repairCooldown -= dt;
-        if (blk.repairCooldown <= 0) {
-          blk.repairCooldown = blk.repairInterval || spec.repairInterval || 1.0;
-          var healAmt = blk.repairRate || spec.repairRate || 11;
-          var dirs = ns.Entities.DIRS;
-          for (var di = 0; di < dirs.length; di++) {
-            var adjKey = ns.Entities.gridKey(blk.gx + dirs[di][0], blk.gy + dirs[di][1]);
-            var adjBlk = player.blocks.get(adjKey);
-            if (adjBlk && adjBlk.hp > 0 && adjBlk.hp < adjBlk.maxHp) {
-              adjBlk.hp = Math.min(adjBlk.maxHp, adjBlk.hp + healAmt);
-              var adjPos = player.getWorldPos(adjBlk.gx, adjBlk.gy);
-              this.repairPulses.push({
-                x1: pos.x,
-                y1: pos.y,
-                x2: adjPos.x,
-                y2: adjPos.y,
-                color: '#22C55E',
-                life: 0.35,
-                maxLife: 0.35
-              });
-            }
-          }
-        }
-        continue;
-      }
-
       if (blk.type === 'drone') {
         blk.droneCooldown -= dt;
         if (blk.droneCooldown <= 0) {
@@ -19051,18 +20349,23 @@ window.CoreGrid = window.CoreGrid || {};
       if (diff <= 0.35 && blk.fireCooldown <= 0) {
         blk.fireCooldown = 1 / effFireRate;
         blk.recoil = 1;
-        var baseVolley = blk.type === 'missile' ? (blk.volleyCount || spec.volleyCount || 2) : 1;
+        var baseVolley = (blk.type === 'missile' || blk.type === 'shield')
+          ? (blk.volleyCount || spec.volleyCount || 1)
+          : 1;
         var shots = baseVolley + ((blk.multishot > 0 && Math.random() < blk.multishot) ? 1 : 0);
-        var muzzleDist = (blk.type === 'rail' || blk.type === 'laser') ? 18 : (blk.type === 'missile' ? 12 : 15);
+        var muzzleDist = (blk.type === 'rail' || blk.type === 'laser') ? 18 : (blk.type === 'missile' || blk.type === 'repair') ? 12 : 15;
         var perpX = -Math.sin(blk.turretAngle);
         var perpY = Math.cos(blk.turretAngle);
+        var targetDist = Math.hypot(target.x - pos.x, target.y - pos.y);
 
         for (var shotIdx = 0; shotIdx < shots; shotIdx++) {
           var centerIdx = (shots - 1) * 0.5;
           var offsetFactor = shots > 1 ? (shotIdx - centerIdx) : 0;
           var spread = blk.type === 'missile'
             ? offsetFactor * 0.38
-            : (shots > 1 ? offsetFactor * 0.14 : 0);
+            : blk.type === 'shield'
+              ? offsetFactor * (blk.spreadAngle || spec.spreadAngle || 0.12)
+              : (shots > 1 ? offsetFactor * 0.14 : 0);
           var fireAng = blk.turretAngle + spread;
           var sideShift = blk.type === 'missile' ? offsetFactor * 8 : 0;
           var mx = pos.x + Math.cos(blk.turretAngle) * muzzleDist + perpX * sideShift;
@@ -19074,28 +20377,59 @@ window.CoreGrid = window.CoreGrid || {};
           } else if (blk.type === 'laser') {
             self._fireLaserBeam(mx, my, fireAng, spec, blk.damage, blk);
           } else if (self.projectiles.length < 240) {
-            var crit = self._applyCritDamage(blk.damage, blk.critChance || 0);
             var pSpeed = blk.projSpeed || spec.projSpeed || 760;
-            self.projectiles.push(new ns.Entities.Projectile({
-              x: mx,
-              y: my,
-              vx: Math.cos(fireAng) * pSpeed,
-              vy: Math.sin(fireAng) * pSpeed,
-              angle: fireAng,
-              damage: crit.damage,
-              color: crit.isCrit ? '#FACC15' : spec.color,
-              fromPlayer: true,
-              life: blk.type === 'missile' ? ((effRange + 220) / pSpeed) : ((effRange + 150) / pSpeed),
-              radius: blk.type === 'rail' ? 4.5 : blk.type === 'missile' ? 5.5 : 3.5,
-              piercing: blk.piercing || spec.piercing || 0,
-              homing: !!blk.homing,
-              turnRate: 5.8,
-              splashRadius: blk.splashRadius || 0,
-              splashDamage: blk.splashDamage || 0,
-              sourceBlock: blk,
-              isCrit: crit.isCrit
-            }));
-            if (shotIdx === 0) self._audio.playShoot(blk.type);
+            if (blk.type === 'repair') {
+              var singLife = Math.max(0.18, Math.min(effRange + 24, targetDist + 18) / Math.max(1, pSpeed));
+              self.projectiles.push(new ns.Entities.Projectile({
+                x: mx,
+                y: my,
+                vx: Math.cos(fireAng) * pSpeed,
+                vy: Math.sin(fireAng) * pSpeed,
+                angle: fireAng,
+                damage: blk.damage,
+                color: spec.color,
+                fromPlayer: true,
+                life: singLife,
+                radius: 7.0,
+                piercing: 0,
+                isSingularity: true,
+                singularityRadius: blk.singularityRadius || spec.singularityRadius || 118,
+                singularityDuration: blk.singularityDuration || spec.singularityDuration || 2.5,
+                singularityTickInterval: blk.singularityTickInterval || spec.singularityTickInterval || 0.45,
+                singularityPullForce: blk.singularityPullForce || spec.singularityPullForce || 160,
+                singularityCollapseMult: blk.singularityCollapseMult || spec.singularityCollapseMult || 2.0,
+                critChance: blk.critChance || 0,
+                sourceBlock: blk
+              }));
+              if (shotIdx === 0) self._audio.playShoot('repair');
+            } else {
+              var crit = self._applyCritDamage(blk.damage, blk.critChance || 0);
+              var projLife = blk.type === 'missile'
+                ? ((effRange + 220) / pSpeed)
+                : blk.type === 'shield'
+                  ? ((effRange + 45) / pSpeed)
+                  : ((effRange + 150) / pSpeed);
+              self.projectiles.push(new ns.Entities.Projectile({
+                x: mx,
+                y: my,
+                vx: Math.cos(fireAng) * pSpeed,
+                vy: Math.sin(fireAng) * pSpeed,
+                angle: fireAng,
+                damage: crit.damage,
+                color: crit.isCrit ? '#FACC15' : spec.color,
+                fromPlayer: true,
+                life: projLife,
+                radius: blk.type === 'rail' ? 4.5 : blk.type === 'missile' ? 5.5 : blk.type === 'shield' ? 3.4 : 3.5,
+                piercing: blk.piercing || spec.piercing || 0,
+                homing: !!blk.homing,
+                turnRate: 5.8,
+                splashRadius: blk.splashRadius || 0,
+                splashDamage: blk.splashDamage || 0,
+                sourceBlock: blk,
+                isCrit: crit.isCrit
+              }));
+              if (shotIdx === 0) self._audio.playShoot(blk.type);
+            }
           }
         }
       }
@@ -19343,24 +20677,34 @@ window.CoreGrid = window.CoreGrid || {};
         if (sb.uniqueType === 'repair') {
           sb.repairCooldown -= dt;
           if (sb.repairCooldown <= 0) {
-            sb.repairCooldown = 1.1;
-            var eHeal = Math.max(8, Math.round(e.damage * 1.1));
-            for (var nh = 0; nh < e.blocks.length; nh++) {
-              var otherSb = e.blocks[nh];
-              if (otherSb === sb || otherSb.hp <= 0 || otherSb.hp >= otherSb.maxHp) continue;
-              if (Math.abs(otherSb.gx - sb.gx) + Math.abs(otherSb.gy - sb.gy) === 1) {
-                otherSb.hp = Math.min(otherSb.maxHp, otherSb.hp + eHeal);
-                var oPos = e.getBlockWorldPos(otherSb);
-                this.repairPulses.push({
-                  x1: sbPos.x,
-                  y1: sbPos.y,
-                  x2: oPos.x,
-                  y2: oPos.y,
-                  color: '#FF5E84',
-                  life: 0.35,
-                  maxLife: 0.35
-                });
-              }
+            var pTarget = this._findNearestPlayerBlockPos(sbPos.x, sbPos.y);
+            var eSingDist = pTarget ? Math.hypot(pTarget.x - sbPos.x, pTarget.y - sbPos.y) : 9999;
+            if (pTarget && eSingDist <= e.range + 60 && this.projectiles.length < 240) {
+              sb.repairCooldown = 4.2;
+              var eSingAng = Math.atan2(pTarget.y - sbPos.y, pTarget.x - sbPos.x);
+              var eSingSpeed = 300;
+              sb.turretAngle = eSingAng;
+              sb.recoil = 1;
+              this.projectiles.push(new ns.Entities.Projectile({
+                x: sbPos.x + Math.cos(eSingAng) * 12,
+                y: sbPos.y + Math.sin(eSingAng) * 12,
+                vx: Math.cos(eSingAng) * eSingSpeed,
+                vy: Math.sin(eSingAng) * eSingSpeed,
+                angle: eSingAng,
+                damage: Math.max(5, Math.round(e.damage * 0.45)),
+                color: '#FF2A5F',
+                fromPlayer: false,
+                life: Math.max(0.25, Math.min(e.range + 40, eSingDist + 16) / eSingSpeed),
+                radius: 6.5,
+                isSingularity: true,
+                singularityRadius: 95,
+                singularityDuration: 2.0,
+                singularityTickInterval: 0.5,
+                singularityPullForce: 85,
+                singularityCollapseMult: 1.5
+              }));
+            } else {
+              sb.repairCooldown = 0.6;
             }
           }
         } else if (sb.uniqueType === 'drone') {
@@ -19781,6 +21125,11 @@ window.CoreGrid = window.CoreGrid || {};
           if (h.kind === 'drone') {
             var curDr = h.drone;
             if (!curDr || curDr.hp <= 0 || p.hitSet.has(curDr) || this.drones.indexOf(curDr) === -1) continue;
+            if (p.isSingularity) {
+              this._spawnSingularity(hitX, hitY, p);
+              consumed = true;
+              break;
+            }
             p.hitSet.add(curDr);
             curDr.hp -= p.damage;
             curDr.hitFlash = 1;
@@ -19802,6 +21151,12 @@ window.CoreGrid = window.CoreGrid || {};
             if (curEIdx === -1) continue;
             var curBIdx = curEnemy.blocks.indexOf(curBlk);
             if (curBIdx === -1 || curBlk.hp <= 0 || p.hitSet.has(curBlk)) continue;
+
+            if (p.isSingularity) {
+              this._spawnSingularity(hitX, hitY, p);
+              consumed = true;
+              break;
+            }
 
             p.hitSet.add(curBlk);
             this._spawnParticles(hitX, hitY, p.color, 4, 120, false);
@@ -19851,6 +21206,12 @@ window.CoreGrid = window.CoreGrid || {};
           var firstHit = eHits[0];
           var eHitX = x0 + (x1 - x0) * firstHit.t;
           var eHitY = y0 + (y1 - y0) * firstHit.t;
+          if (p.isSingularity) {
+            this._spawnSingularity(eHitX, eHitY, p);
+            this.projectiles.splice(i, 1);
+            if (this.mode !== 'playing') return;
+            continue;
+          }
           if (firstHit.kind === 'drone') {
             var hitDr = firstHit.drone;
             var effDrDmg = hitDr.dmgReduce > 0 ? p.damage * (1 - hitDr.dmgReduce) : p.damage;
@@ -19873,7 +21234,178 @@ window.CoreGrid = window.CoreGrid || {};
       }
 
       if (p.life <= 0 || Math.abs(p.x) > limit || Math.abs(p.y) > limit) {
+        if (p.isSingularity && Math.abs(p.x) <= limit && Math.abs(p.y) <= limit) {
+          this._spawnSingularity(p.x, p.y, p);
+        }
         this.projectiles.splice(i, 1);
+      }
+    }
+  };
+
+  Game.prototype._spawnSingularity = function (x, y, proj) {
+    if (!this.singularities) this.singularities = [];
+    var fromPlayer = !!proj.fromPlayer;
+    var maxSameSide = fromPlayer ? 3 : 2;
+    var sameCount = 0;
+    var oldestIdx = -1;
+    for (var si = 0; si < this.singularities.length; si++) {
+      if (!!this.singularities[si].fromPlayer === fromPlayer) {
+        if (oldestIdx === -1) oldestIdx = si;
+        sameCount += 1;
+      }
+    }
+    if (sameCount >= maxSameSide && oldestIdx !== -1) {
+      this.singularities.splice(oldestIdx, 1);
+    }
+
+    var radius = proj.singularityRadius || (fromPlayer ? 118 : 95);
+    var duration = proj.singularityDuration || (fromPlayer ? 2.5 : 2.0);
+    var tickInterval = Math.max(0.15, proj.singularityTickInterval || 0.45);
+    var sing = {
+      x: x,
+      y: y,
+      radius: radius,
+      life: duration,
+      maxLife: duration,
+      tickInterval: tickInterval,
+      tickTimer: tickInterval,
+      pullForce: proj.singularityPullForce || (fromPlayer ? 160 : 85),
+      damage: Math.max(1, proj.damage || 12),
+      collapseMult: proj.singularityCollapseMult || (fromPlayer ? 2.0 : 1.5),
+      fromPlayer: fromPlayer,
+      sourceBlock: proj.sourceBlock || null,
+      critChance: proj.critChance || 0,
+      color: fromPlayer ? '#E879F9' : '#FF2A5F',
+      spin: Math.random() * Math.PI * 2
+    };
+    this.singularities.push(sing);
+    this._pushRipple(x, y, radius, sing.color, false);
+    this._spawnParticles(x, y, sing.color, 8, 120, false);
+    this._applySingularityPulse(sing, 1.0);
+  };
+
+  Game.prototype._applySingularityPulse = function (sing, dmgMult) {
+    var rSq = sing.radius * sing.radius;
+    var baseDmg = Math.max(1, Math.round(sing.damage * (dmgMult || 1)));
+    if (sing.fromPlayer) {
+      for (var ei = this.enemies.length - 1; ei >= 0; ei--) {
+        if (ei >= this.enemies.length) ei = this.enemies.length - 1;
+        if (ei < 0) break;
+        var enemy = this.enemies[ei];
+        if (!enemy || !Array.isArray(enemy.blocks) || enemy.blocks.length === 0) continue;
+        var bestIdx = -1;
+        var bestDistSq = rSq;
+        for (var bi = 0; bi < enemy.blocks.length; bi++) {
+          var sub = enemy.blocks[bi];
+          if (!sub || sub.hp <= 0) continue;
+          var pos = enemy.getBlockWorldPos(sub);
+          var dx = pos.x - sing.x;
+          var dy = pos.y - sing.y;
+          var dSq = dx * dx + dy * dy;
+          if (dSq <= bestDistSq) {
+            bestDistSq = dSq;
+            bestIdx = bi;
+          }
+        }
+        if (bestIdx !== -1) {
+          var crit = this._applyCritDamage(baseDmg, sing.critChance || 0);
+          var hitPos = enemy.getBlockWorldPos(enemy.blocks[bestIdx]);
+          this._spawnParticles(hitPos.x, hitPos.y, sing.color, 2, 75, false);
+          this._damageEnemyBlock(ei, bestIdx, crit.damage, sing.sourceBlock, crit.isCrit);
+        }
+      }
+    } else if (this.player && this.mode === 'playing') {
+      var bestBlk = null;
+      var bestPDistSq = rSq;
+      var self = this;
+      this.player.blocks.forEach(function (blk) {
+        if (!blk || blk.hp <= 0) return;
+        var pPos = self.player.getWorldPos(blk.gx, blk.gy);
+        var dx = pPos.x - sing.x;
+        var dy = pPos.y - sing.y;
+        var dSq = dx * dx + dy * dy;
+        if (dSq <= bestPDistSq) {
+          bestPDistSq = dSq;
+          bestBlk = { blk: blk, x: pPos.x, y: pPos.y };
+        }
+      });
+      if (bestBlk) {
+        this._damagePlayerBlock(bestBlk.blk, baseDmg, sing.x, sing.y);
+      }
+    }
+  };
+
+  Game.prototype._updateSingularities = function (dt) {
+    if (!this.singularities || this.singularities.length === 0) return;
+    var limit = ns.CONFIG.HALF_WORLD - ns.CONFIG.BLOCK_SIZE * 0.5;
+
+    for (var i = this.singularities.length - 1; i >= 0; i--) {
+      var sing = this.singularities[i];
+      if (!sing) {
+        this.singularities.splice(i, 1);
+        continue;
+      }
+      sing.life -= dt;
+      sing.spin += dt * 4.2;
+
+      var pullRange = sing.radius + 20;
+      var pullRangeSq = pullRange * pullRange;
+
+      if (sing.fromPlayer) {
+        for (var ei = 0; ei < this.enemies.length; ei++) {
+          var e = this.enemies[ei];
+          if (!e || e.chargeState === 'dash') continue;
+          var dx = sing.x - e.x;
+          var dy = sing.y - e.y;
+          var dSq = dx * dx + dy * dy;
+          if (dSq <= 16 || dSq > pullRangeSq) continue;
+          var dist = Math.sqrt(dSq);
+          var falloff = 0.45 + 0.55 * (1 - Math.min(1, dist / pullRange));
+          var bossFactor = e.isBoss ? 0.35 : 1.0;
+          var step = Math.min(dist - 12, sing.pullForce * falloff * bossFactor * dt);
+          if (step > 0) {
+            e.x = Math.max(-limit, Math.min(limit, e.x + (dx / dist) * step));
+            e.y = Math.max(-limit, Math.min(limit, e.y + (dy / dist) * step));
+          }
+        }
+      } else if (this.player && this.mode === 'playing') {
+        var pdx = sing.x - this.player.x;
+        var pdy = sing.y - this.player.y;
+        var pdSq = pdx * pdx + pdy * pdy;
+        if (pdSq > 16 && pdSq <= pullRangeSq) {
+          var pDist = Math.sqrt(pdSq);
+          var pStep = Math.min(pDist - 12, sing.pullForce * 0.65 * dt);
+          if (pStep > 0) {
+            this.player.x = Math.max(-limit, Math.min(limit, this.player.x + (pdx / pDist) * pStep));
+            this.player.y = Math.max(-limit, Math.min(limit, this.player.y + (pdy / pDist) * pStep));
+          }
+        }
+      }
+
+      if (sing.life <= 0) {
+        this._applySingularityPulse(sing, sing.collapseMult || 2.0);
+        if (this.explosions && this.explosions.length < 32) {
+          this.explosions.push({
+            x: sing.x,
+            y: sing.y,
+            radius: sing.radius * 0.9,
+            color: sing.color,
+            life: 0.36,
+            maxLife: 0.36
+          });
+        }
+        this._pushRipple(sing.x, sing.y, sing.radius, sing.color, false);
+        this._spawnParticles(sing.x, sing.y, sing.color, 12, 190, false);
+        this.singularities.splice(i, 1);
+        if (this.mode !== 'playing') return;
+        continue;
+      }
+
+      sing.tickTimer -= dt;
+      if (sing.tickTimer <= 0) {
+        sing.tickTimer += sing.tickInterval;
+        this._applySingularityPulse(sing, 1.0);
+        if (this.mode !== 'playing') return;
       }
     }
   };
@@ -20598,6 +22130,7 @@ window.CoreGrid = window.CoreGrid || {};
     this.fieldDrops = [];
     this.projectiles = [];
     this.drones = [];
+    this.singularities = [];
     this.repairPulses = [];
     this.lightningArcs = [];
     this.laserBeams = [];
@@ -20697,6 +22230,9 @@ window.CoreGrid = window.CoreGrid || {};
     '_updateDrones',
     '_triggerMissileSplash',
     '_updateProjectiles',
+    '_spawnSingularity',
+    '_applySingularityPulse',
+    '_updateSingularities',
     '_spawnFieldModuleFromEnemy',
     '_damageEnemyBlock',
     '_damagePlayerBlock',
@@ -21035,6 +22571,9 @@ window.CoreGrid = window.CoreGrid || {};
     this._updateProjectiles(dt);
     if (this.finished) return true;
 
+    this._updateSingularities(dt);
+    if (this.finished) return true;
+
     this._updateScrapDrops(dt);
     this._updateFieldDrops(dt);
     this._updateExtraction(dt);
@@ -21260,6 +22799,13 @@ window.CoreGrid = window.CoreGrid || {};
         turnRate: pr.turnRate || 4.8,
         splashRadius: pr.splashRadius || 0,
         splashDamage: pr.splashDamage || 0,
+        isSingularity: !!pr.isSingularity,
+        singularityRadius: pr.singularityRadius || 0,
+        singularityDuration: pr.singularityDuration || 0,
+        singularityTickInterval: pr.singularityTickInterval || 0.45,
+        singularityPullForce: pr.singularityPullForce || 0,
+        singularityCollapseMult: pr.singularityCollapseMult || 2.0,
+        critChance: pr.critChance || 0,
         isCrit: !!pr.isCrit,
         sourceBlockKey: (pr.sourceBlock && pr.sourceBlock.key) ? pr.sourceBlock.key : '',
         sourceDroneIdx: pr.sourceDrone && droneIndexMap.has(pr.sourceDrone) ? droneIndexMap.get(pr.sourceDrone) : -1,
@@ -21560,6 +23106,7 @@ window.CoreGrid = window.CoreGrid || {};
       }
     }
 
+    this.singularities = [];
     this.projectiles = [];
     if (Array.isArray(state.projectiles)) {
       for (var pi = 0; pi < state.projectiles.length; pi++) {
@@ -21580,6 +23127,13 @@ window.CoreGrid = window.CoreGrid || {};
           turnRate: spr.turnRate || 4.8,
           splashRadius: spr.splashRadius || 0,
           splashDamage: spr.splashDamage || 0,
+          isSingularity: !!spr.isSingularity,
+          singularityRadius: spr.singularityRadius || 0,
+          singularityDuration: spr.singularityDuration || 0,
+          singularityTickInterval: spr.singularityTickInterval || 0.45,
+          singularityPullForce: spr.singularityPullForce || 0,
+          singularityCollapseMult: spr.singularityCollapseMult || 2.0,
+          critChance: spr.critChance || 0,
           sourceBlock: spr.sourceBlockKey ? (p.blocks.get(spr.sourceBlockKey) || null) : null,
           sourceDrone: (typeof spr.sourceDroneIdx === 'number' && spr.sourceDroneIdx >= 0) ? (this.drones[spr.sourceDroneIdx] || null) : null,
           isCrit: !!spr.isCrit
