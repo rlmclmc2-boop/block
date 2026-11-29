@@ -715,6 +715,8 @@ body {
   position: relative;
   width: 48px;
   height: 48px;
+  overflow: hidden;
+  padding: 2px 1px;
   border: 1.5px solid var(--mod-color, var(--cyan));
   background: var(--mod-fill, #0b1628);
   color: #ffffff;
@@ -726,6 +728,216 @@ body {
   cursor: grab;
   touch-action: none;
   transition: transform 0.1s, filter 0.12s, box-shadow 0.12s;
+}
+
+.grid-cell .cell-label,
+.rack-block .cell-label,
+.grid-cell .cell-sub,
+.rack-block .cell-sub {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rack-block .cell-lv {
+  border: none;
+  padding: 0 2px;
+  font-size: 7.5px;
+  background: rgba(5, 8, 17, 0.78);
+}
+
+.rack-block .cell-label {
+  margin-top: 7px;
+  font-size: 9.5px;
+}
+
+.rack-block .cell-sub {
+  font-size: 8px;
+}
+
+.rack-merge-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px;
+  border: 1px dashed rgba(0, 255, 157, 0.35);
+  background: rgba(0, 255, 157, 0.05);
+}
+
+.rack-merge-bar-label {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--emerald);
+  margin-right: 2px;
+}
+
+.merge-chip {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 4px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  border: 1px solid rgba(0, 255, 157, 0.48);
+  background: rgba(0, 255, 157, 0.1);
+  color: var(--text);
+}
+
+.merge-chip.is-unique {
+  border-color: rgba(250, 204, 21, 0.55);
+  background: rgba(250, 204, 21, 0.1);
+}
+
+.merge-chip:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.merge-chip-act {
+  color: var(--emerald);
+  font-weight: 700;
+}
+
+.merge-chip.is-unique .merge-chip-act {
+  color: #FACC15;
+}
+
+.inv-section {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(10, 18, 34, 0.72);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.inv-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.inv-count {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.inv-filter-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.inv-filter-btn {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 2px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(6, 12, 24, 0.8);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.inv-filter-btn.is-active {
+  border-color: var(--cyan);
+  background: rgba(0, 240, 255, 0.16);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.inv-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 52px;
+  max-height: 168px;
+  overflow-y: auto;
+  align-content: flex-start;
+  padding-right: 2px;
+}
+
+.inv-tray::-webkit-scrollbar {
+  width: 5px;
+}
+
+.inv-tray::-webkit-scrollbar-thumb {
+  background: rgba(0, 240, 255, 0.28);
+}
+
+.craft-section {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(8, 15, 30, 0.65);
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.craft-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.craft-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.craft-chip {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 4px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(10, 18, 34, 0.88);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.craft-chip:hover:not(:disabled) {
+  border-color: var(--cyan);
+  background: rgba(0, 240, 255, 0.12);
+}
+
+.craft-chip:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+.craft-chip-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+}
+
+.craft-chip-name {
+  font-weight: 700;
+}
+
+.craft-chip-sub {
+  font-size: 9.5px;
+  color: var(--muted);
+}
+
+.craft-chip-cost {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding-left: 2px;
 }
 
 .rack-block:hover {
@@ -2435,10 +2647,6 @@ body {
   cursor: not-allowed;
 }
 
-.btn-act-goto-grid {
-  display: none;
-}
-
 .btn-act-dismantle {
   border-color: rgba(255, 42, 95, 0.45);
   color: #FF8AA5;
@@ -2546,17 +2754,17 @@ body {
   }
   .hangar-mobile-nav {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 5px;
-    margin-bottom: 6px;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-bottom: 5px;
     flex-shrink: 0;
   }
   .mobile-nav-btn {
-    padding: 6px 6px;
+    padding: 6px 8px;
     font-size: 11.5px;
   }
   .ship-tabs {
-    margin-bottom: 6px;
+    margin-bottom: 5px;
     gap: 5px;
   }
   .ship-tab {
@@ -2569,38 +2777,22 @@ body {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    margin-bottom: 6px;
-    overflow: hidden;
+    margin-bottom: 5px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
   }
   .hangar-panel[data-mobile-tab="build"] .hangar-left {
-    flex: 1 1 0;
-    min-height: 0;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-    padding: 8px;
+    flex: 0 0 auto;
+    padding: 6px 8px;
   }
   .hangar-panel[data-mobile-tab="build"] .hangar-right {
-    display: none !important;
-  }
-  .hangar-panel[data-mobile-tab="rack"] .hangar-left {
-    display: none !important;
-  }
-  .hangar-panel[data-mobile-tab="rack"] .hangar-right {
-    flex: 1 1 0;
-    min-height: 0;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-    padding: 8px;
-    gap: 8px;
-  }
-  .hangar-panel[data-mobile-tab="rack"] .rack-grid {
-    max-height: none;
-    overflow-y: visible;
-    padding-right: 0;
+    display: flex !important;
+    flex: 0 0 auto;
+    padding: 6px 8px;
     gap: 6px;
   }
-  .hangar-panel[data-mobile-tab="rack"] #hangar-lower-tabs,
-  .hangar-panel[data-mobile-tab="rack"] .lower-panel {
+  .hangar-panel[data-mobile-tab="build"] #hangar-lower-tabs,
+  .hangar-panel[data-mobile-tab="build"] .lower-panel {
     display: none !important;
   }
   .hangar-panel[data-mobile-tab="campaign"] .hangar-left,
@@ -2616,10 +2808,50 @@ body {
     -webkit-overflow-scrolling: touch;
     padding: 8px;
   }
+  .forge-bar {
+    padding: 5px 8px;
+    gap: 6px;
+  }
+  .forge-title {
+    font-size: 11px;
+  }
+  .forge-sub {
+    font-size: 9.5px;
+  }
+  .inv-section {
+    padding: 6px;
+    gap: 5px;
+  }
+  .inv-tray {
+    flex-wrap: wrap;
+    gap: 5px;
+    min-height: 46px;
+    max-height: 116px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .rack-block {
+    width: 44px;
+    height: 44px;
+  }
+  .craft-section {
+    padding: 6px;
+    gap: 5px;
+  }
+  .craft-strip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
+  }
+  .craft-chip {
+    flex: 0 0 auto;
+    padding: 5px 8px;
+  }
   .hangar-grid {
-    --cell-size: clamp(36px, calc((100vw - 44px) / var(--grid-size, 7)), 50px);
-    padding: 5px;
-    gap: 3px;
+    --cell-size: clamp(32px, calc((100vw - 48px) / var(--grid-size, 7)), 42px);
+    padding: 4px;
+    gap: 2px;
   }
   .grid-cell .cell-lv {
     top: 1px;
@@ -2632,7 +2864,7 @@ body {
   .grid-cell .cell-label {
     font-size: 9px;
     line-height: 1.05;
-    margin-top: 9px;
+    margin-top: 8px;
     max-width: 100%;
     padding: 0 1px;
     white-space: nowrap;
@@ -2640,7 +2872,7 @@ body {
     text-overflow: ellipsis;
   }
   .grid-cell .cell-sub {
-    font-size: 8px;
+    font-size: 7.5px;
     line-height: 1;
     margin-top: 1px;
     max-width: 100%;
@@ -2649,11 +2881,11 @@ body {
     text-overflow: ellipsis;
   }
   .grid-bottom-bar {
-    padding-top: 6px;
+    padding-top: 5px;
     gap: 4px;
   }
   .dismantle-zone {
-    padding: 5px 6px;
+    padding: 4px 6px;
     font-size: 10px;
   }
   .block-action-bar {
@@ -2662,13 +2894,6 @@ body {
     margin-bottom: 5px;
     padding: 6px 8px;
     gap: 4px;
-  }
-  .btn-act-goto-grid {
-    display: inline-flex;
-    align-items: center;
-    border-color: rgba(0, 240, 255, 0.55);
-    color: var(--cyan);
-    background: rgba(0, 240, 255, 0.1);
   }
   .hangar-footer {
     flex-shrink: 0;
@@ -2997,8 +3222,7 @@ body {
       <div id="hangar-scrap-bar" class="hangar-scrap-bar"></div>
 
       <div id="hangar-mobile-nav" class="hangar-mobile-nav">
-        <button class="mobile-nav-btn is-active" type="button" data-mobile-tab="build">蓝图</button>
-        <button class="mobile-nav-btn" type="button" data-mobile-tab="rack">方块库</button>
+        <button class="mobile-nav-btn is-active" type="button" data-mobile-tab="build">装配战机</button>
         <button class="mobile-nav-btn" type="button" data-mobile-tab="campaign">战役/设施</button>
       </div>
 
@@ -8697,6 +8921,7 @@ window.CoreGrid = window.CoreGrid || {};
     this.editingShip = 'main'; // 'main' | 'sub'
     this.activeLowerTab = 'campaign'; // 'campaign' | 'smelter' | 'subfighter'
     this.mobileTab = 'build'; // 'build' | 'campaign'
+    this.rackFilter = 'all'; // 'all' | 'weapon' | 'utility' | 'affix'
     this.selectedBlockId = null;
     this.selectedPlacedKey = null;
     this.confirmReset = false;
@@ -10905,11 +11130,7 @@ window.CoreGrid = window.CoreGrid || {};
   };
 
   Hangar.prototype._setMobileTab = function (tab) {
-    if (tab === 'rack' || tab === 'campaign') {
-      this.mobileTab = tab;
-    } else {
-      this.mobileTab = 'build';
-    }
+    this.mobileTab = tab === 'campaign' ? 'campaign' : 'build';
     if (this.dom && this.dom.hangarPanel) {
       this.dom.hangarPanel.setAttribute('data-mobile-tab', this.mobileTab);
     }
@@ -11956,7 +12177,6 @@ window.CoreGrid = window.CoreGrid || {};
           '</div>' +
           '<div class="block-action-btns">' +
           '<button class="btn-tiny btn-act-place" type="button" data-act-autoplace="1"' + (bestSlot ? '' : ' disabled') + '>' + (bestSlot ? '一键装入' : '已满格') + '</button>' +
-          '<button class="btn-tiny btn-act-goto-grid" type="button" data-act-goto-grid="1">去蓝图选格</button>' +
           '<button class="btn-tiny btn-act-dismantle" type="button" data-act-dismantle="' + idleBlk.id + '">拆解 (' + iRefund.summaryText + ')</button>' +
           '<button class="btn-tiny" type="button" data-act-clear="1">✕</button>' +
           '</div>';
@@ -11966,14 +12186,6 @@ window.CoreGrid = window.CoreGrid || {};
           autoPlaceBtn.addEventListener('click', function () {
             ns.Audio.unlock();
             self.placeBlockAt(bestSlot.gx, bestSlot.gy, idleBlk.id);
-          });
-        }
-        var gotoGridBtn = bar.querySelector('[data-act-goto-grid]');
-        if (gotoGridBtn) {
-          gotoGridBtn.addEventListener('click', function () {
-            ns.Audio.unlock();
-            ns.Audio.playPlace();
-            self._setMobileTab('build');
           });
         }
         var iDisBtn = bar.querySelector('[data-act-dismantle]');
@@ -12265,174 +12477,175 @@ window.CoreGrid = window.CoreGrid || {};
     var scrapSpec = ns.CONFIG.getScrapSpec(forge.scrapTier);
     var haveScrap = this.getScrapCount(forge.scrapTier);
     var mergeGroups = this._getMergeGroups();
-
-    var idleByType = {};
-    for (var i = 0; i < idleBlocks.length; i++) {
-      var blk = idleBlocks[i];
-      if (!idleByType[blk.type]) idleByType[blk.type] = [];
-      idleByType[blk.type].push(blk);
-    }
-
-    var mergeByType = {};
-    for (var m = 0; m < mergeGroups.length; m++) {
-      var g = mergeGroups[m];
-      if (!mergeByType[g.type]) mergeByType[g.type] = [];
-      mergeByType[g.type].push(g);
-    }
-
+    var mergeCount = Math.max(2, Math.floor(ns.CONFIG.BLOCK_TIERS.MERGE_COUNT || 3));
     var f = ns.CONFIG.fmtNumHtml.bind(ns.CONFIG);
-    var unlockedHtml = '';
 
-    // 限定唯一武装区（仅库存中拥有或蓝图上已装时展示）
+    // 1. 按需升阶合成条（仅存在可升阶组合或未满阶限定武装时展示）
     var allOwned = ship.getOwnedBlocks();
-    var placedIdSet = this._getPlacedBlockIdSet();
-    var ownedUniques = [];
+    var mergeChipsHtml = '';
+
     for (var ui = 0; ui < allOwned.length; ui++) {
-      if (ns.CONFIG.isUniqueBlock(allOwned[ui].type)) {
-        ownedUniques.push(allOwned[ui]);
-      }
+      var uBlk = allOwned[ui];
+      if (!ns.CONFIG.isUniqueBlock(uBlk.type)) continue;
+      if (uBlk.level >= ns.CONFIG.BLOCK_TIERS.MAX_LEVEL) continue;
+      var uSpec = ns.CONFIG.BLOCK_TYPES[uBlk.type];
+      if (!uSpec) continue;
+      var uMerge = this._getUniqueMergeInfo(uBlk);
+      var uNextCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[uBlk.level + 1] || '#FACC15';
+      var uStatTxt = uMerge.blockedByForge
+        ? '需升炉'
+        : (uMerge.canMergeNow ? '可升阶' : ('缺材料 ' + uMerge.availableCount + '/' + uMerge.needCount));
+      mergeChipsHtml +=
+        '<button class="merge-chip is-unique" type="button" data-merge-unique="' + uBlk.id + '"' +
+        (uMerge.canMergeNow ? '' : ' disabled') +
+        ' title="限定武装升阶：需闲置 Lv.' + uBlk.level + ' ×' + uMerge.needCount + '">' +
+        '<span class="merge-chip-name" style="color:' + uSpec.color + '">★' + uSpec.label + '</span> ' +
+        '<span>L' + uBlk.level + '→<b style="color:' + uNextCol + '">L' + (uBlk.level + 1) + '</b></span> ' +
+        '<span class="merge-chip-act">' + uStatTxt + '</span>' +
+        '</button>';
     }
-    if (ownedUniques.length > 0) {
-      for (var uq = 0; uq < ownedUniques.length; uq++) {
-        var uBlk = ownedUniques[uq];
-        var uSpec = ns.CONFIG.BLOCK_TYPES[uBlk.type];
-        if (!uSpec) continue;
-        var uAffixes = uBlk.affixes || [];
-        var uStats = ns.CONFIG.getBlockStats(uBlk.type, uBlk.level, uAffixes);
-        var uTierCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[uBlk.level] || '#FACC15';
-        var uRefund = this._getDismantleRefundInfo(uBlk);
-        var uIsPlaced = placedIdSet.has(uBlk.id);
-        var uIsSel = this.selectedBlockId === uBlk.id;
-        var uMerge = this._getUniqueMergeInfo(uBlk);
-        var uNextCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[uBlk.level + 1] || '#FACC15';
-        var uTileHtml = uIsPlaced
-          ? '<span class="rack-empty" style="color:#FACC15">已装配于蓝图（可原地升阶或右键卸下）</span>'
-          : '<div class="rack-block is-unique' + (uAffixes.length > 0 ? ' has-affix' : '') + (uIsSel ? ' is-selected' : '') + '" ' +
-            'data-block-id="' + uBlk.id + '" data-type="' + uBlk.type + '" data-level="' + uBlk.level + '" ' +
-            'title="' + uSpec.label + ' Lv.' + uBlk.level + ' | ' + formatBlockStatShort(uBlk.type, uStats) + ' ' + formatAffixTooltip(uAffixes) + ' | 拆解返还 ' + uRefund.summaryText + '" ' +
-            'style="--mod-color:' + uSpec.color + ';--mod-fill:' + uSpec.fill + '">' +
-            (uBlk.level > 1 ? '<span class="cell-lv" style="color:' + uTierCol + '">L' + uBlk.level + '</span>' : '') +
-            '<span class="cell-label">★' + uSpec.label + '</span>' +
-            '<span class="cell-sub">' + formatCellSubHtml(uBlk.type, uStats) + '</span>' +
-            formatAffixDotsHtml(uAffixes) +
-            '</div>';
 
-        var uMergeBtnText = uMerge.blockedByForge
-          ? '需升级锻造炉'
-          : (uMerge.canMergeNow ? ('升阶（需 Lv.' + uBlk.level + ' ×' + f(uMerge.needCount, 'BLOCK_TIERS.MERGE_COUNT') + '）') : ('需闲置 Lv.' + uBlk.level + ' (' + uMerge.availableCount + '/' + f(uMerge.needCount, 'BLOCK_TIERS.MERGE_COUNT') + ')'));
+    for (var mg = 0; mg < mergeGroups.length; mg++) {
+      var grp = mergeGroups[mg];
+      var mSpec = ns.CONFIG.BLOCK_TYPES[grp.type];
+      if (!mSpec) continue;
+      var nextLvCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[grp.level + 1] || '#00FF9D';
+      var actText = grp.blockedByForge
+        ? '需升炉'
+        : (grp.canMergeNow ? (mergeCount + '合1') : '需先卸下');
+      var tipText = grp.blockedByForge
+        ? ('当前锻造炉上限 Lv.' + forge.maxBlockLevel + '，请先升级锻造炉')
+        : (grp.canMergeNow ? ('合成 Lv.' + (grp.level + 1) + ' ' + mSpec.label) : '请先将蓝图上多余的同级方块卸下至方块库');
+      mergeChipsHtml +=
+        '<button class="merge-chip" type="button" data-merge-type="' + grp.type + '" data-merge-lv="' + grp.level + '"' +
+        (grp.canMergeNow ? '' : ' disabled') + ' title="' + tipText + '">' +
+        '<span class="merge-chip-name" style="color:' + mSpec.color + '">' + mSpec.label + '</span> ' +
+        '<span>L' + grp.level + '×' + grp.totalCount + '→<b style="color:' + nextLvCol + '">L' + (grp.level + 1) + '</b></span> ' +
+        '<span class="merge-chip-act">' + actText + '</span>' +
+        '</button>';
+    }
 
-        var uMergeRow = uBlk.level < ns.CONFIG.BLOCK_TIERS.MAX_LEVEL
-          ? ('<div class="rack-merge-row">' +
-             '<span class="rack-merge-info">Lv.' + uBlk.level + ' → <b style="color:' + uNextCol + '">Lv.' + (uBlk.level + 1) + '</b></span>' +
-             '<button class="btn-merge" type="button" data-merge-unique="' + uBlk.id + '"' + (uMerge.canMergeNow ? '' : ' disabled') + '>' +
-             uMergeBtnText +
-             '</button>' +
-             '</div>')
-          : '';
+    var mergeBarHtml = mergeChipsHtml
+      ? '<div class="rack-merge-bar"><span class="rack-merge-bar-label">升阶</span>' + mergeChipsHtml + '</div>'
+      : '';
 
-        var uDesc = typeof ns.CONFIG.getBlockDesc === 'function' ? ns.CONFIG.getBlockDesc(uBlk.type) : uSpec.desc;
-        unlockedHtml +=
-          '<div class="rack-card rack-card--unique" title="' + uDesc + '">' +
-          '<div class="rack-card-head">' +
-          '<div class="rack-card-info">' +
-          '<span class="rack-card-title" style="color:' + uSpec.color + '">★ ' + uSpec.label + ' Lv.' + uBlk.level + '</span>' +
-          '<span class="rack-card-stats">' + formatCardStatsHtml(uBlk.type, uStats) + '</span>' +
-          '</div>' +
-          '<span class="rack-unique-badge">限定唯一</span>' +
-          '</div>' +
-          formatAffixChipsHtml(uAffixes) +
-          '<div class="rack-blocks">' + uTileHtml + '</div>' +
-          uMergeRow +
+    // 2. 统一闲置方块托盘（含快捷筛选）
+    var sortedIdle = idleBlocks.slice().sort(function (a, b) {
+      var ua = ns.CONFIG.isUniqueBlock(a.type) ? 1 : 0;
+      var ub = ns.CONFIG.isUniqueBlock(b.type) ? 1 : 0;
+      if (ua !== ub) return ub - ua;
+      if ((a.level || 1) !== (b.level || 1)) return (b.level || 1) - (a.level || 1);
+      var aa = (a.affixes && a.affixes.length) || 0;
+      var ab = (b.affixes && b.affixes.length) || 0;
+      if (aa !== ab) return ab - aa;
+      var ta = CRAFTABLE_TYPES.indexOf(a.type);
+      var tb = CRAFTABLE_TYPES.indexOf(b.type);
+      return (ta === -1 ? 99 : ta) - (tb === -1 ? 99 : tb);
+    });
+
+    var filter = this.rackFilter || 'all';
+    var filteredIdle = [];
+    for (var fi = 0; fi < sortedIdle.length; fi++) {
+      var cand = sortedIdle[fi];
+      var candSpec = ns.CONFIG.BLOCK_TYPES[cand.type];
+      if (!candSpec) continue;
+      if (filter === 'weapon') {
+        var wStats = ns.CONFIG.getBlockStats(cand.type, cand.level || 1, cand.affixes);
+        if (!(wStats && wStats.damage > 0)) continue;
+      } else if (filter === 'utility') {
+        var uStats2 = ns.CONFIG.getBlockStats(cand.type, cand.level || 1, cand.affixes);
+        if (uStats2 && uStats2.damage > 0) continue;
+      } else if (filter === 'affix') {
+        if (!cand.affixes || cand.affixes.length === 0) continue;
+      }
+      filteredIdle.push(cand);
+    }
+
+    var trayHtml = '';
+    if (filteredIdle.length === 0) {
+      trayHtml = sortedIdle.length === 0
+        ? '<span class="rack-empty">暂无闲置方块，点击下方快捷制造</span>'
+        : '<span class="rack-empty">当前筛选下暂无闲置方块</span>';
+    } else {
+      for (var k = 0; k < filteredIdle.length; k++) {
+        var item = filteredIdle[k];
+        var spec = ns.CONFIG.BLOCK_TYPES[item.type];
+        var isUniq = ns.CONFIG.isUniqueBlock(item.type);
+        var itemAffixes = item.affixes || [];
+        var iStats = ns.CONFIG.getBlockStats(item.type, item.level, itemAffixes);
+        var tierCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[item.level] || '#94A3B8';
+        var refundInfo = this._getDismantleRefundInfo(item);
+        var isSel = this.selectedBlockId === item.id;
+        var itemAfTip = formatAffixTooltip(itemAffixes);
+
+        trayHtml +=
+          '<div class="rack-block' + (isUniq ? ' is-unique' : '') + (itemAffixes.length > 0 ? ' has-affix' : '') + (isSel ? ' is-selected' : '') + '" ' +
+          'data-block-id="' + item.id + '" data-type="' + item.type + '" data-level="' + item.level + '" ' +
+          'title="' + (isUniq ? '★' : '') + spec.label + ' Lv.' + item.level + ' | ' + formatBlockStatShort(item.type, iStats) + (itemAfTip ? (' | ' + itemAfTip) : '') + ' | 拆解返还 ' + refundInfo.summaryText + '" ' +
+          'style="--mod-color:' + spec.color + ';--mod-fill:' + spec.fill + '">' +
+          (item.level > 1 ? '<span class="cell-lv" style="color:' + tierCol + '">L' + item.level + '</span>' : '') +
+          '<span class="cell-label">' + (isUniq ? '★' : '') + spec.label + '</span>' +
+          '<span class="cell-sub">' + formatCellSubHtml(item.type, iStats) + '</span>' +
+          formatAffixDotsHtml(itemAffixes) +
           '</div>';
       }
     }
 
+    var filterDefs = [
+      { id: 'all', label: '全部' },
+      { id: 'weapon', label: '武装' },
+      { id: 'utility', label: '装甲/辅助' },
+      { id: 'affix', label: '含词条' }
+    ];
+    var filterHtml = '';
+    for (var fl = 0; fl < filterDefs.length; fl++) {
+      var fd = filterDefs[fl];
+      filterHtml +=
+        '<button class="inv-filter-btn' + (filter === fd.id ? ' is-active' : '') + '" type="button" data-rack-filter="' + fd.id + '">' +
+        fd.label +
+        '</button>';
+    }
+
+    var invSectionHtml =
+      '<div class="inv-section">' +
+      '<div class="inv-head">' +
+      '<span class="inv-count">闲置库存 (' + sortedIdle.length + ')</span>' +
+      '<div class="inv-filter-group">' + filterHtml + '</div>' +
+      '</div>' +
+      '<div class="inv-tray">' + trayHtml + '</div>' +
+      '</div>';
+
+    // 3. 紧凑制造条（仅展示已解锁模块）
+    var craftChipsHtml = '';
+    var cost = forge.craftCost;
+    var canBuy = haveScrap >= cost;
     for (var tIdx = 0; tIdx < CRAFTABLE_TYPES.length; tIdx++) {
-      var type = CRAFTABLE_TYPES[tIdx];
-      var spec = ns.CONFIG.BLOCK_TYPES[type];
-      if (!spec) continue;
-      var unlocked = this.isBlockUnlocked(type);
-      var typeIdle = idleByType[type] || [];
-
-      if (!unlocked && typeIdle.length === 0) {
-        continue;
-      }
-
-      var cost = forge.craftCost;
-      var canBuy = unlocked && haveScrap >= cost;
-      var craftStats = ns.CONFIG.getBlockStats(type, forge.baseBlockLevel);
-
-      var blocksHtml = '';
-      if (typeIdle.length === 0) {
-        blocksHtml = '<span class="rack-empty">暂无闲置</span>';
-      } else {
-        for (var k = 0; k < typeIdle.length; k++) {
-          var item = typeIdle[k];
-          var itemAffixes = item.affixes || [];
-          var iStats = ns.CONFIG.getBlockStats(item.type, item.level, itemAffixes);
-          var tierCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[item.level] || '#94A3B8';
-          var refundInfo = this._getDismantleRefundInfo(item);
-          var isSel = this.selectedBlockId === item.id;
-          var itemAfTip = formatAffixTooltip(itemAffixes);
-
-          blocksHtml +=
-            '<div class="rack-block' + (itemAffixes.length > 0 ? ' has-affix' : '') + (isSel ? ' is-selected' : '') + '" ' +
-            'data-block-id="' + item.id + '" data-type="' + item.type + '" data-level="' + item.level + '" ' +
-            'title="' + spec.label + ' Lv.' + item.level + ' | ' + formatBlockStatShort(item.type, iStats) + (itemAfTip ? (' | ' + itemAfTip) : '') + ' | 拆解返还 ' + refundInfo.summaryText + '（拖动拼装或拖入拆解区）" ' +
-            'style="--mod-color:' + spec.color + ';--mod-fill:' + spec.fill + '">' +
-            (item.level > 1 ? '<span class="cell-lv" style="color:' + tierCol + '">L' + item.level + '</span>' : '') +
-            '<span class="cell-label">' + spec.label + '</span>' +
-            '<span class="cell-sub">' + formatCellSubHtml(item.type, iStats) + '</span>' +
-            formatAffixDotsHtml(itemAffixes) +
-            '</div>';
-        }
-      }
-
-      var mergeCount = Math.max(2, Math.floor(ns.CONFIG.BLOCK_TIERS.MERGE_COUNT || 3));
-      var mergeRowsHtml = '';
-      var typeMerges = mergeByType[type] || [];
-      for (var mg = 0; mg < typeMerges.length; mg++) {
-        var grp = typeMerges[mg];
-        var nextLvCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[grp.level + 1] || '#00FF9D';
-        var btnText = grp.blockedByForge
-          ? '需升级锻造炉'
-          : (grp.canMergeNow ? (f(mergeCount, 'BLOCK_TIERS.MERGE_COUNT') + '合1 升阶') : '需先卸下');
-        var btnTip = grp.blockedByForge
-          ? ('当前锻造炉上限 Lv.' + forge.maxBlockLevel + '，请先升级锻造炉')
-          : (grp.canMergeNow ? '' : '请先将蓝图上多余的同级方块卸下至方块库');
-
-        mergeRowsHtml +=
-          '<div class="rack-merge-row">' +
-          '<span class="rack-merge-info">Lv.' + grp.level + '×' + grp.totalCount + ' → <b style="color:' + nextLvCol + '">Lv.' + (grp.level + 1) + '</b></span>' +
-          '<button class="btn-merge" type="button" data-merge-type="' + grp.type + '" data-merge-lv="' + grp.level + '"' +
-          (grp.canMergeNow ? '' : ' disabled title="' + btnTip + '"') + '>' +
-          btnText +
-          '</button>' +
-          '</div>';
-      }
-
-      var typeDesc = typeof ns.CONFIG.getBlockDesc === 'function' ? ns.CONFIG.getBlockDesc(type) : spec.desc;
-      unlockedHtml +=
-        '<div class="rack-card" title="' + typeDesc + '">' +
-        '<div class="rack-card-head">' +
-        '<div class="rack-card-info">' +
-        '<span class="rack-card-title" style="color:' + spec.color + '">' + spec.label + '</span>' +
-        '<span class="rack-card-stats">' + formatCardStatsHtml(type, craftStats) + '</span>' +
-        '</div>' +
-        (unlocked
-          ? '<button class="btn-craft-mini" type="button" data-craft="' + type + '"' + (canBuy ? '' : ' disabled') +
-            ' title="消耗 ' + cost + ' ' + scrapSpec.name + ' 制造 Lv.' + forge.baseBlockLevel + '" style="border-color:' + scrapSpec.color + ';color:' + scrapSpec.color + '">' +
-            '制造 · ' + f(cost, 'FORGE_TIERS.craftCost') +
-            '</button>'
-          : '') +
-        '</div>' +
-        '<div class="rack-blocks">' + blocksHtml + '</div>' +
-        mergeRowsHtml +
-        '</div>';
+      var cType = CRAFTABLE_TYPES[tIdx];
+      if (!this.isBlockUnlocked(cType)) continue;
+      var cSpec = ns.CONFIG.BLOCK_TYPES[cType];
+      if (!cSpec) continue;
+      var cStats = ns.CONFIG.getBlockStats(cType, forge.baseBlockLevel);
+      var cDesc = typeof ns.CONFIG.getBlockDesc === 'function' ? ns.CONFIG.getBlockDesc(cType) : cSpec.desc;
+      craftChipsHtml +=
+        '<button class="craft-chip" type="button" data-craft="' + cType + '"' + (canBuy ? '' : ' disabled') +
+        ' title="' + cSpec.label + ' Lv.' + forge.baseBlockLevel + ' | ' + formatBlockStatShort(cType, cStats) + ' | ' + cDesc + '（消耗 ' + cost + ' ' + scrapSpec.name + '）">' +
+        '<span class="craft-chip-dot" style="background:' + cSpec.color + '"></span>' +
+        '<span class="craft-chip-name">' + cSpec.label + '</span>' +
+        '<span class="craft-chip-sub">' + formatCellSubHtml(cType, cStats) + '</span>' +
+        '<span class="craft-chip-cost" style="color:' + scrapSpec.color + '">' + f(cost, 'FORGE_TIERS.craftCost') + '</span>' +
+        '</button>';
     }
 
-    this.dom.hangarModuleRack.innerHTML =
-      '<div class="rack-grid">' + unlockedHtml + '</div>';
+    var craftSectionHtml =
+      '<div class="craft-section">' +
+      '<div class="craft-head">' +
+      '<span>快捷制造</span>' +
+      '<span class="craft-cost-hint">Lv.' + forge.baseBlockLevel + ' · <span style="color:' + scrapSpec.color + '">' + f(cost, 'FORGE_TIERS.craftCost') + ' ' + scrapSpec.name + '</span></span>' +
+      '</div>' +
+      '<div class="craft-strip">' + craftChipsHtml + '</div>' +
+      '</div>';
+
+    this.dom.hangarModuleRack.innerHTML = mergeBarHtml + invSectionHtml + craftSectionHtml;
 
     var tiles = this.dom.hangarModuleRack.querySelectorAll('.rack-block');
     for (var ti = 0; ti < tiles.length; ti++) {
@@ -12448,6 +12661,16 @@ window.CoreGrid = window.CoreGrid || {};
           });
         });
       })(tiles[ti]);
+    }
+
+    var filterBtns = this.dom.hangarModuleRack.querySelectorAll('[data-rack-filter]');
+    for (var fb = 0; fb < filterBtns.length; fb++) {
+      filterBtns[fb].addEventListener('click', function () {
+        ns.Audio.unlock();
+        ns.Audio.playPlace();
+        self.rackFilter = this.getAttribute('data-rack-filter') || 'all';
+        self.render();
+      });
     }
 
     var craftBtns = this.dom.hangarModuleRack.querySelectorAll('[data-craft]');
