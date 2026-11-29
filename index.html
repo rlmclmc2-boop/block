@@ -2924,6 +2924,95 @@ body {
   color: var(--muted);
 }
 
+.um-badge-placed,
+.um-badge-locked {
+  font-size: 9px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-weight: 700;
+}
+
+.um-badge-placed {
+  color: var(--cyan);
+  border: 1px solid rgba(0, 240, 255, 0.55);
+  background: rgba(0, 240, 255, 0.12);
+}
+
+.um-badge-locked {
+  color: #FACC15;
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  background: rgba(250, 204, 21, 0.12);
+}
+
+.unique-merge-card.is-locked-mat {
+  opacity: 0.48;
+  cursor: not-allowed;
+  border-color: rgba(250, 204, 21, 0.24);
+}
+
+.unique-merge-card.is-locked-mat:hover {
+  border-color: rgba(250, 204, 21, 0.35);
+}
+
+.normal-merge-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  margin-bottom: 10px;
+  border: 1px solid rgba(0, 240, 255, 0.28);
+  background: rgba(8, 16, 32, 0.88);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.nm-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.nm-preview-title {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.nm-preview-dest {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 240, 255, 0.4);
+  background: rgba(0, 240, 255, 0.1);
+  color: var(--cyan);
+}
+
+.nm-preview-dest.is-idle {
+  border-color: rgba(148, 163, 184, 0.4);
+  background: rgba(148, 163, 184, 0.1);
+  color: var(--muted);
+}
+
+.nm-preview-affixes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.nm-preview-warn {
+  font-size: 10.5px;
+  color: #FACC15;
+  line-height: 1.4;
+}
+
+.nm-preview-warn.is-danger {
+  color: #FF8AA5;
+}
+
 .btn-transfer {
   border-color: rgba(250, 204, 21, 0.55);
   color: #FACC15;
@@ -3338,6 +3427,55 @@ body {
   border-color: rgba(255, 42, 95, 0.45);
   color: #FF8AA5;
   background: rgba(255, 42, 95, 0.08);
+}
+
+.btn-act-dismantle:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.btn-act-lock {
+  border-color: rgba(148, 163, 184, 0.4);
+  color: var(--text);
+  background: rgba(148, 163, 184, 0.08);
+}
+
+.btn-act-lock.is-locked {
+  border-color: rgba(250, 204, 21, 0.65);
+  color: #FACC15;
+  background: rgba(250, 204, 21, 0.14);
+}
+
+.block-lock-tag {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #FACC15;
+  border: 1px solid rgba(250, 204, 21, 0.5);
+  background: rgba(250, 204, 21, 0.12);
+}
+
+.cell-lock {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  font-size: 8.5px;
+  line-height: 1;
+  padding: 1px 2px;
+  border-radius: 3px;
+  background: rgba(5, 8, 17, 0.88);
+  border: 1px solid rgba(250, 204, 21, 0.65);
+  color: #FACC15;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.grid-cell.is-locked,
+.rack-block.is-locked {
+  box-shadow: inset 0 0 0 1px rgba(250, 204, 21, 0.55);
 }
 
 .hangar-mobile-nav {
@@ -4399,6 +4537,22 @@ body {
     </div>
   </div>
 
+  <!-- Normal Block Upgrade Preview & Material Picker Modal -->
+  <div id="overlay-normal-merge" class="overlay is-hidden">
+    <div class="modal affix-modal">
+      <div class="modal-tag">UPGRADE PREVIEW // 普通方块升阶确认</div>
+      <h2 id="normal-merge-title" class="modal-title" style="margin-bottom:6px">确认升阶消耗材料</h2>
+      <p id="normal-merge-desc" class="modal-desc" style="margin-bottom:10px">默认优先选择白板装备，可点击下方卡片切换要消耗的同级装备。</p>
+      <div id="normal-merge-preview" class="normal-merge-preview"></div>
+      <div id="normal-merge-count" class="affix-pick-count">已选 0 / 3</div>
+      <div id="normal-merge-list" class="unique-merge-list"></div>
+      <div class="actions" style="margin-top:14px">
+        <button id="btn-normal-merge-cancel" class="btn-secondary" type="button">取消</button>
+        <button id="btn-normal-merge-confirm" class="btn-primary" type="button" style="flex:1" disabled>确认升阶</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Affix Transfer Modal (Same-type cross-level single-affix transfer) -->
   <div id="overlay-affix-transfer" class="overlay is-hidden">
     <div class="modal transfer-modal">
@@ -4678,28 +4832,28 @@ window.GAME_BALANCE_TABLE = {
       "hp": 78,
       "scrapCap": 2,
       "range": 480,
-      "fireRate": 1.1,
-      "damage": 34,
-      "projSpeed": 520,
+      "fireRate": 1,
+      "damage": 18,
+      "projSpeed": 480,
       "piercing": 0,
-      "splashRadius": 68,
-      "splashDamage": 18,
+      "splashRadius": 56,
+      "splashDamage": 9,
       "volleyCount": 2
     },
     "drone": {
-      "hp": 75,
+      "hp": 78,
       "scrapCap": 2,
       "range": 440,
       "fireRate": 0,
       "damage": 14,
       "projSpeed": 760,
       "piercing": 0,
-      "maxDrones": 2,
-      "droneRespawnSec": 4.5,
-      "droneHp": 38,
-      "droneFireRate": 2.1,
-      "droneRange": 300,
-      "droneSpeed": 210
+      "maxDrones": 3,
+      "droneRespawnSec": 3.8,
+      "droneHp": 48,
+      "droneFireRate": 2,
+      "droneRange": 320,
+      "droneSpeed": 240
     },
     "repair": {
       "hp": 76,
@@ -5374,14 +5528,14 @@ window.CoreGrid = window.CoreGrid || {};
         hp: 78,
         scrapCap: 2,
         range: 480,
-        fireRate: 1.1,
-        damage: 22,
+        fireRate: 1.0,
+        damage: 18,
         projSpeed: 480,
         piercing: 0,
         volleyCount: 2,
         homing: true,
-        splashRadius: 68,
-        splashDamage: 12,
+        splashRadius: 56,
+        splashDamage: 9,
         dropOnly: true,
         isUnique: true,
         desc: '限定唯一武装 · 每次齐射 2 发追踪导弹绕过前排轰击核心并造成溅射爆炸'
@@ -5399,8 +5553,8 @@ window.CoreGrid = window.CoreGrid || {};
         projSpeed: 760,
         piercing: 0,
         maxDrones: 3,
-        droneRespawnSec: 3.5,
-        droneHp: 56,
+        droneRespawnSec: 3.8,
+        droneHp: 48,
         droneFireRate: 2.0,
         droneRange: 320,
         droneSpeed: 240,
@@ -10872,7 +11026,8 @@ window.CoreGrid = window.CoreGrid || {};
         investedCost: costSummary.total,
         investedCosts: investedCosts,
         affixes: sanitizeAffixes(ob.affixes),
-        isRealDrop: !!ob.isRealDrop
+        isRealDrop: !!ob.isRealDrop,
+        locked: !!ob.locked
       };
       if (!ownedMap.has(id)) {
         ownedMap.set(id, item);
@@ -11049,6 +11204,7 @@ window.CoreGrid = window.CoreGrid || {};
     this._activeGuideUnlockIds = [];
     this.pendingMerge = null;
     this.uniqueMergeState = null;
+    this.normalMergeState = null;
     this.transferState = null;
     this._pendingDismantleId = null;
     this._staleSaveWarned = false;
@@ -11764,6 +11920,7 @@ window.CoreGrid = window.CoreGrid || {};
     this._closeDismantleConfirm();
     this._closeAffixPicker();
     this._closeUniqueMergePicker();
+    this._closeNormalMergePicker();
     this._closeAffixTransferModal();
     this._syncSubFighterStats();
     this._recoverLegacySubMissionIfNeeded();
@@ -12363,6 +12520,14 @@ window.CoreGrid = window.CoreGrid || {};
       uniqueMergeList: document.getElementById('unique-merge-list'),
       btnUniqueMergeCancel: document.getElementById('btn-unique-merge-cancel'),
       btnUniqueMergeConfirm: document.getElementById('btn-unique-merge-confirm'),
+      overlayNormalMerge: document.getElementById('overlay-normal-merge'),
+      normalMergeTitle: document.getElementById('normal-merge-title'),
+      normalMergeDesc: document.getElementById('normal-merge-desc'),
+      normalMergePreview: document.getElementById('normal-merge-preview'),
+      normalMergeCount: document.getElementById('normal-merge-count'),
+      normalMergeList: document.getElementById('normal-merge-list'),
+      btnNormalMergeCancel: document.getElementById('btn-normal-merge-cancel'),
+      btnNormalMergeConfirm: document.getElementById('btn-normal-merge-confirm'),
       btnAffixTransfer: document.getElementById('btn-affix-transfer'),
       overlayAffixTransfer: document.getElementById('overlay-affix-transfer'),
       transferModalDesc: document.getElementById('transfer-modal-desc'),
@@ -12462,6 +12627,7 @@ window.CoreGrid = window.CoreGrid || {};
       self._closeDismantleConfirm();
       self._closeAffixPicker();
       self._closeUniqueMergePicker();
+      self._closeNormalMergePicker();
       self._closeAffixTransferModal();
       if (self.dom.overlayGuideUnlock) {
         self.dom.overlayGuideUnlock.classList.add('is-hidden');
@@ -12519,6 +12685,7 @@ window.CoreGrid = window.CoreGrid || {};
         (self.dom.overlayAffixTransfer && !self.dom.overlayAffixTransfer.classList.contains('is-hidden')) ||
         (self.dom.overlayAffixPick && !self.dom.overlayAffixPick.classList.contains('is-hidden')) ||
         (self.dom.overlayUniqueMerge && !self.dom.overlayUniqueMerge.classList.contains('is-hidden')) ||
+        (self.dom.overlayNormalMerge && !self.dom.overlayNormalMerge.classList.contains('is-hidden')) ||
         (self.dom.overlayGuideUnlock && !self.dom.overlayGuideUnlock.classList.contains('is-hidden')) ||
         (self.dom.overlayHelp && !self.dom.overlayHelp.classList.contains('is-hidden'))
       );
@@ -12543,6 +12710,9 @@ window.CoreGrid = window.CoreGrid || {};
         closed = true;
       } else if (self.dom.overlayUniqueMerge && !self.dom.overlayUniqueMerge.classList.contains('is-hidden')) {
         self._closeUniqueMergePicker();
+        closed = true;
+      } else if (self.dom.overlayNormalMerge && !self.dom.overlayNormalMerge.classList.contains('is-hidden')) {
+        self._closeNormalMergePicker();
         closed = true;
       } else if (self.dom.overlayGuideUnlock && !self.dom.overlayGuideUnlock.classList.contains('is-hidden')) {
         self.acknowledgeActiveGuides();
@@ -12781,6 +12951,22 @@ window.CoreGrid = window.CoreGrid || {};
         }
       });
     }
+    if (this.dom.btnNormalMergeCancel && this.dom.btnNormalMergeConfirm && this.dom.overlayNormalMerge) {
+      this.dom.btnNormalMergeCancel.addEventListener('click', function () {
+        ns.Audio.playPlace();
+        self._closeNormalMergePicker();
+      });
+      this.dom.btnNormalMergeConfirm.addEventListener('click', function () {
+        ns.Audio.unlock();
+        self._confirmNormalMergePicker();
+      });
+      this.dom.overlayNormalMerge.addEventListener('click', function (ev) {
+        if (ev.target === self.dom.overlayNormalMerge) {
+          ns.Audio.playPlace();
+          self._closeNormalMergePicker();
+        }
+      });
+    }
     if (this.dom.btnAffixTransfer) {
       this.dom.btnAffixTransfer.addEventListener('click', function () {
         ns.Audio.unlock();
@@ -12961,6 +13147,7 @@ window.CoreGrid = window.CoreGrid || {};
       self._closeDismantleConfirm();
       self._closeAffixPicker();
       self._closeUniqueMergePicker();
+      self._closeNormalMergePicker();
       self._closeAffixTransferModal();
       self._syncSubFighterStats();
       self._recoverLegacySubMissionIfNeeded();
@@ -13833,6 +14020,7 @@ window.CoreGrid = window.CoreGrid || {};
       if (b.level >= maxLevel || ns.CONFIG.isUniqueBlock(b.type)) continue;
       var isPlacedActive = activePlacedIds.has(b.id);
       if (!isPlacedActive && allPlacedIds.has(b.id)) continue;
+      if (!isPlacedActive && b.locked) continue;
       var k = b.type + ':' + b.level;
       if (!groups.has(k)) {
         groups.set(k, { type: b.type, level: b.level, idle: [], placed: [] });
@@ -13902,6 +14090,7 @@ window.CoreGrid = window.CoreGrid || {};
     for (var i = 0; i < owned.length; i++) {
       var b = owned[i];
       if (b.id === uniqueBlk.id) continue;
+      if (b.locked) continue;
       if ((b.level || 1) < (uniqueBlk.level || 1)) continue;
       if (placedIds.has(b.id)) continue;
       candidates.push(b);
@@ -13970,8 +14159,8 @@ window.CoreGrid = window.CoreGrid || {};
     var chosenMaterials = [];
     for (var mi = 0; mi < uniqueIds.length; mi++) {
       var mat = this._getOwnedBlockById(uniqueIds[mi]);
-      if (!mat || mat.id === blk.id || placedIds.has(mat.id) || (mat.level || 1) < (blk.level || 1)) {
-        this._showToast('所选升阶材料无效或已不在闲置库存中，请重新选择');
+      if (!mat || mat.id === blk.id || mat.locked || placedIds.has(mat.id) || (mat.level || 1) < (blk.level || 1)) {
+        this._showToast('所选升阶材料已锁定、无效或已不在闲置库存中，请重新选择');
         return false;
       }
       chosenMaterials.push(mat);
@@ -13999,7 +14188,59 @@ window.CoreGrid = window.CoreGrid || {};
     return this._commitMerge(ctx, pool);
   };
 
-  Hangar.prototype._buildNormalMergeContext = function (type, level) {
+  function compareNormalMergePriority(a, b) {
+    var aa = (a.affixes && a.affixes.length) || 0;
+    var ab = (b.affixes && b.affixes.length) || 0;
+    if (aa !== ab) return aa - ab;
+    var ta = 0;
+    if (aa > 0) {
+      for (var i = 0; i < a.affixes.length; i++) {
+        if ((a.affixes[i].tier || 0) > ta) ta = a.affixes[i].tier || 0;
+      }
+    }
+    var tb = 0;
+    if (ab > 0) {
+      for (var j = 0; j < b.affixes.length; j++) {
+        if ((b.affixes[j].tier || 0) > tb) tb = b.affixes[j].tier || 0;
+      }
+    }
+    if (ta !== tb) return ta - tb;
+    return parseNumericId(a.id) - parseNumericId(b.id);
+  }
+
+  Hangar.prototype._getNormalMergeCandidates = function (type, level) {
+    var ship = this._getActiveShip();
+    var allPlacedIds = this._getPlacedBlockIdSet();
+    var activePlacedIds = this._getActivePlacedBlockIdSet();
+    var owned = ship.getOwnedBlocks();
+    var placedList = [];
+    var idleList = [];
+    var lockedIdleList = [];
+
+    for (var i = 0; i < owned.length; i++) {
+      var b = owned[i];
+      if (b.type !== type || b.level !== level) continue;
+      if (activePlacedIds.has(b.id)) {
+        placedList.push(b);
+      } else if (!allPlacedIds.has(b.id)) {
+        if (b.locked) lockedIdleList.push(b);
+        else idleList.push(b);
+      }
+    }
+
+    idleList.sort(compareNormalMergePriority);
+    placedList.sort(compareNormalMergePriority);
+    lockedIdleList.sort(compareNormalMergePriority);
+
+    return {
+      placedList: placedList,
+      idleList: idleList,
+      lockedIdleList: lockedIdleList
+    };
+  };
+
+  Hangar.prototype._buildNormalMergeContext = function (type, level, opts) {
+    var options = opts || {};
     var tiers = ns.CONFIG.BLOCK_TIERS;
     var ship = this._getActiveShip();
     var forge = ns.CONFIG.getForgeSpec(ship.getForgeLevel());
@@ -14007,30 +14248,148 @@ window.CoreGrid = window.CoreGrid || {};
       return { ok: false, reason: 'forge', message: '当前【' + forge.name + '】合成上限为 Lv.' + forge.maxBlockLevel + '，请先升级锻造炉' };
     }
     var spec = ns.CONFIG.BLOCK_TYPES[type];
-    if (!spec) return { ok: false, reason: 'invalid' };
+    if (!spec || ns.CONFIG.isUniqueBlock(type)) return { ok: false, reason: 'invalid' };
 
-    var allPlacedIds = this._getPlacedBlockIdSet();
-    var activePlacedIds = this._getActivePlacedBlockIdSet();
-    var owned = ship.getOwnedBlocks();
-    var idleList = [];
-    var placedList = [];
-    for (var i = 0; i < owned.length; i++) {
-      var b = owned[i];
-      if (b.type === type && b.level === level) {
-        if (activePlacedIds.has(b.id)) placedList.push(b);
-        else if (!allPlacedIds.has(b.id)) idleList.push(b);
+    var need = Math.max(2, Math.floor(tiers.MERGE_COUNT || 3));
+    var cands = this._getNormalMergeCandidates(type, level);
+    var idleList = cands.idleList;
+    var placedList = cands.placedList;
+
+    if (Array.isArray(options.chosenIds)) {
+      var uniqueIds = [];
+      var seen = new Set();
+      for (var ci = 0; ci < options.chosenIds.length; ci++) {
+        var cid = String(options.chosenIds[ci] || '');
+        if (!cid || seen.has(cid)) continue;
+        seen.add(cid);
+        uniqueIds.push(cid);
+      }
+      if (uniqueIds.length !== need) {
+        return { ok: false, reason: 'count', message: '请选择恰好 ' + need + ' 个同级装备进行升阶' };
+      }
+
+      var placedMap = new Map();
+      for (var pi = 0; pi < placedList.length; pi++) placedMap.set(placedList[pi].id, placedList[pi]);
+      var idleMap = new Map();
+      for (var ii = 0; ii < idleList.length; ii++) idleMap.set(idleList[ii].id, idleList[ii]);
+
+      var chosenPlaced = [];
+      var chosenIdle = [];
+      for (var ui = 0; ui < uniqueIds.length; ui++) {
+        var uid = uniqueIds[ui];
+        if (placedMap.has(uid)) chosenPlaced.push(placedMap.get(uid));
+        else if (idleMap.has(uid)) chosenIdle.push(idleMap.get(uid));
+        else {
+          return { ok: false, reason: 'invalid', message: '所选装备已锁定、已更换位置或状态变化，请重新选择' };
+        }
+      }
+      if (chosenPlaced.length > 1) {
+        return { ok: false, reason: 'count', message: '最多只能包含 1 个当前蓝图上的装备（原地升级），其余须为闲置装备' };
+      }
+      if (chosenPlaced.length === 1) {
+        var pTargetSel = chosenPlaced[0];
+        var partsSel = [pTargetSel].concat(chosenIdle);
+        return {
+          ok: true,
+          ctx: {
+            type: type,
+            level: level,
+            nextLevel: level + 1,
+            keepPlacedTarget: pTargetSel,
+            participants: partsSel,
+            consumeIds: chosenIdle.map(function (b) { return b.id; }),
+            mainBlockId: pTargetSel.id,
+            candidateAffixes: this._collectAffixesForMerge(partsSel, false)
+          }
+        };
+      }
+      return {
+        ok: true,
+        ctx: {
+          type: type,
+          level: level,
+          nextLevel: level + 1,
+          keepPlacedTarget: null,
+          participants: chosenIdle,
+          consumeIds: chosenIdle.map(function (b) { return b.id; }),
+          mainBlockId: null,
+          candidateAffixes: this._collectAffixesForMerge(chosenIdle, false)
+        }
+      };
+    }
+
+    if (options.plainOnly) {
+      idleList = idleList.filter(function (b) { return !b.affixes || b.affixes.length === 0; });
+      placedList = placedList.filter(function (b) { return !b.locked && (!b.affixes || b.affixes.length === 0); });
+    }
+
+    var prefId = options.preferredBlockId ? String(options.preferredBlockId) : null;
+    if (prefId) {
+      var prefPlaced = null;
+      for (var pp = 0; pp < placedList.length; pp++) {
+        if (placedList[pp].id === prefId) { prefPlaced = placedList[pp]; break; }
+      }
+      if (prefPlaced && idleList.length >= need - 1) {
+        var prefMats = idleList.slice(0, need - 1);
+        var prefParts = [prefPlaced].concat(prefMats);
+        return {
+          ok: true,
+          ctx: {
+            type: type,
+            level: level,
+            nextLevel: level + 1,
+            keepPlacedTarget: prefPlaced,
+            participants: prefParts,
+            consumeIds: prefMats.map(function (b) { return b.id; }),
+            mainBlockId: prefPlaced.id,
+            candidateAffixes: this._collectAffixesForMerge(prefParts, false)
+          }
+        };
+      }
+      var prefIdle = null;
+      var restIdle = [];
+      for (var ip = 0; ip < idleList.length; ip++) {
+        if (idleList[ip].id === prefId) prefIdle = idleList[ip];
+        else restIdle.push(idleList[ip]);
+      }
+      if (prefIdle) {
+        if (restIdle.length >= need - 1) {
+          var chosenPref = [prefIdle].concat(restIdle.slice(0, need - 1));
+          return {
+            ok: true,
+            ctx: {
+              type: type,
+              level: level,
+              nextLevel: level + 1,
+              keepPlacedTarget: null,
+              participants: chosenPref,
+              consumeIds: chosenPref.map(function (b) { return b.id; }),
+              mainBlockId: null,
+              candidateAffixes: this._collectAffixesForMerge(chosenPref, false)
+            }
+          };
+        }
+        if (restIdle.length === need - 2 && placedList.length >= 1) {
+          var pOne = placedList[0];
+          var idleMats = [prefIdle].concat(restIdle);
+          var pParts = [pOne].concat(idleMats);
+          return {
+            ok: true,
+            ctx: {
+              type: type,
+              level: level,
+              nextLevel: level + 1,
+              keepPlacedTarget: pOne,
+              participants: pParts,
+              consumeIds: idleMats.map(function (b) { return b.id; }),
+              mainBlockId: pOne.id,
+              candidateAffixes: this._collectAffixesForMerge(pParts, false)
+            }
+          };
+        }
       }
     }
 
-    // 带词缀的胚胎优先参与合成
-    idleList.sort(function (a, b) {
-      var aa = (a.affixes && a.affixes.length) || 0;
-      var ab = (b.affixes && b.affixes.length) || 0;
-      if (ab !== aa) return ab - aa;
-      return parseNumericId(a.id) - parseNumericId(b.id);
-    });
-
-    var need = Math.max(2, Math.floor(tiers.MERGE_COUNT || 3));
     if (idleList.length >= need) {
       var chosen = idleList.slice(0, need);
       return {
@@ -14065,16 +14424,23 @@ window.CoreGrid = window.CoreGrid || {};
         }
       };
     }
-    return { ok: false, reason: 'count', message: '请先从蓝图卸下多余的同级方块至方块库，再执行 ' + need + ' 合 1' };
+    return { ok: false, reason: 'count', message: '可用的未锁定同级闲置方块不足，请先解锁或从蓝图卸下多余方块' };
   };
 
-  Hangar.prototype.mergeBlocks = function (type, level) {
-    var built = this._buildNormalMergeContext(type, level);
+  Hangar.prototype.mergeBlocks = function (type, level, opts) {
+    var options = opts || {};
+    var built = this._buildNormalMergeContext(type, level, options);
     if (!built.ok) {
       if (built.message) this._showToast(built.message);
       return false;
     }
     var ctx = built.ctx;
+    if (!Array.isArray(options.chosenIds)) {
+      if (this.dom && this.dom.overlayNormalMerge) {
+        this._openNormalMergePicker(type, level, ctx);
+        return true;
+      }
+    }
     var maxAffixes = (ns.CONFIG.AFFIXES && ns.CONFIG.AFFIXES.MAX_AFFIXES) || 4;
     if (ctx.candidateAffixes.length > maxAffixes) {
       this._openAffixPicker(ctx);
@@ -14094,7 +14460,7 @@ window.CoreGrid = window.CoreGrid || {};
       for (var i = 0; i < groups.length; i++) {
         var grp = groups[i];
         if (!grp.canMergeNow) continue;
-        var built = this._buildNormalMergeContext(grp.type, grp.level);
+        var built = this._buildNormalMergeContext(grp.type, grp.level, { plainOnly: true });
         if (!built.ok) continue;
         if (built.ctx.candidateAffixes.length > maxAffixes) continue;
         this._commitMerge(built.ctx, built.ctx.candidateAffixes, { silent: true });
@@ -14105,13 +14471,13 @@ window.CoreGrid = window.CoreGrid || {};
       if (!mergedOne) break;
     }
     if (count === 0) {
-      this._showToast('当前没有可自动合成的普通方块（词缀超上限需手动挑选）');
+      this._showToast('当前没有可自动合成的纯白板普通方块（含词缀或已锁定装备需手动确认）');
       return 0;
     }
     this._syncSubFighterStats();
     this._saveProfile();
     ns.Audio.playMerge();
-    this._showToast('已一键合成 ' + count + ' 组普通方块');
+    this._showToast('已一键合成 ' + count + ' 组纯白板方块');
     this.render();
     return count;
   };
@@ -14454,6 +14820,267 @@ window.CoreGrid = window.CoreGrid || {};
     this.mergeUniqueBlock(targetId, chosen);
   };
 
+  Hangar.prototype._openNormalMergePicker = function (type, level, initialCtx) {
+    if (!this.dom || !this.dom.overlayNormalMerge) return;
+    var need = Math.max(2, Math.floor(ns.CONFIG.BLOCK_TIERS.MERGE_COUNT || 3));
+    this.normalMergeState = {
+      type: type,
+      level: level,
+      needCount: need,
+      selectedIds: initialCtx && Array.isArray(initialCtx.participants)
+        ? initialCtx.participants.map(function (b) { return b.id; })
+        : []
+    };
+    this._renderNormalMergePicker();
+    this.dom.overlayNormalMerge.classList.remove('is-hidden');
+  };
+
+  Hangar.prototype._renderNormalMergePicker = function () {
+    var st = this.normalMergeState;
+    if (!st || !this.dom || !this.dom.normalMergeList) return;
+    var tiers = ns.CONFIG.BLOCK_TIERS;
+    var ship = this._getActiveShip();
+    var forge = ns.CONFIG.getForgeSpec(ship.getForgeLevel());
+    if (st.level >= forge.maxBlockLevel || st.level >= tiers.MAX_LEVEL) {
+      this._closeNormalMergePicker();
+      return;
+    }
+
+    var need = Math.max(2, Math.floor(tiers.MERGE_COUNT || 3));
+    st.needCount = need;
+    var cands = this._getNormalMergeCandidates(st.type, st.level);
+    var usablePool = cands.placedList.concat(cands.idleList);
+    if (cands.idleList.length < need - 1 || usablePool.length < need) {
+      this._closeNormalMergePicker();
+      return;
+    }
+
+    var usableMap = new Map();
+    for (var ui = 0; ui < usablePool.length; ui++) {
+      usableMap.set(usablePool[ui].id, usablePool[ui]);
+    }
+    var placedSet = new Set(cands.placedList.map(function (b) { return b.id; }));
+
+    var validSel = [];
+    var seenSel = new Set();
+    var placedSelCount = 0;
+    for (var si = 0; si < st.selectedIds.length; si++) {
+      var sid = st.selectedIds[si];
+      if (!sid || seenSel.has(sid) || !usableMap.has(sid)) continue;
+      if (placedSet.has(sid)) {
+        if (placedSelCount >= 1) continue;
+        placedSelCount += 1;
+      }
+      seenSel.add(sid);
+      validSel.push(sid);
+    }
+    st.selectedIds = validSel.slice(0, need);
+
+    var spec = ns.CONFIG.BLOCK_TYPES[st.type];
+    var curCol = tiers.TIER_COLORS[st.level] || '#94A3B8';
+    var nextCol = tiers.TIER_COLORS[st.level + 1] || '#00FF9D';
+    if (this.dom.normalMergeTitle) {
+      this.dom.normalMergeTitle.innerHTML =
+        (spec ? spec.label : st.type) +
+        ' <span style="color:' + curCol + '">Lv.' + st.level + '</span> → ' +
+        '<span style="color:' + nextCol + '">Lv.' + (st.level + 1) + '</span>';
+    }
+    if (this.dom.normalMergeDesc) {
+      this.dom.normalMergeDesc.textContent =
+        '请确认或点选要消耗的 ' + need + ' 个同级装备（默认优先选用白板，已锁定装备不会参与消耗）。';
+    }
+
+    var selectedSet = new Set(st.selectedIds);
+    var selectedBlocks = [];
+    for (var sb = 0; sb < st.selectedIds.length; sb++) {
+      if (usableMap.has(st.selectedIds[sb])) selectedBlocks.push(usableMap.get(st.selectedIds[sb]));
+    }
+    var hasPlacedSel = false;
+    var selAffixBlockCount = 0;
+    for (var x = 0; x < selectedBlocks.length; x++) {
+      if (placedSet.has(selectedBlocks[x].id)) hasPlacedSel = true;
+      if (selectedBlocks[x].affixes && selectedBlocks[x].affixes.length > 0) selAffixBlockCount += 1;
+    }
+
+    var unselectedPlainCount = 0;
+    for (var pi = 0; pi < cands.idleList.length; pi++) {
+      var ib = cands.idleList[pi];
+      if (!selectedSet.has(ib.id) && (!ib.affixes || ib.affixes.length === 0)) {
+        unselectedPlainCount += 1;
+      }
+    }
+
+    var poolAffixes = this._collectAffixesForMerge(selectedBlocks, false);
+    var maxAffixes = (ns.CONFIG.AFFIXES && ns.CONFIG.AFFIXES.MAX_AFFIXES) || 4;
+    var nextStats = ns.CONFIG.getBlockStats(
+      st.type,
+      st.level + 1,
+      poolAffixes.length <= maxAffixes ? poolAffixes : poolAffixes.slice(0, maxAffixes)
+    );
+
+    if (this.dom.normalMergePreview) {
+      var destHtml = hasPlacedSel
+        ? '<span class="nm-preview-dest">原地留在蓝图升级</span>'
+        : '<span class="nm-preview-dest is-idle">新装备存入方块库</span>';
+      var affixSummaryHtml = '';
+      if (poolAffixes.length === 0) {
+        affixSummaryHtml = '<div class="nm-preview-affixes">词缀预览：无词缀（纯白板升级）</div>';
+      } else if (poolAffixes.length > maxAffixes) {
+        affixSummaryHtml =
+          '<div class="nm-preview-affixes">词缀预览：共 <b style="color:#FACC15">' + poolAffixes.length + '</b> 条候选词缀，点击确认后将进入 ' + maxAffixes + ' 选传承</div>' +
+          formatAffixChipsHtml(poolAffixes, { compact: true });
+      } else {
+        affixSummaryHtml =
+          '<div class="nm-preview-affixes">继承词缀（' + poolAffixes.length + '/' + maxAffixes + '）：</div>' +
+          formatAffixChipsHtml(poolAffixes, { compact: true });
+      }
+      var warnLineHtml = '';
+      if (selAffixBlockCount > 0) {
+        warnLineHtml =
+          '<div class="nm-preview-warn' + (unselectedPlainCount > 0 ? ' is-danger' : '') + '">' +
+          '⚠ 本次将消耗 ' + selAffixBlockCount + ' 件带词缀装备' +
+          (unselectedPlainCount > 0 ? '（库存中仍有 ' + unselectedPlainCount + ' 件可用白板，可点下方替换）' : '') +
+          '</div>';
+      }
+      this.dom.normalMergePreview.innerHTML =
+        '<div class="nm-preview-head">' +
+        '<span class="nm-preview-title">升级结果：Lv.' + (st.level + 1) + ' · ' + formatCardStatsHtml(st.type, nextStats) + '</span>' +
+        destHtml +
+        '</div>' +
+        affixSummaryHtml +
+        warnLineHtml;
+    }
+
+    var allCards = [];
+    for (var a = 0; a < cands.placedList.length; a++) {
+      allCards.push({ blk: cands.placedList[a], kind: 'placed' });
+    }
+    for (var b = 0; b < cands.idleList.length; b++) {
+      allCards.push({ blk: cands.idleList[b], kind: 'idle' });
+    }
+    for (var c = 0; c < cands.lockedIdleList.length; c++) {
+      allCards.push({ blk: cands.lockedIdleList[c], kind: 'locked' });
+    }
+
+    var html = '';
+    var renderedIds = [];
+    var renderedKinds = [];
+    for (var k = 0; k < allCards.length; k++) {
+      var entry = allCards[k];
+      var blk = entry.blk;
+      var kind = entry.kind;
+      var isSel = selectedSet.has(blk.id);
+      var mLv = blk.level || 1;
+      var mAffixes = blk.affixes || [];
+      var mStats = ns.CONFIG.getBlockStats(blk.type, mLv, mAffixes);
+      var mTierCol = tiers.TIER_COLORS[mLv] || '#94A3B8';
+      renderedIds.push(blk.id);
+      renderedKinds.push(kind);
+
+      html +=
+        '<button class="unique-merge-card' +
+        (isSel ? ' is-selected' : '') +
+        (kind === 'locked' ? ' is-locked-mat' : '') +
+        '" type="button" data-nm-id="">' +
+        '<div class="um-head">' +
+        '<span class="um-name" style="color:' + (spec ? spec.color : '#00F0FF') + '">' +
+        (spec ? spec.label : blk.type) +
+        (blk.locked ? ' 🔒' : '') +
+        '</span>' +
+        '<span class="um-badges">' +
+        '<span class="um-lv" style="color:' + mTierCol + '">Lv.' + mLv + '</span>' +
+        (kind === 'placed' ? '<span class="um-badge-placed">蓝图·原地升</span>' : '') +
+        (kind === 'locked' ? '<span class="um-badge-locked">已锁定</span>' : '') +
+        '</span>' +
+        '</div>' +
+        '<div class="um-stats">' + formatCardStatsHtml(blk.type, mStats) + '</div>' +
+        (mAffixes.length > 0 ? formatAffixChipsHtml(mAffixes, { compact: true }) : '<div class="um-stats">无词缀（白板）</div>') +
+        '</button>';
+    }
+
+    this.dom.normalMergeList.innerHTML = html;
+
+    if (this.dom.normalMergeCount) {
+      var countWarns = [];
+      if (selAffixBlockCount > 0) countWarns.push('含 ' + selAffixBlockCount + ' 件词缀装备');
+      if (hasPlacedSel) countWarns.push('蓝图原地升级');
+      this.dom.normalMergeCount.textContent =
+        '已选 ' + st.selectedIds.length + ' / ' + need + (countWarns.length > 0 ? (' · ' + countWarns.join(' / ')) : '');
+    }
+    if (this.dom.btnNormalMergeConfirm) {
+      this.dom.btnNormalMergeConfirm.disabled = st.selectedIds.length !== need;
+    }
+
+    var self = this;
+    var cards = this.dom.normalMergeList.querySelectorAll('[data-nm-id]');
+    for (var m = 0; m < cards.length; m++) {
+      if (renderedIds[m]) cards[m].dataset.nmId = renderedIds[m];
+      cards[m].dataset.nmKind = renderedKinds[m];
+      cards[m].addEventListener('click', function () {
+        var curSt = self.normalMergeState;
+        if (!curSt) return;
+        var mid = this.dataset.nmId;
+        var mkind = this.dataset.nmKind;
+        if (mkind === 'locked') {
+          self._showToast('该装备已锁定，请先在机库解锁后再作为升阶材料');
+          return;
+        }
+        var idx = curSt.selectedIds.indexOf(mid);
+        if (idx >= 0) {
+          curSt.selectedIds.splice(idx, 1);
+        } else {
+          if (mkind === 'placed') {
+            var replacedPlaced = false;
+            for (var r = 0; r < curSt.selectedIds.length; r++) {
+              if (placedSet.has(curSt.selectedIds[r])) {
+                curSt.selectedIds[r] = mid;
+                replacedPlaced = true;
+                break;
+              }
+            }
+            if (!replacedPlaced) {
+              if (curSt.selectedIds.length >= curSt.needCount) {
+                self._showToast('最多选择 ' + curSt.needCount + ' 个装备（请先取消一个已选项再替换）');
+                return;
+              }
+              curSt.selectedIds.push(mid);
+            }
+          } else {
+            if (curSt.selectedIds.length >= curSt.needCount) {
+              self._showToast('最多选择 ' + curSt.needCount + ' 个装备（请先取消一个已选项再替换）');
+              return;
+            }
+            curSt.selectedIds.push(mid);
+          }
+        }
+        ns.Audio.unlock();
+        ns.Audio.playPlace();
+        self._renderNormalMergePicker();
+      });
+    }
+  };
+
+  Hangar.prototype._closeNormalMergePicker = function () {
+    this.normalMergeState = null;
+    if (this.dom && this.dom.overlayNormalMerge) {
+      this.dom.overlayNormalMerge.classList.add('is-hidden');
+    }
+  };
+
+  Hangar.prototype._confirmNormalMergePicker = function () {
+    var st = this.normalMergeState;
+    if (!st) return;
+    if (st.selectedIds.length !== st.needCount) {
+      this._showToast('请选择恰好 ' + st.needCount + ' 个同级装备进行升阶');
+      return;
+    }
+    var type = st.type;
+    var level = st.level;
+    var chosen = st.selectedIds.slice();
+    this._closeNormalMergePicker();
+    this.mergeBlocks(type, level, { chosenIds: chosen });
+  };
+
   /* ---------------- Same-Type Affix Transfer ---------------- */
 
   Hangar.prototype.getTransferCostInfo = function (sourceBlk) {
@@ -14493,6 +15120,10 @@ window.CoreGrid = window.CoreGrid || {};
     var placedIds = this._getPlacedBlockIdSet();
     if (placedIds.has(srcBlk.id)) {
       this._showToast('请先从蓝图卸下提供词条的方块，再进行转移');
+      return false;
+    }
+    if (srcBlk.locked) {
+      this._showToast('提供词条的方块已锁定，请先解锁再转移');
       return false;
     }
 
@@ -14581,7 +15212,7 @@ window.CoreGrid = window.CoreGrid || {};
     var idleAffixByType = {};
     for (var i = 0; i < owned.length; i++) {
       var b = owned[i];
-      if (!allPlacedIds.has(b.id) && Array.isArray(b.affixes) && b.affixes.length > 0) {
+      if (!allPlacedIds.has(b.id) && !b.locked && Array.isArray(b.affixes) && b.affixes.length > 0) {
         if (!idleAffixByType[b.type]) idleAffixByType[b.type] = [];
         idleAffixByType[b.type].push(b);
       }
@@ -14966,9 +15597,26 @@ window.CoreGrid = window.CoreGrid || {};
     }
   };
 
+  Hangar.prototype.toggleBlockLock = function (blockId) {
+    var blk = this._getOwnedBlockById(blockId);
+    if (!blk) return false;
+    blk.locked = !blk.locked;
+    this._saveProfile();
+    ns.Audio.playPlace();
+    var spec = ns.CONFIG.BLOCK_TYPES[blk.type];
+    var label = (spec ? spec.label : blk.type) + ' Lv.' + (blk.level || 1);
+    this._showToast(blk.locked ? ('已锁定 ' + label + '（不会在升阶、词条转移或拆解中被消耗）') : ('已解锁 ' + label));
+    this.render();
+    return true;
+  };
+
   Hangar.prototype.dismantleBlock = function (blockId, skipConfirm) {
     var blk = this._getOwnedBlockById(blockId);
     if (!blk) return false;
+    if (blk.locked) {
+      this._showToast('该方块已锁定，请先解锁再拆解');
+      return false;
+    }
     var activePlacedIds = this._getActivePlacedBlockIdSet();
     var allPlacedIds = this._getPlacedBlockIdSet();
     if (!activePlacedIds.has(blockId) && allPlacedIds.has(blockId)) {
@@ -17163,21 +17811,24 @@ window.CoreGrid = window.CoreGrid || {};
         var refundInfo = ownedBlk ? this._getDismantleRefundInfo(ownedBlk) : null;
         var tierCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[placed.level || 1] || '#94A3B8';
         var placedUp = ownedBlk ? this._getActionBarUpgradeInfo(ownedBlk, mergeGroups) : null;
+        var isPlacedLocked = !!(ownedBlk && ownedBlk.locked);
 
         bar.classList.remove('is-hidden');
         bar.innerHTML =
           '<div class="block-action-meta">' +
           '<div class="block-action-title">' +
           '<span style="color:' + (spec ? spec.color : '#00F0FF') + '">' + (spec ? spec.label : placed.type) + '</span> ' +
-          '<span style="color:' + tierCol + '">Lv.' + (placed.level || 1) + '</span> · ' +
+          '<span style="color:' + tierCol + '">Lv.' + (placed.level || 1) + '</span>' +
+          (isPlacedLocked ? '<span class="block-lock-tag">🔒已锁定</span>' : '') + ' · ' +
           formatCardStatsHtml(placed.type, stats) +
           '</div>' +
           (affixes.length > 0 ? formatAffixChipsHtml(affixes) : '<div class="block-action-hint">点空格移位，或点其他方块互换</div>') +
           '</div>' +
           '<div class="block-action-btns">' +
           (placedUp ? '<button class="btn-tiny btn-act-upgrade" type="button" data-act-upgrade="1"' + (placedUp.disabled ? ' disabled' : '') + ' title="' + escapeHtml(placedUp.title) + '">' + placedUp.label + '</button>' : '') +
+          (ownedBlk ? '<button class="btn-tiny btn-act-lock' + (isPlacedLocked ? ' is-locked' : '') + '" type="button" data-act-lock="" title="' + (isPlacedLocked ? '点击解锁，允许被消耗或拆解' : '锁定后不会被升阶、转移或拆解误吞') + '">' + (isPlacedLocked ? '🔓 解锁' : '🔒 锁定') + '</button>' : '') +
           '<button class="btn-tiny" type="button" data-act-remove="1">卸下</button>' +
-          (ownedBlk ? '<button class="btn-tiny btn-act-dismantle" type="button" data-act-dismantle="">拆解 (' + refundInfo.summaryText + ')</button>' : '') +
+          (ownedBlk ? '<button class="btn-tiny btn-act-dismantle" type="button" data-act-dismantle=""' + (isPlacedLocked ? ' disabled title="已锁定，请先解锁"' : '') + '>拆解 (' + refundInfo.summaryText + ')</button>' : '') +
           '<button class="btn-tiny" type="button" data-act-clear="1">✕</button>' +
           '</div>';
 
@@ -17186,7 +17837,15 @@ window.CoreGrid = window.CoreGrid || {};
           placedUpBtn.addEventListener('click', function () {
             ns.Audio.unlock();
             if (placedUp.kind === 'unique') self.mergeUniqueBlock(placedUp.blockId);
-            else self.mergeBlocks(placedUp.type, placedUp.level);
+            else self.mergeBlocks(placedUp.type, placedUp.level, { preferredBlockId: ownedBlk ? ownedBlk.id : null });
+          });
+        }
+        var pLockBtn = bar.querySelector('[data-act-lock]');
+        if (pLockBtn && ownedBlk) {
+          pLockBtn.dataset.actLock = ownedBlk.id;
+          pLockBtn.addEventListener('click', function () {
+            ns.Audio.unlock();
+            self.toggleBlockLock(this.dataset.actLock);
           });
         }
         var rmBtn = bar.querySelector('[data-act-remove]');
@@ -17226,6 +17885,7 @@ window.CoreGrid = window.CoreGrid || {};
         var iRefund = this._getDismantleRefundInfo(idleBlk);
         var iTierCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[idleBlk.level || 1] || '#94A3B8';
         var idleUp = this._getActionBarUpgradeInfo(idleBlk, mergeGroups);
+        var isIdleLocked = !!idleBlk.locked;
 
         var ship = this._getActiveShip();
         var bp = ship.getBlueprint();
@@ -17252,7 +17912,8 @@ window.CoreGrid = window.CoreGrid || {};
           '<div class="block-action-meta">' +
           '<div class="block-action-title">' +
           '<span style="color:' + (iSpec ? iSpec.color : '#00F0FF') + '">' + (iSpec ? iSpec.label : idleBlk.type) + '</span> ' +
-          '<span style="color:' + iTierCol + '">Lv.' + (idleBlk.level || 1) + '</span> · ' +
+          '<span style="color:' + iTierCol + '">Lv.' + (idleBlk.level || 1) + '</span>' +
+          (isIdleLocked ? '<span class="block-lock-tag">🔒已锁定</span>' : '') + ' · ' +
           formatCardStatsHtml(idleBlk.type, iStats) +
           '</div>' +
           (iAffixes.length > 0 ? formatAffixChipsHtml(iAffixes) : '<div class="block-action-hint">点「一键装入」或点蓝图 + 格拼装</div>') +
@@ -17260,7 +17921,8 @@ window.CoreGrid = window.CoreGrid || {};
           '<div class="block-action-btns">' +
           '<button class="btn-tiny btn-act-place" type="button" data-act-autoplace="1"' + (bestSlot ? '' : ' disabled') + '>' + (bestSlot ? '一键装入' : '已满格') + '</button>' +
           (idleUp ? '<button class="btn-tiny btn-act-upgrade" type="button" data-act-upgrade="1"' + (idleUp.disabled ? ' disabled' : '') + ' title="' + escapeHtml(idleUp.title) + '">' + idleUp.label + '</button>' : '') +
-          '<button class="btn-tiny btn-act-dismantle" type="button" data-act-dismantle="">拆解 (' + iRefund.summaryText + ')</button>' +
+          '<button class="btn-tiny btn-act-lock' + (isIdleLocked ? ' is-locked' : '') + '" type="button" data-act-lock="" title="' + (isIdleLocked ? '点击解锁，允许被消耗或拆解' : '锁定后不会被升阶、转移或拆解误吞') + '">' + (isIdleLocked ? '🔓 解锁' : '🔒 锁定') + '</button>' +
+          '<button class="btn-tiny btn-act-dismantle" type="button" data-act-dismantle=""' + (isIdleLocked ? ' disabled title="已锁定，请先解锁"' : '') + '>拆解 (' + iRefund.summaryText + ')</button>' +
           '<button class="btn-tiny" type="button" data-act-clear="1">✕</button>' +
           '</div>';
 
@@ -17276,7 +17938,15 @@ window.CoreGrid = window.CoreGrid || {};
           idleUpBtn.addEventListener('click', function () {
             ns.Audio.unlock();
             if (idleUp.kind === 'unique') self.mergeUniqueBlock(idleUp.blockId);
-            else self.mergeBlocks(idleUp.type, idleUp.level);
+            else self.mergeBlocks(idleUp.type, idleUp.level, { preferredBlockId: idleBlk.id });
+          });
+        }
+        var iLockBtn = bar.querySelector('[data-act-lock]');
+        if (iLockBtn) {
+          iLockBtn.dataset.actLock = idleBlk.id;
+          iLockBtn.addEventListener('click', function () {
+            ns.Audio.unlock();
+            self.toggleBlockLock(this.dataset.actLock);
           });
         }
         var iDisBtn = bar.querySelector('[data-act-dismantle]');
@@ -17309,6 +17979,9 @@ window.CoreGrid = window.CoreGrid || {};
     }
     if (this.uniqueMergeState && this.dom.overlayUniqueMerge && !this.dom.overlayUniqueMerge.classList.contains('is-hidden')) {
       this._renderUniqueMergePicker();
+    }
+    if (this.normalMergeState && this.dom.overlayNormalMerge && !this.dom.overlayNormalMerge.classList.contains('is-hidden')) {
+      this._renderNormalMergePicker();
     }
     if (this.transferState && this.dom.overlayAffixTransfer && !this.dom.overlayAffixTransfer.classList.contains('is-hidden')) {
       this._renderAffixTransferModal();
@@ -17662,12 +18335,13 @@ window.CoreGrid = window.CoreGrid || {};
           var pStats = ns.CONFIG.getBlockStats(placed.type, lv, affixes);
           var isCore = placed.type === 'core';
           var isUnique = ns.CONFIG.isUniqueBlock(placed.type);
+          var isLocked = !isCore && !!(ownedBlk && ownedBlk.locked);
           var isSelPlaced = !isCore && this.selectedPlacedKey === key;
           var tierCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[lv] || '#94A3B8';
           var topAffixSpec = ns.CONFIG.getTopAffixTierSpec(affixes);
 
           gridHtml +=
-            '<div class="grid-cell is-filled' + (isCore ? ' is-core' : '') + (isUnique ? ' is-unique' : '') + (affixes.length > 0 ? ' has-affix' : '') + (isSelPlaced ? ' is-selected' : '') + '" ' +
+            '<div class="grid-cell is-filled' + (isCore ? ' is-core' : '') + (isUnique ? ' is-unique' : '') + (isLocked ? ' is-locked' : '') + (affixes.length > 0 ? ' has-affix' : '') + (isSelPlaced ? ' is-selected' : '') + '" ' +
             'data-gx="' + gx + '" data-gy="' + gy + '" ' +
             'data-type="' + placed.type + '" data-level="' + lv + '" ' +
             'style="--cell-color:' + pSpec.color + ';background:' + pSpec.fill + (topAffixSpec ? ';--affix-top-color:' + topAffixSpec.color : '') + '">' +
@@ -17675,6 +18349,7 @@ window.CoreGrid = window.CoreGrid || {};
             '<span class="cell-label">' + (isUnique ? '★' : '') + getTileLabel(placed.type, pSpec) + '</span>' +
             '<span class="cell-sub">' + formatCellSubHtml(placed.type, pStats) + '</span>' +
             formatAffixDotsHtml(affixes) +
+            (isLocked ? '<span class="cell-lock" title="已锁定">🔒</span>' : '') +
             '</div>';
         } else {
           var adj = this._hasAdjacentPlaced(map, gx, gy);
@@ -17809,7 +18484,7 @@ window.CoreGrid = window.CoreGrid || {};
       if (grp.canMergeNow) {
         readyChipsHtml += nChipHtml;
         readyCount += 1;
-        var builtCtx = this._buildNormalMergeContext(grp.type, grp.level);
+        var builtCtx = this._buildNormalMergeContext(grp.type, grp.level, { plainOnly: true });
         if (builtCtx.ok && builtCtx.ctx.candidateAffixes.length <= maxAffixes) {
           batchNormalCount += 1;
         }
@@ -17822,7 +18497,7 @@ window.CoreGrid = window.CoreGrid || {};
     var mergeBarHtml = '';
     if (readyCount > 0 || blockedCount > 0) {
       var batchBtnHtml = batchNormalCount >= 2
-        ? '<button class="merge-chip merge-chip-batch" type="button" data-merge-batch="1" title="自动完成所有无需挑选词条的普通方块 ' + mergeCount + ' 合 1">⚡ 一键合成普通块 (' + batchNormalCount + ')</button>'
+        ? '<button class="merge-chip merge-chip-batch" type="button" data-merge-batch="1" title="仅自动完成纯白板（未锁定）普通方块 ' + mergeCount + ' 合 1，含词缀与已锁定方块将自动跳过">⚡ 一键合白板 (' + batchNormalCount + ')</button>'
         : '';
       var toggleBlockedHtml = blockedCount > 0
         ? '<button class="merge-toggle-blocked" type="button" data-toggle-blocked-merges="1">未就绪 (' + blockedCount + ') ' + (this.showBlockedMerges ? '▾' : '▸') + '</button>'
@@ -17897,16 +18572,18 @@ window.CoreGrid = window.CoreGrid || {};
         var iStats = ns.CONFIG.getBlockStats(item.type, item.level, itemAffixes);
         var tierCol = ns.CONFIG.BLOCK_TIERS.TIER_COLORS[item.level] || '#94A3B8';
         var isSel = this.selectedBlockId === item.id;
+        var isLocked = !!item.locked;
         var topItemAffixSpec = ns.CONFIG.getTopAffixTierSpec(itemAffixes);
 
         trayHtml +=
-          '<div class="rack-block' + (isUniq ? ' is-unique' : '') + (itemAffixes.length > 0 ? ' has-affix' : '') + (isSel ? ' is-selected' : '') + '" ' +
+          '<div class="rack-block' + (isUniq ? ' is-unique' : '') + (isLocked ? ' is-locked' : '') + (itemAffixes.length > 0 ? ' has-affix' : '') + (isSel ? ' is-selected' : '') + '" ' +
           'data-type="' + item.type + '" data-level="' + item.level + '" ' +
           'style="--mod-color:' + spec.color + ';--mod-fill:' + spec.fill + (topItemAffixSpec ? ';--affix-top-color:' + topItemAffixSpec.color : '') + '">' +
           (item.level > 1 ? '<span class="cell-lv" style="color:' + tierCol + '">L' + item.level + '</span>' : '') +
           '<span class="cell-label">' + (isUniq ? '★' : '') + getTileLabel(item.type, spec) + '</span>' +
           '<span class="cell-sub">' + formatCellSubHtml(item.type, iStats) + '</span>' +
           formatAffixDotsHtml(itemAffixes) +
+          (isLocked ? '<span class="cell-lock" title="已锁定">🔒</span>' : '') +
           '</div>';
       }
     }
