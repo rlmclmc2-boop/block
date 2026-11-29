@@ -77,7 +77,9 @@ body {
 
 .hud-top-left {
   left: 18px;
+  right: 260px;
   flex-wrap: wrap;
+  align-items: flex-start;
 }
 
 .hud-top-right {
@@ -109,6 +111,58 @@ body {
   color: var(--muted);
   text-transform: uppercase;
   margin-bottom: 4px;
+}
+
+.hud-label--row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hud-label--sub {
+  margin-top: 6px;
+  margin-bottom: 3px;
+  font-size: 9.5px;
+}
+
+.hud-core-alert {
+  font-size: 10px;
+  font-weight: 700;
+  color: #fff;
+  background: #ff2a5f;
+  padding: 1px 6px;
+  letter-spacing: 0.08em;
+  animation: coreAlertBlink 0.7s ease-in-out infinite;
+}
+
+#hud-core-card {
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+#hud-core-card.is-warn {
+  border-color: rgba(255, 184, 0, 0.78);
+  box-shadow: 0 0 14px rgba(255, 184, 0, 0.18);
+}
+
+#hud-core-card.is-critical {
+  border-color: #ff2a5f;
+  background: rgba(38, 8, 18, 0.9);
+  animation: coreDangerPulse 0.85s ease-in-out infinite;
+}
+
+@keyframes coreDangerPulse {
+  0%, 100% {
+    box-shadow: 0 0 10px rgba(255, 42, 95, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 24px rgba(255, 42, 95, 0.72);
+  }
+}
+
+@keyframes coreAlertBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
 }
 
 .hud-value {
@@ -175,6 +229,10 @@ body {
   overflow: hidden;
 }
 
+.hp-track--slim {
+  height: 4px;
+}
+
 .hp-fill {
   height: 100%;
   width: 100%;
@@ -183,6 +241,18 @@ body {
 }
 
 .hp-fill.is-low {
+  background: linear-gradient(90deg, #ff2a5f, #ff6b8b);
+}
+
+.hp-fill--hull {
+  background: linear-gradient(90deg, #10b981, var(--emerald));
+}
+
+.hp-fill--hull.is-warn {
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+}
+
+.hp-fill--hull.is-low {
   background: linear-gradient(90deg, #ff2a5f, #ff6b8b);
 }
 
@@ -197,8 +267,125 @@ body {
   text-align: right;
 }
 
+.hp-text--hull {
+  font-size: 11px;
+  color: var(--emerald);
+}
+
+.hp-text--hull.is-warn {
+  color: var(--amber);
+}
+
+.hp-text--hull.is-low {
+  color: #ff5e84;
+}
+
 .hp-text--amber {
   color: var(--amber);
+}
+
+.hud-loot-escort {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: rgba(18, 14, 6, 0.84);
+  border: 1px solid rgba(250, 204, 21, 0.48);
+  backdrop-filter: blur(8px);
+  padding: 6px 12px;
+  max-width: 680px;
+}
+
+.hud-loot-escort.is-hidden {
+  display: none;
+}
+
+.hud-loot-title {
+  font-size: 10px;
+  font-weight: 700;
+  color: #facc15;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.hud-loot-slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.loot-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 88px;
+  padding: 4px 8px;
+  background: rgba(5, 8, 17, 0.85);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+}
+
+.loot-chip-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fef08a;
+}
+
+.loot-chip-hp-num {
+  font-size: 10px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.loot-chip-hp {
+  width: 100%;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.loot-chip-hp-fill {
+  height: 100%;
+  background: #facc15;
+  transition: width 0.12s ease-out;
+}
+
+.loot-chip.is-danger {
+  border-color: #ff2a5f;
+  background: rgba(45, 10, 20, 0.9);
+  animation: coreAlertBlink 0.7s ease-in-out infinite;
+}
+
+.loot-chip.is-danger .loot-chip-hp-fill {
+  background: #ff2a5f;
+}
+
+.loot-chip.is-danger .loot-chip-hp-num {
+  color: #ff8fa8;
+}
+
+.loot-chip.is-lost {
+  border-color: rgba(255, 42, 95, 0.45);
+  background: rgba(26, 8, 14, 0.75);
+  opacity: 0.72;
+}
+
+.loot-chip.is-lost .loot-chip-top {
+  color: #ff6b8b;
+  text-decoration: line-through;
+}
+
+.loot-chip.is-lost .loot-chip-hp-num {
+  color: #ff2a5f;
+  text-decoration: none;
+}
+
+.loot-chip.is-lost .loot-chip-hp-fill {
+  width: 0% !important;
 }
 
 .hud-btn {
@@ -622,90 +809,6 @@ body {
   background: rgba(0, 240, 255, 0.1);
 }
 
-.rack-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 10px;
-  max-height: 290px;
-  overflow-y: auto;
-  padding-right: 4px;
-}
-
-.rack-grid::-webkit-scrollbar {
-  width: 5px;
-}
-
-.rack-grid::-webkit-scrollbar-thumb {
-  background: rgba(0, 240, 255, 0.28);
-}
-
-.rack-card {
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(10, 18, 34, 0.78);
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.rack-card-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-}
-
-.rack-card-info {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  min-width: 0;
-}
-
-.rack-card-title {
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.rack-card-stats {
-  font-size: 11px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.btn-craft-mini {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 700;
-  padding: 5px 10px;
-  flex-shrink: 0;
-  cursor: pointer;
-  border: 1px solid rgba(255, 184, 0, 0.55);
-  background: rgba(255, 184, 0, 0.08);
-  color: var(--amber);
-  white-space: nowrap;
-}
-
-.btn-craft-mini:hover:not(:disabled) {
-  background: rgba(255, 184, 0, 0.22);
-}
-
-.btn-craft-mini:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-.rack-blocks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-height: 32px;
-  padding-top: 2px;
-  align-items: center;
-}
-
 .rack-empty {
   font-size: 11px;
   color: rgba(124, 141, 166, 0.55);
@@ -951,44 +1054,6 @@ body {
 
 .rack-block.is-dragging-source {
   opacity: 0.32;
-}
-
-.rack-merge-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  padding-top: 6px;
-  border-top: 1px dashed rgba(0, 255, 157, 0.25);
-  font-size: 11px;
-}
-
-.rack-merge-info {
-  color: var(--text);
-}
-
-.btn-merge {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 700;
-  padding: 3px 9px;
-  cursor: pointer;
-  border: 1px solid var(--emerald);
-  background: rgba(0, 255, 157, 0.14);
-  color: var(--emerald);
-  white-space: nowrap;
-}
-
-.btn-merge:hover:not(:disabled) {
-  background: rgba(0, 255, 157, 0.28);
-}
-
-.btn-merge:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-  border-color: rgba(255, 255, 255, 0.2);
-  color: var(--muted);
-  background: transparent;
 }
 
 .rack-locked-row {
@@ -1328,9 +1393,6 @@ body {
   .hangar-top-stats {
     width: 100%;
     grid-template-columns: repeat(2, 1fr);
-  }
-  .rack-grid {
-    grid-template-columns: 1fr;
   }
   .hangar-sector-tabs {
     grid-template-columns: repeat(3, 1fr);
@@ -2125,11 +2187,6 @@ body {
   box-shadow: inset 0 0 0 1px rgba(74, 222, 128, 0.45);
 }
 
-.rack-card--unique {
-  border-color: rgba(250, 204, 21, 0.55);
-  background: linear-gradient(135deg, rgba(250, 204, 21, 0.08), rgba(11, 22, 40, 0.88));
-}
-
 .rack-unique-badge {
   font-size: 9.5px;
   font-weight: 700;
@@ -2169,6 +2226,26 @@ body {
   color: #FACC15;
   margin-bottom: 6px;
   letter-spacing: 0.06em;
+}
+
+.settle-lost-drops {
+  margin-bottom: 16px;
+  border: 1px solid rgba(255, 42, 95, 0.45);
+  background: rgba(255, 42, 95, 0.08);
+  padding: 10px 12px;
+}
+
+.settle-lost-drops-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #FF5E84;
+  margin-bottom: 6px;
+  letter-spacing: 0.06em;
+}
+
+.settle-drop-item--lost {
+  border-left: 2px solid #FF2A5F;
+  opacity: 0.85;
 }
 
 .settle-real-drops-list {
@@ -2378,7 +2455,7 @@ body {
   text-shadow: none;
 }
 
-.btn-craft-mini .cfg-num,
+.craft-chip .cfg-num,
 .btn-forge-upgrade .cfg-num {
   font-size: inherit;
   text-shadow: none;
@@ -2963,6 +3040,21 @@ body {
     padding: 6px 6px;
     font-size: 10.5px;
   }
+  .hud-loot-escort {
+    grid-column: 1 / -1;
+    padding: 4px 6px;
+    gap: 4px;
+  }
+  .hud-loot-title {
+    font-size: 9px;
+  }
+  .loot-chip {
+    min-width: 72px;
+    padding: 3px 6px;
+  }
+  .loot-chip-top {
+    font-size: 9.5px;
+  }
   .boss-hud {
     top: auto;
     bottom: 128px;
@@ -2993,8 +3085,8 @@ body {
   .btn-tiny,
   .btn-help,
   .btn-fac,
-  .btn-craft-mini,
-  .btn-merge {
+  .craft-chip,
+  .merge-chip {
     min-height: 30px;
   }
 }
@@ -3123,13 +3215,23 @@ body {
   <!-- Combat HUD -->
   <div id="hud-root" class="hud is-hidden">
     <div class="hud-top-left">
-      <div class="hud-card hud-card--wide">
-        <div class="hud-label">CORE HP // 核心耐久</div>
+      <div id="hud-core-card" class="hud-card hud-card--wide">
+        <div class="hud-label hud-label--row">
+          <span>CORE HP // 核心耐久</span>
+          <span id="hud-core-alert" class="hud-core-alert is-hidden">⚠ 危急</span>
+        </div>
         <div class="hp-row">
           <div class="hp-track">
             <div id="hud-hp-bar" class="hp-fill"></div>
           </div>
           <span id="hud-hp-text" class="hp-text">120 / 120</span>
+        </div>
+        <div class="hud-label hud-label--sub">HULL // 整舰耐久</div>
+        <div class="hp-row">
+          <div class="hp-track hp-track--slim">
+            <div id="hud-hull-bar" class="hp-fill hp-fill--hull"></div>
+          </div>
+          <span id="hud-hull-text" class="hp-text hp-text--hull">0 / 0</span>
         </div>
       </div>
       <div class="hud-card">
@@ -3149,6 +3251,10 @@ body {
       <div class="hud-card">
         <div class="hud-label">STAGE // 关卡目标</div>
         <div id="hud-sector" class="hud-value">1-1 · 精英 0/2</div>
+      </div>
+      <div id="hud-loot-escort" class="hud-loot-escort is-hidden">
+        <div class="hud-loot-title">✦ 护送战利品 · 毁即永久丢失</div>
+        <div id="hud-loot-slots" class="hud-loot-slots"></div>
       </div>
     </div>
 
@@ -3324,6 +3430,10 @@ body {
       <div id="settle-real-drops-box" class="settle-real-drops is-hidden">
         <div class="settle-real-drops-title">✦ 永久带回真实方块</div>
         <div id="settle-real-drops-list" class="settle-real-drops-list"></div>
+      </div>
+      <div id="settle-lost-drops-box" class="settle-lost-drops is-hidden">
+        <div class="settle-lost-drops-title">✕ 途中损毁战利品（永久丢失）</div>
+        <div id="settle-lost-drops-list" class="settle-real-drops-list"></div>
       </div>
       <div class="actions">
         <button id="btn-back-hangar" class="btn-primary" type="button" style="width:100%">返回太空港 // HANGAR</button>
@@ -3666,19 +3776,19 @@ window.GAME_BALANCE_TABLE = {
       "volleyCount": 2
     },
     "drone": {
-      "hp": 75,
+      "hp": 78,
       "scrapCap": 2,
       "range": 440,
       "fireRate": 0,
       "damage": 14,
       "projSpeed": 760,
       "piercing": 0,
-      "maxDrones": 2,
-      "droneRespawnSec": 4.5,
-      "droneHp": 38,
-      "droneFireRate": 2.1,
-      "droneRange": 300,
-      "droneSpeed": 210
+      "maxDrones": 3,
+      "droneRespawnSec": 3.5,
+      "droneHp": 56,
+      "droneFireRate": 2,
+      "droneRange": 320,
+      "droneSpeed": 240
     },
     "repair": {
       "hp": 145,
@@ -4367,22 +4477,22 @@ window.CoreGrid = window.CoreGrid || {};
         label: '蜂群无人机坞',
         color: '#38BDF8',
         fill: '#081D2B',
-        hp: 75,
+        hp: 78,
         scrapCap: 2,
         range: 440,
         fireRate: 0,
         damage: 14,
         projSpeed: 760,
         piercing: 0,
-        maxDrones: 2,
-        droneRespawnSec: 4.5,
-        droneHp: 38,
-        droneFireRate: 2.1,
-        droneRange: 300,
-        droneSpeed: 210,
+        maxDrones: 3,
+        droneRespawnSec: 3.5,
+        droneHp: 56,
+        droneFireRate: 2.0,
+        droneRange: 320,
+        droneSpeed: 240,
         dropOnly: true,
         isUnique: true,
-        desc: '限定唯一武装 · 释放单方块自律炮台无人机协同游弋锁敌开火'
+        desc: '限定唯一武装 · 释放单方块自律炮台无人机协同护航、锁敌开火并拦截敌弹'
       },
       repair: {
         id: 'repair',
@@ -5860,7 +5970,7 @@ window.CoreGrid = window.CoreGrid || {};
       return '限定唯一武装 · 每次齐射 ' + fmt(spec.volleyCount) + ' 发追踪导弹绕过前排轰击核心并造成半径 ' + fmt(spec.splashRadius) + ' 溅射伤害（' + fmt(spec.splashDamage) + '）';
     }
     if (type === 'drone') {
-      return '限定唯一武装 · 最多释放 ' + fmt(spec.maxDrones) + ' 架自律炮台无人机（每 ' + fmt(spec.droneRespawnSec) + 's 再造）协同游弋锁敌开火';
+      return '限定唯一武装 · 最多释放 ' + fmt(spec.maxDrones) + ' 架自律炮台无人机（每 ' + fmt(spec.droneRespawnSec) + 's 再造）协同护航、锁敌开火并拦截敌弹';
     }
     if (type === 'repair') {
       return '限定唯一武装 · 每 ' + fmt(spec.repairInterval) + ' 秒为上下左右相邻 4 格己方方块恢复 ' + fmt(spec.repairRate) + ' 耐久';
@@ -6248,6 +6358,53 @@ window.CoreGrid = window.CoreGrid || {};
       this._tone('square', 150, 85, 0.13, 0.05);
     },
 
+    playCoreDanger: function () {
+      if (!this._canPlay('coreDanger', 1050)) return;
+      try {
+        var ctx = this.ctx;
+        var t = ctx.currentTime;
+        for (var i = 0; i < 2; i++) {
+          var osc = ctx.createOscillator();
+          var gain = ctx.createGain();
+          osc.type = i === 0 ? 'sine' : 'triangle';
+          osc.frequency.setValueAtTime(115, t + i * 0.16);
+          osc.frequency.exponentialRampToValueAtTime(90, t + i * 0.16 + 0.12);
+          gain.gain.setValueAtTime(0.045, t + i * 0.16);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + i * 0.16 + 0.13);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(t + i * 0.16);
+          osc.stop(t + i * 0.16 + 0.14);
+        }
+      } catch (e) {}
+    },
+
+    playRealDropHit: function () {
+      if (!this._canPlay('realHit', 360)) return;
+      this._tone('triangle', 940, 620, 0.12, 0.05);
+    },
+
+    playRealDropLost: function () {
+      if (!this._canPlay('realLost', 180)) return;
+      try {
+        var ctx = this.ctx;
+        var t = ctx.currentTime;
+        var freqs = [660, 440, 260, 140];
+        for (var i = 0; i < freqs.length; i++) {
+          var osc = ctx.createOscillator();
+          var gain = ctx.createGain();
+          osc.type = i < 2 ? 'triangle' : 'sawtooth';
+          osc.frequency.setValueAtTime(freqs[i], t + i * 0.065);
+          gain.gain.setValueAtTime(0.06, t + i * 0.065);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + i * 0.065 + 0.16);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(t + i * 0.065);
+          osc.stop(t + i * 0.065 + 0.17);
+        }
+      } catch (e) {}
+    },
+
     playBossAlert: function () {
       if (!this._canPlay('bossAlert', 500)) return;
       try {
@@ -6393,7 +6550,8 @@ window.CoreGrid = window.CoreGrid || {};
       level: stats.level,
       isTemp: !!isTemp,
       isRealDrop: !!options.isRealDrop,
-      isUnique: !!spec.isUnique,
+      isUnique: !!(options.isUnique || spec.isUnique),
+      realDropId: options.realDropId || 0,
       scrapTier: options.scrapTier || 1,
       affixes: affixes,
       hp: stats.hp,
@@ -6451,6 +6609,8 @@ window.CoreGrid = window.CoreGrid || {};
     this.primaryTarget = null;
     this.tempBlockCount = 0;
     this.realDropCount = 0;
+    this._nextRealDropId = 1;
+    this.realDropLedger = [];
     this.savedSafeScrap = 0;
 
     var list = Array.isArray(blueprint) && blueprint.length > 0
@@ -6472,6 +6632,7 @@ window.CoreGrid = window.CoreGrid || {};
     }
     this._syncCoreLevel();
     this.initialBlockCount = this.blocks.size;
+    this.initialTotalMaxHp = this.getTotalMaxHp();
   }
 
   Player.prototype._syncCoreLevel = function () {
@@ -6596,15 +6757,63 @@ window.CoreGrid = window.CoreGrid || {};
     }
     var slot = this.pickInnerAttachSlot();
     if (!slot) return null;
+    var realDropId = this._nextRealDropId++;
     var blk = createBlockData(slot.gx, slot.gy, dropData.type, false, dropData.level || 1, {
       isRealDrop: true,
+      isUnique: !!dropData.isUnique,
+      realDropId: realDropId,
       scrapTier: dropData.scrapTier || 1,
       affixes: dropData.affixes || []
     });
     this.blocks.set(blk.key, blk);
     this.realDropCount += 1;
+    this.realDropLedger.push({
+      id: realDropId,
+      type: blk.type,
+      level: blk.level,
+      isUnique: blk.isUnique,
+      affixes: Array.isArray(blk.affixes) ? blk.affixes.slice() : [],
+      blockKey: blk.key,
+      status: 'alive'
+    });
     this._syncCoreLevel();
     return { blk: blk, pos: this.getWorldPos(blk.gx, blk.gy) };
+  };
+
+  Player.prototype.getTotalHp = function () {
+    var sum = 0;
+    this.blocks.forEach(function (blk) {
+      sum += Math.max(0, blk.hp);
+    });
+    return sum;
+  };
+
+  Player.prototype.getTotalMaxHp = function () {
+    var sum = 0;
+    this.blocks.forEach(function (blk) {
+      sum += blk.maxHp || 0;
+    });
+    return sum;
+  };
+
+  Player.prototype.getHullIntegrity = function () {
+    var cur = this.getTotalHp();
+    var aliveMax = this.getTotalMaxHp();
+    var refMax = Math.max(1, aliveMax, this.initialTotalMaxHp || 1);
+    return {
+      cur: cur,
+      max: refMax,
+      aliveMax: aliveMax,
+      ratio: Math.max(0, Math.min(1, cur / refMax))
+    };
+  };
+
+  Player.prototype.getSurvivingRealDropCount = function () {
+    var count = 0;
+    this.blocks.forEach(function (blk) {
+      if (blk.isRealDrop) count += 1;
+    });
+    return count;
   };
 
   Player.prototype.getTempBlockCount = function () {
@@ -6692,9 +6901,9 @@ window.CoreGrid = window.CoreGrid || {};
 
   Player.prototype.removeBlock = function (gx, gy) {
     var key = gridKey(gx, gy);
-    if (key === '0,0') return { detachedBlocks: [], lostScrap: 0 };
+    if (key === '0,0') return { detachedBlocks: [], lostScrap: 0, savedScrap: 0, lostRealDrops: [] };
     var removed = this.blocks.get(key);
-    if (!removed) return { detachedBlocks: [], lostScrap: 0 };
+    if (!removed) return { detachedBlocks: [], lostScrap: 0, savedScrap: 0, lostRealDrops: [] };
 
     this.blocks.delete(key);
     var detached = [removed];
@@ -6734,6 +6943,7 @@ window.CoreGrid = window.CoreGrid || {};
       : 0.25;
     var rawLostScrap = 0;
     var savedScrap = 0;
+    var lostRealDrops = [];
     for (var m = 0; m < detached.length; m++) {
       var dBlk = detached[m];
       if (dBlk.storedScrap > 0) {
@@ -6743,9 +6953,30 @@ window.CoreGrid = window.CoreGrid || {};
         savedScrap += keep;
         rawLostScrap += (dBlk.storedScrap - keep);
       }
+      if (dBlk.isRealDrop) {
+        lostRealDrops.push({
+          id: dBlk.realDropId,
+          type: dBlk.type,
+          level: dBlk.level,
+          isUnique: !!dBlk.isUnique,
+          affixes: Array.isArray(dBlk.affixes) ? dBlk.affixes.slice() : [],
+          pos: this.getWorldPos(dBlk.gx, dBlk.gy)
+        });
+        for (var li = 0; li < this.realDropLedger.length; li++) {
+          if (this.realDropLedger[li].id === dBlk.realDropId) {
+            this.realDropLedger[li].status = 'lost';
+            break;
+          }
+        }
+      }
     }
 
-    return { detachedBlocks: detached, lostScrap: rawLostScrap, savedScrap: savedScrap };
+    return {
+      detachedBlocks: detached,
+      lostScrap: rawLostScrap,
+      savedScrap: savedScrap,
+      lostRealDrops: lostRealDrops
+    };
   };
 
   Player.prototype.getBoundingRadius = function () {
@@ -6995,6 +7226,7 @@ window.CoreGrid = window.CoreGrid || {};
     this.splashRadius = opts.splashRadius || 0;
     this.splashDamage = opts.splashDamage || 0;
     this.sourceBlock = opts.sourceBlock || null;
+    this.sourceDrone = opts.sourceDrone || null;
     this.isCrit = !!opts.isCrit;
     this.trail = [{ x: opts.x, y: opts.y }];
     this.smokeTimer = 0;
@@ -7006,12 +7238,12 @@ window.CoreGrid = window.CoreGrid || {};
     this.y = opts.y;
     this.vx = opts.vx || 0;
     this.vy = opts.vy || 0;
-    this.hp = opts.hp || 38;
+    this.hp = opts.hp || 56;
     this.maxHp = this.hp;
     this.damage = opts.damage || 14;
-    this.fireRate = opts.fireRate || 2.1;
-    this.range = opts.range || 300;
-    this.speed = opts.speed || 210;
+    this.fireRate = opts.fireRate || 2.0;
+    this.range = opts.range || 320;
+    this.speed = opts.speed || 240;
     this.projSpeed = opts.projSpeed || 760;
     this.fromPlayer = !!opts.fromPlayer;
     this.ownerEnemy = opts.ownerEnemy || null;
@@ -7019,11 +7251,14 @@ window.CoreGrid = window.CoreGrid || {};
     this.sourceBlock = opts.sourceBlock || null;
     this.critChance = opts.critChance || 0;
     this.lifesteal = opts.lifesteal || 0;
+    this.multishot = opts.multishot || 0;
+    this.dmgReduce = opts.dmgReduce || 0;
+    this.piercing = opts.piercing || 0;
     this.turretAngle = Math.random() * Math.PI * 2;
     this.fireCooldown = 0.25 + Math.random() * 0.35;
     this.recoil = 0;
     this.hitFlash = 0;
-    this.orbitAngle = Math.random() * Math.PI * 2;
+    this.orbitAngle = typeof opts.orbitAngle === 'number' ? opts.orbitAngle : (Math.random() * Math.PI * 2);
     this.size = 24;
     this.color = this.fromPlayer ? '#38BDF8' : '#FF2A5F';
     this.fill = this.fromPlayer ? '#081D2B' : '#1B0C16';
@@ -7071,13 +7306,17 @@ window.CoreGrid = window.CoreGrid || {};
     this.isSquare = !!isSquare;
   }
 
-  function FloatingText(x, y, text, color) {
+  function FloatingText(x, y, text, color, opts) {
+    var o = opts || {};
+    var dur = (typeof o.duration === 'number' && o.duration > 0) ? o.duration : 0.95;
     this.x = x;
     this.y = y;
     this.text = text;
     this.color = color;
-    this.life = 0.95;
-    this.maxLife = 0.95;
+    this.bold = !!o.bold;
+    this.scale = (typeof o.scale === 'number' && o.scale > 0) ? o.scale : 1;
+    this.life = dur;
+    this.maxLife = dur;
   }
 
   ns.Entities = {
@@ -7202,6 +7441,7 @@ window.CoreGrid = window.CoreGrid || {};
     this._drawFieldModuleDrops(ctx, state.fieldDrops);
     this._drawPlayerSeams(ctx, state.player);
     this._drawPlayerBlocks(ctx, state.player);
+    this._drawPlayerCombatOverlay(ctx, state.player, state);
     this._drawEnemies(ctx, state.enemies, halfVisW, halfVisH);
     this._drawDrones(ctx, state.drones);
     this._drawRepairPulses(ctx, state.repairPulses);
@@ -7216,6 +7456,7 @@ window.CoreGrid = window.CoreGrid || {};
     ctx.restore();
 
     if (state.mode === 'playing' || state.mode === 'paused') {
+      this._drawDangerVignette(ctx, state);
       if (state.extraction) {
         this._drawExtractionEdgePointer(ctx, state.extraction);
       }
@@ -7529,7 +7770,10 @@ window.CoreGrid = window.CoreGrid || {};
 
         ctx.fillStyle = realCol;
         ctx.font = '700 10px "JetBrains Mono", Consolas, "Microsoft YaHei", sans-serif';
-        ctx.fillText((d.isUnique ? '限定 ' : '真实 ') + spec.label + ' L' + (d.level || 1), 0, -23);
+        ctx.fillText((d.isUnique ? '★限定 ' : '✦带回 ') + spec.label + ' L' + (d.level || 1), 0, -25);
+        ctx.fillStyle = 'rgba(254, 240, 138, 0.9)';
+        ctx.font = '600 9px "JetBrains Mono", Consolas, "Microsoft YaHei", sans-serif';
+        ctx.fillText('带离入库', 0, 22);
       } else {
         ctx.scale(pulse, pulse);
         ctx.strokeStyle = '#00FF9D';
@@ -7810,25 +8054,70 @@ window.CoreGrid = window.CoreGrid || {};
       ctx.fillRect(-barW * 0.5, -half + 2.5, barW * scrapRatio, 2.5);
     }
 
-    // Inner frame (dashed emerald if temp, solid top-tier glow if real drop / unique)
+    // Inner frame (dashed emerald if temp, distinct pulsing escort lock if real drop, subtle glow if normal affixed)
     var hasAffixes = Array.isArray(opt.affixes) && opt.affixes.length > 0;
+    var hpRatio = opt.maxHp > 0 ? Math.max(0, Math.min(1, opt.hp / opt.maxHp)) : 1;
     if (opt.isTemp) {
       ctx.setLineDash([3, 3]);
       ctx.strokeStyle = '#00FF9D';
       ctx.lineWidth = 1.2;
       ctx.strokeRect(-half + 3.5, -half + 3.5, size - 7, size - 7);
       ctx.setLineDash([]);
-    } else if (opt.isUnique || opt.isRealDrop || hasAffixes) {
+    } else if (opt.isRealDrop) {
+      var escortCol = opt.isUnique ? '#FACC15' : this._getTopAffixColor(opt.affixes);
+      var escortPulse = 0.65 + 0.35 * Math.sin(this.time * 6.5);
+      ctx.save();
+      ctx.strokeStyle = escortCol;
+      ctx.globalAlpha = 0.22 * escortPulse;
+      ctx.lineWidth = 4.5;
+      ctx.strokeRect(-half - 1.5, -half - 1.5, size + 3, size + 3);
+      ctx.globalAlpha = 0.92;
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(-half + 2.5, -half + 2.5, size - 5, size - 5);
+
+      var bLen = 7;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-half - 2, -half + bLen); ctx.lineTo(-half - 2, -half - 2); ctx.lineTo(-half + bLen, -half - 2);
+      ctx.moveTo(half - bLen, -half - 2); ctx.lineTo(half + 2, -half - 2); ctx.lineTo(half + 2, -half + bLen);
+      ctx.moveTo(half + 2, half - bLen); ctx.lineTo(half + 2, half + 2); ctx.lineTo(half - bLen, half + 2);
+      ctx.moveTo(-half + bLen, half + 2); ctx.lineTo(-half - 2, half + 2); ctx.lineTo(-half - 2, half - bLen);
+      ctx.stroke();
+
+      if (hpRatio < 0.55) {
+        ctx.strokeStyle = '#FF2A5F';
+        ctx.globalAlpha = 0.45 + 0.55 * Math.sin(this.time * 12);
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-half - 3, -half - 3, size + 6, size + 6);
+      }
+      ctx.restore();
+    } else if (opt.isUnique || hasAffixes) {
       var glowCol = opt.isUnique ? '#FACC15' : this._getTopAffixColor(opt.affixes);
       ctx.strokeStyle = glowCol;
-      ctx.globalAlpha = 0.72;
-      ctx.lineWidth = opt.isUnique ? 1.8 : 1.3;
+      ctx.globalAlpha = 0.62;
+      ctx.lineWidth = opt.isUnique ? 1.8 : 1.2;
       ctx.strokeRect(-half + 3, -half + 3, size - 6, size - 6);
       ctx.globalAlpha = 1;
     } else {
       ctx.strokeStyle = opt.isHostile ? 'rgba(255, 42, 95, 0.28)' : 'rgba(255, 255, 255, 0.08)';
       ctx.lineWidth = 1;
       ctx.strokeRect(-half + 4, -half + 4, size - 8, size - 8);
+    }
+
+    if (!opt.isHostile && hpRatio < 0.45) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(255, 42, 95, 0.16)';
+      ctx.fillRect(-half + 1, -half + 1, size - 2, size - 2);
+      ctx.strokeStyle = 'rgba(255, 94, 132, 0.65)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-half + 5, -half + 7);
+      ctx.lineTo(-half + 13, -half + 16);
+      ctx.lineTo(-half + 8, -half + 23);
+      ctx.moveTo(half - 6, half - 8);
+      ctx.lineTo(half - 14, half - 17);
+      ctx.stroke();
+      ctx.restore();
     }
 
     ctx.strokeStyle = opt.borderColor;
@@ -7838,7 +8127,16 @@ window.CoreGrid = window.CoreGrid || {};
     if (opt.isTemp) {
       ctx.fillStyle = '#00FF9D';
       ctx.fillRect(half - 6, -half + 2, 4, 4);
-    } else if (opt.isUnique || opt.isRealDrop || hasAffixes) {
+    } else if (opt.isRealDrop) {
+      var badgeBg = opt.isUnique ? '#FACC15' : this._getTopAffixColor(opt.affixes);
+      ctx.save();
+      ctx.fillStyle = badgeBg;
+      ctx.font = '700 10px "JetBrains Mono", Consolas, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'top';
+      ctx.fillText(opt.isUnique ? '★' : '✦', half - 2, -half + 1);
+      ctx.restore();
+    } else if (opt.isUnique || hasAffixes) {
       var starCol = opt.isUnique ? '#FACC15' : this._getTopAffixColor(opt.affixes);
       ctx.fillStyle = starCol;
       ctx.fillRect(half - 6, -half + 2, 4, 4);
@@ -7903,13 +8201,21 @@ window.CoreGrid = window.CoreGrid || {};
       ctx.restore();
     }
 
-    if (opt.hp < opt.maxHp) {
-      var ratio = Math.max(0, Math.min(1, opt.hp / opt.maxHp));
+    if (opt.hp < opt.maxHp || (!opt.isHostile && opt.isRealDrop)) {
+      var ratio = Math.max(0, Math.min(1, opt.hp / Math.max(1, opt.maxHp)));
       var hpW = size - 6;
-      ctx.fillStyle = 'rgba(5, 8, 17, 0.85)';
-      ctx.fillRect(-hpW * 0.5, half - 5, hpW, 3);
-      ctx.fillStyle = opt.isHostile ? '#FF2A5F' : opt.borderColor;
-      ctx.fillRect(-hpW * 0.5, half - 5, hpW * ratio, 3);
+      var barH = (!opt.isHostile && opt.isRealDrop) ? 3.5 : 3;
+      var barCol = opt.isHostile
+        ? '#FF2A5F'
+        : ratio <= 0.25
+          ? '#FF2A5F'
+          : ratio <= 0.55
+            ? '#FFB800'
+            : (opt.isRealDrop ? '#FACC15' : opt.borderColor);
+      ctx.fillStyle = 'rgba(5, 8, 17, 0.88)';
+      ctx.fillRect(-hpW * 0.5, half - 5.5, hpW, barH);
+      ctx.fillStyle = barCol;
+      ctx.fillRect(-hpW * 0.5, half - 5.5, hpW * ratio, barH);
     }
 
     ctx.restore();
@@ -8404,13 +8710,166 @@ window.CoreGrid = window.CoreGrid || {};
     ctx.restore();
   };
 
+  Renderer.prototype._drawPlayerCombatOverlay = function (ctx, player, state) {
+    if (!player) return;
+
+    // 1. Attach tethers showing picked-up real loot welding onto the hull
+    var tethers = state && state.attachTethers;
+    if (tethers && tethers.length > 0) {
+      for (var i = 0; i < tethers.length; i++) {
+        var t = tethers[i];
+        var blk = player.blocks.get(t.blkKey);
+        if (!blk) continue;
+        var p2 = player.getWorldPos(blk.gx, blk.gy);
+        var alpha = Math.max(0, Math.min(1, t.life / Math.max(0.01, t.maxLife)));
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.9;
+        ctx.strokeStyle = t.color || '#FACC15';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(t.x1, t.y1);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        var boxHalf = 19 + (1 - alpha) * 14;
+        ctx.strokeRect(p2.x - boxHalf, p2.y - boxHalf, boxHalf * 2, boxHalf * 2);
+        ctx.restore();
+      }
+    }
+
+    // 2. Core dedicated arc HP ring & danger alert
+    var core = player.getCore();
+    var corePos = player.getWorldPos(0, 0);
+    var coreRatio = core && core.maxHp > 0 ? Math.max(0, Math.min(1, core.hp / core.maxHp)) : 0;
+
+    if (core) {
+      var coreColor = coreRatio <= 0.30 ? '#FF2A5F' : (coreRatio <= 0.55 ? '#FFB800' : '#00F0FF');
+      if (coreRatio < 0.999) {
+        ctx.save();
+        ctx.translate(corePos.x, corePos.y);
+        ctx.strokeStyle = 'rgba(5, 8, 17, 0.75)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 24, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = coreColor;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, 24, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * coreRatio);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (coreRatio <= 0.50) {
+        ctx.save();
+        ctx.translate(corePos.x, corePos.y);
+        ctx.rotate(this.time * (coreRatio <= 0.30 ? 3.2 : 1.6));
+        ctx.setLineDash([6, 5]);
+        ctx.strokeStyle = coreRatio <= 0.30
+          ? ('rgba(255, 42, 95, ' + (0.55 + 0.45 * Math.sin(this.time * 10)).toFixed(2) + ')')
+          : 'rgba(255, 184, 0, 0.7)';
+        ctx.lineWidth = coreRatio <= 0.30 ? 2.4 : 1.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, coreRatio <= 0.30 ? 30 + Math.sin(this.time * 10) * 2.5 : 28, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (coreRatio <= 0.30) {
+        var blink = 0.6 + 0.4 * Math.sin(this.time * 10);
+        ctx.save();
+        ctx.globalAlpha = blink;
+        ctx.fillStyle = 'rgba(38, 6, 16, 0.92)';
+        ctx.strokeStyle = '#FF2A5F';
+        ctx.lineWidth = 1.4;
+        ctx.fillRect(corePos.x - 36, corePos.y - 48, 72, 16);
+        ctx.strokeRect(corePos.x - 36, corePos.y - 48, 72, 16);
+        ctx.fillStyle = '#FFE4E6';
+        ctx.font = '700 10px "JetBrains Mono", Consolas, "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('⚠ 核心危急', corePos.x, corePos.y - 40);
+        ctx.restore();
+      }
+    }
+
+    // 3. Whole-ship hull integrity + core dual mini-bar beneath the ship
+    var hull = player.getHullIntegrity ? player.getHullIntegrity() : { ratio: 1 };
+    if (hull.ratio < 0.999 || coreRatio < 0.999) {
+      var boundR = player.getBoundingRadius();
+      var bx = player.x;
+      var by = player.y + boundR + 18;
+      var barW = 76;
+      var hullColor = hull.ratio <= 0.25 ? '#FF2A5F' : (hull.ratio <= 0.50 ? '#FFB800' : '#00FF9D');
+      var cColor = coreRatio <= 0.30 ? '#FF2A5F' : (coreRatio <= 0.55 ? '#FFB800' : '#00F0FF');
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(5, 8, 17, 0.84)';
+      ctx.strokeStyle = coreRatio <= 0.30 ? 'rgba(255, 42, 95, 0.85)' : 'rgba(148, 163, 184, 0.42)';
+      ctx.lineWidth = 1;
+      ctx.fillRect(bx - barW * 0.5 - 3, by - 3, barW + 6, 15);
+      ctx.strokeRect(bx - barW * 0.5 - 3, by - 3, barW + 6, 15);
+
+      // Top bar: Core HP
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+      ctx.fillRect(bx - barW * 0.5, by, barW, 4);
+      ctx.fillStyle = cColor;
+      ctx.fillRect(bx - barW * 0.5, by, barW * coreRatio, 4);
+
+      // Bottom bar: Whole-ship Hull HP
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+      ctx.fillRect(bx - barW * 0.5, by + 6, barW, 3);
+      ctx.fillStyle = hullColor;
+      ctx.fillRect(bx - barW * 0.5, by + 6, barW * hull.ratio, 3);
+      ctx.restore();
+    }
+  };
+
+  Renderer.prototype._drawDangerVignette = function (ctx, state) {
+    var player = state && state.player;
+    if (!player) return;
+    var core = player.getCore();
+    var coreRatio = core && core.maxHp > 0 ? Math.max(0, Math.min(1, core.hp / core.maxHp)) : 0;
+    var hitAlpha = Math.max(0, Math.min(1, state.coreHitFlash || 0)) * 0.34;
+    var lowAlpha = 0;
+    if (coreRatio <= 0.35) {
+      var severity = (0.35 - coreRatio) / 0.35;
+      var pulse = 0.55 + 0.45 * Math.sin(this.time * (coreRatio <= 0.2 ? 9.5 : 6.2));
+      lowAlpha = (0.14 + severity * 0.22) * pulse;
+    }
+    var alpha = Math.min(0.45, Math.max(hitAlpha, lowAlpha));
+    if (alpha <= 0.01) return;
+
+    var w = this.width;
+    var h = this.height;
+    var rOuter = Math.hypot(w * 0.5, h * 0.5);
+    var rInner = Math.min(w, h) * 0.26;
+    var grad = ctx.createRadialGradient(w * 0.5, h * 0.5, rInner, w * 0.5, h * 0.5, rOuter);
+    grad.addColorStop(0, 'rgba(255, 42, 95, 0)');
+    grad.addColorStop(0.65, 'rgba(255, 42, 95, ' + (alpha * 0.35).toFixed(3) + ')');
+    grad.addColorStop(1, 'rgba(255, 24, 72, ' + alpha.toFixed(3) + ')');
+
+    ctx.save();
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  };
+
   Renderer.prototype._drawFloatingTexts = function (ctx, texts) {
     ctx.save();
-    ctx.font = '600 12px "JetBrains Mono", Consolas, "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.strokeStyle = 'rgba(2, 6, 23, 0.88)';
+    ctx.lineJoin = 'round';
     for (var i = 0; i < texts.length; i++) {
       var ft = texts[i];
-      ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+      var fontPx = Math.round((ft.bold ? 13 : 12) * (ft.scale || 1));
+      ctx.font = (ft.bold ? '700 ' : '600 ') + fontPx + 'px "JetBrains Mono", Consolas, "Microsoft YaHei", sans-serif';
+      ctx.lineWidth = ft.bold ? 3.2 : 2.4;
+      ctx.globalAlpha = Math.max(0, Math.min(1, (ft.life / Math.max(0.01, ft.maxLife)) * 1.3));
+      ctx.strokeText(ft.text, ft.x, ft.y);
       ctx.fillStyle = ft.color;
       ctx.fillText(ft.text, ft.x, ft.y);
     }
@@ -8793,7 +9252,7 @@ window.CoreGrid = window.CoreGrid || {};
       if (stats.fireRate > 0 && stats.damage > 0) {
         totalDps += stats.damage * stats.fireRate * (stats.volleyCount || 1);
       } else if (slot.type === 'drone' && stats.droneFireRate > 0 && stats.damage > 0) {
-        totalDps += stats.damage * stats.droneFireRate * (stats.maxDrones || 2);
+        totalDps += stats.damage * stats.droneFireRate * (stats.maxDrones || 3);
       }
       if (slot.type === 'shield' && stats.regenRate > 0) {
         regenPerSec += stats.regenRate * 0.5;
@@ -13150,6 +13609,7 @@ window.CoreGrid = window.CoreGrid || {};
     this.ripples = [];
     this.explosions = [];
     this.floatingTexts = [];
+    this.attachTethers = [];
     this.damageNumbers = this._createDamageNumberPool();
 
     this.elapsed = 0;
@@ -13158,8 +13618,12 @@ window.CoreGrid = window.CoreGrid || {};
     this.lastBroughtScrap = 0;
     this.lastBroughtScrapTier = 1;
     this.lastRealDropsBrought = [];
+    this.lostRealDrops = [];
     this.uniqueModuleSpawnedThisRun = false;
     this.fullWarnCooldown = 0;
+    this.coreHitFlash = 0;
+    this.coreDangerAudioTimer = 0;
+    this.realDropWarnCooldown = 0;
     this.spawnTimer = 0.5;
     this.killsTowardElite = 0;
     this.elitesSpawned = 0;
@@ -13208,10 +13672,16 @@ window.CoreGrid = window.CoreGrid || {};
   Game.prototype._cacheDom = function () {
     this.dom = {
       hudRoot: document.getElementById('hud-root'),
+      hudCoreCard: document.getElementById('hud-core-card'),
+      hudCoreAlert: document.getElementById('hud-core-alert'),
       hudHpBar: document.getElementById('hud-hp-bar'),
       hudHpText: document.getElementById('hud-hp-text'),
+      hudHullBar: document.getElementById('hud-hull-bar'),
+      hudHullText: document.getElementById('hud-hull-text'),
       hudBlocks: document.getElementById('hud-blocks'),
       hudTempBlocks: document.getElementById('hud-temp-blocks'),
+      hudLootEscort: document.getElementById('hud-loot-escort'),
+      hudLootSlots: document.getElementById('hud-loot-slots'),
       hudScrapBar: document.getElementById('hud-scrap-bar'),
       hudScrapText: document.getElementById('hud-scrap-text'),
       hudSector: document.getElementById('hud-sector'),
@@ -13239,6 +13709,8 @@ window.CoreGrid = window.CoreGrid || {};
       settleTime: document.getElementById('settle-time'),
       settleRealDropsBox: document.getElementById('settle-real-drops-box'),
       settleRealDropsList: document.getElementById('settle-real-drops-list'),
+      settleLostDropsBox: document.getElementById('settle-lost-drops-box'),
+      settleLostDropsList: document.getElementById('settle-lost-drops-list'),
 
       btnResume: document.getElementById('btn-resume'),
       btnPauseSettings: document.getElementById('btn-pause-settings'),
@@ -13551,6 +14023,7 @@ window.CoreGrid = window.CoreGrid || {};
     this.ripples = [];
     this.explosions = [];
     this.floatingTexts = [];
+    this.attachTethers = [];
     this._resetDamageNumberPool();
 
     this.elapsed = 0;
@@ -13559,8 +14032,12 @@ window.CoreGrid = window.CoreGrid || {};
     this.lastBroughtScrap = 0;
     this.lastBroughtScrapTier = this.sector.id || 1;
     this.lastRealDropsBrought = [];
+    this.lostRealDrops = [];
     this.uniqueModuleSpawnedThisRun = false;
     this.fullWarnCooldown = 0;
+    this.coreHitFlash = 0;
+    this.coreDangerAudioTimer = 0;
+    this.realDropWarnCooldown = 0;
     this.spawnTimer = 0.45;
     this.killsTowardElite = 0;
     this.elitesSpawned = 0;
@@ -13627,7 +14104,14 @@ window.CoreGrid = window.CoreGrid || {};
     var survivingScrap = this.player.getTotalScrap();
     var savedSafeScrap = this.player.savedSafeScrap || 0;
     var tempCount = this.player.getTempBlockCount();
-    var realDrops = extracted ? this.player.getSurvivingRealDrops() : [];
+    var survivingReal = this.player.getSurvivingRealDrops();
+    var realDrops = extracted ? survivingReal : [];
+    var allLostRealDrops = this.lostRealDrops ? this.lostRealDrops.slice() : [];
+    if (!extracted && survivingReal.length > 0) {
+      for (var si = 0; si < survivingReal.length; si++) {
+        allLostRealDrops.push(survivingReal[si]);
+      }
+    }
     var tempBonus = 0;
     var brought = 0;
 
@@ -13649,6 +14133,7 @@ window.CoreGrid = window.CoreGrid || {};
       savedSafeScrap: savedSafeScrap,
       tempCount: tempCount,
       realDrops: realDrops,
+      lostRealDrops: allLostRealDrops,
       sectorName: this.sector.scrapName || '废料',
       sectorColor: this.sector.scrapColor || '#FFB800',
       kills: this.kills,
@@ -13771,6 +14256,38 @@ window.CoreGrid = window.CoreGrid || {};
         this.dom.settleRealDropsBox.classList.add('is-hidden');
       }
     }
+
+    var lostRealDrops = meta.lostRealDrops || [];
+    if (this.dom.settleLostDropsBox && this.dom.settleLostDropsList) {
+      if (lostRealDrops.length > 0) {
+        this.dom.settleLostDropsBox.classList.remove('is-hidden');
+        this.dom.settleLostDropsList.innerHTML = '';
+        for (var lrd = 0; lrd < lostRealDrops.length; lrd++) {
+          var lItem = lostRealDrops[lrd];
+          var lSpec = ns.CONFIG.BLOCK_TYPES[lItem.type];
+          var lAfParts = [];
+          var lAffixes = Array.isArray(lItem.affixes) ? lItem.affixes : [];
+          for (var lai = 0; lai < lAffixes.length; lai++) {
+            var la = lAffixes[lai];
+            var laDef = ns.CONFIG.getAffixDef(la.id);
+            var laTier = ns.CONFIG.getAffixTierSpec(la.tier);
+            if (laDef) {
+              lAfParts.push('<span style="color:' + laTier.color + '">' + laDef.name + ' +' + f(la.value, 'AFFIXES.value', { pct: true }) + '</span>');
+            }
+          }
+          var lRow = document.createElement('div');
+          lRow.className = 'settle-drop-item settle-drop-item--lost';
+          lRow.innerHTML =
+            '<span class="settle-drop-name" style="color:#FF6B8B">' +
+            (lSpec && lSpec.isUnique ? '★限定 ' : '✦ ') + (lSpec ? lSpec.label : lItem.type) + ' Lv.' + lItem.level +
+            '</span>' +
+            '<span class="settle-drop-affixes">' + (lAfParts.length ? lAfParts.join(' · ') : '无词缀') + '</span>';
+          this.dom.settleLostDropsList.appendChild(lRow);
+        }
+      } else {
+        this.dom.settleLostDropsBox.classList.add('is-hidden');
+      }
+    }
   };
 
   Game.prototype._returnToHangar = function () {
@@ -13797,8 +14314,12 @@ window.CoreGrid = window.CoreGrid || {};
     var blocksAlive = this.player.blocks.size;
     var tempAlive = this.player.getTempBlockCount();
     var maxTemp = ns.CONFIG.FIELD_MODULE.maxTempBlocks;
-    var realDropsCount = this.player.realDropCount || 0;
+    var realDropsCount = this.player.getSurvivingRealDropCount();
     var maxReal = pickNum(ns.CONFIG.FIELD_MODULE.maxRealBlocksPerRun, 3);
+    var hull = this.player.getHullIntegrity();
+    var hullCur = Math.max(0, Math.ceil(hull.cur));
+    var hullMax = Math.max(1, Math.ceil(hull.max));
+    var hullPct = Math.max(0, Math.min(100, Math.round(hull.ratio * 100)));
     var curScrap = this.player.getTotalScrap();
     var capScrap = Math.max(1, this.player.getTotalScrapCap());
     var scrapPct = Math.min(100, Math.round((curScrap / capScrap) * 100));
@@ -13810,6 +14331,27 @@ window.CoreGrid = window.CoreGrid || {};
       this.dom.hudHpBar.style.width = hpPct + '%';
       this.dom.hudHpBar.classList.toggle('is-low', hpPct <= 30);
       this.dom.hudHpText.innerHTML = f(hp, 'BLOCKS.hp') + ' / ' + f(maxHp, 'BLOCKS.hp');
+      if (this.dom.hudCoreCard) {
+        this.dom.hudCoreCard.classList.toggle('is-warn', hpPct > 30 && hpPct <= 50);
+        this.dom.hudCoreCard.classList.toggle('is-critical', hpPct <= 30);
+      }
+      if (this.dom.hudCoreAlert) {
+        this.dom.hudCoreAlert.classList.toggle('is-hidden', hpPct > 30);
+      }
+    }
+    if (force || this.hudCache.hullCur !== hullCur || this.hudCache.hullMax !== hullMax) {
+      this.hudCache.hullCur = hullCur;
+      this.hudCache.hullMax = hullMax;
+      if (this.dom.hudHullBar) {
+        this.dom.hudHullBar.style.width = hullPct + '%';
+        this.dom.hudHullBar.classList.toggle('is-warn', hullPct > 25 && hullPct <= 50);
+        this.dom.hudHullBar.classList.toggle('is-low', hullPct <= 25);
+      }
+      if (this.dom.hudHullText) {
+        this.dom.hudHullText.textContent = hullCur + ' / ' + hullMax;
+        this.dom.hudHullText.classList.toggle('is-warn', hullPct > 25 && hullPct <= 50);
+        this.dom.hudHullText.classList.toggle('is-low', hullPct <= 25);
+      }
     }
     if (force || this.hudCache.blocks !== blocksAlive || this.hudCache.tempAlive !== tempAlive || this.hudCache.realDrops !== realDropsCount || this.hudCache.maxTemp !== maxTemp || this.hudCache.maxReal !== maxReal) {
       this.hudCache.blocks = blocksAlive;
@@ -13821,6 +14363,51 @@ window.CoreGrid = window.CoreGrid || {};
       this.dom.hudTempBlocks.innerHTML =
         '临时 ' + f(this.player.tempBlockCount, 'FIELD_MODULE.maxTempBlocks') + '/' + f(maxTemp, 'FIELD_MODULE.maxTempBlocks') +
         ' · 战利品 ' + f(realDropsCount, 'FIELD_MODULE.maxRealBlocksPerRun') + '/' + f(maxReal, 'FIELD_MODULE.maxRealBlocksPerRun');
+    }
+
+    if (this.dom.hudLootEscort && this.dom.hudLootSlots) {
+      var ledger = this.player.realDropLedger || [];
+      var lootKeyParts = [];
+      for (var li = 0; li < ledger.length; li++) {
+        var entry = ledger[li];
+        var liveBlk = entry.status === 'alive' ? this.player.blocks.get(entry.blockKey) : null;
+        var pct = liveBlk && liveBlk.maxHp > 0 ? Math.max(0, Math.min(100, Math.round((liveBlk.hp / liveBlk.maxHp) * 100))) : 0;
+        lootKeyParts.push(entry.id + ':' + entry.status + ':' + pct);
+      }
+      var lootKey = lootKeyParts.join('|');
+      if (force || this.hudCache.lootKey !== lootKey) {
+        this.hudCache.lootKey = lootKey;
+        if (ledger.length === 0) {
+          this.dom.hudLootEscort.classList.add('is-hidden');
+        } else {
+          this.dom.hudLootEscort.classList.remove('is-hidden');
+          var htmlParts = [];
+          for (var lj = 0; lj < ledger.length; lj++) {
+            var eItem = ledger[lj];
+            var eSpec = ns.CONFIG.BLOCK_TYPES[eItem.type];
+            var eName = (eItem.isUnique ? '★' : '✦') + (eSpec ? eSpec.label : eItem.type);
+            if (eItem.status === 'lost') {
+              htmlParts.push(
+                '<div class="loot-chip is-lost">' +
+                  '<div class="loot-chip-top"><span>' + eName + '</span><span class="loot-chip-hp-num">✕ 已毁</span></div>' +
+                  '<div class="loot-chip-hp"><div class="loot-chip-hp-fill" style="width:0%"></div></div>' +
+                '</div>'
+              );
+            } else {
+              var lBlk = this.player.blocks.get(eItem.blockKey);
+              var lPct = lBlk && lBlk.maxHp > 0 ? Math.max(0, Math.min(100, Math.round((lBlk.hp / lBlk.maxHp) * 100))) : 0;
+              var dangerCls = lPct <= 55 ? ' is-danger' : '';
+              htmlParts.push(
+                '<div class="loot-chip' + dangerCls + '">' +
+                  '<div class="loot-chip-top"><span>' + eName + '</span><span class="loot-chip-hp-num">' + lPct + '%</span></div>' +
+                  '<div class="loot-chip-hp"><div class="loot-chip-hp-fill" style="width:' + lPct + '%"></div></div>' +
+                '</div>'
+              );
+            }
+          }
+          this.dom.hudLootSlots.innerHTML = htmlParts.join('');
+        }
+      }
     }
     var scrapLabel = this.sector.scrapName || '废料';
     var savedSafe = this.player.savedSafeScrap || 0;
@@ -13910,9 +14497,9 @@ window.CoreGrid = window.CoreGrid || {};
     this.ripples.push(new ns.Entities.Ripple(x, y, maxRadius, color, isSquare));
   };
 
-  Game.prototype._pushFloatingText = function (x, y, text, color) {
+  Game.prototype._pushFloatingText = function (x, y, text, color, opts) {
     if (this.floatingTexts.length >= 28) this.floatingTexts.shift();
-    this.floatingTexts.push(new ns.Entities.FloatingText(x, y, text, color));
+    this.floatingTexts.push(new ns.Entities.FloatingText(x, y, text, color, opts));
   };
 
   Game.prototype._createDamageNumberPool = function () {
@@ -14361,22 +14948,28 @@ window.CoreGrid = window.CoreGrid || {};
     }
   };
 
-  Game.prototype._spawnPlayerDrone = function (blk, pos) {
+  Game.prototype._spawnPlayerDrone = function (blk, pos, slotIndex, maxDrones) {
     if (this.drones.length >= 30) return;
+    var count = Math.max(1, maxDrones || 3);
+    var idx = typeof slotIndex === 'number' ? slotIndex : 0;
     this.drones.push(new ns.Entities.Drone({
       x: pos.x,
       y: pos.y,
-      hp: blk.droneHp || 38,
+      hp: blk.droneHp || 56,
       damage: blk.damage || 14,
-      fireRate: blk.droneFireRate || 2.1,
-      range: blk.droneRange || 300,
-      speed: blk.droneSpeed || 210,
+      fireRate: blk.droneFireRate || 2.0,
+      range: blk.droneRange || 320,
+      speed: blk.droneSpeed || 240,
       projSpeed: blk.projSpeed || 760,
       fromPlayer: true,
       ownerKey: blk.key,
       sourceBlock: blk,
       critChance: blk.critChance || 0,
-      lifesteal: blk.lifesteal || 0
+      lifesteal: blk.lifesteal || 0,
+      multishot: blk.multishot || 0,
+      dmgReduce: blk.dmgReduce || 0,
+      piercing: blk.piercing || 0,
+      orbitAngle: (idx / count) * Math.PI * 2
     }));
   };
 
@@ -14443,10 +15036,10 @@ window.CoreGrid = window.CoreGrid || {};
               activeDrones += 1;
             }
           }
-          var maxD = blk.maxDrones || spec.maxDrones || 2;
+          var maxD = blk.maxDrones || spec.maxDrones || 3;
           if (activeDrones < maxD) {
-            this._spawnPlayerDrone(blk, pos);
-            blk.droneCooldown = blk.droneRespawnSec || spec.droneRespawnSec || 4.5;
+            this._spawnPlayerDrone(blk, pos, activeDrones, maxD);
+            blk.droneCooldown = blk.droneRespawnSec || spec.droneRespawnSec || 3.5;
           } else {
             blk.droneCooldown = 0.6;
           }
@@ -14963,8 +15556,8 @@ window.CoreGrid = window.CoreGrid || {};
         continue;
       }
 
-      var targetX = anchorX + Math.cos(dr.orbitAngle) * 76;
-      var targetY = anchorY + Math.sin(dr.orbitAngle) * 76;
+      var targetX = anchorX + Math.cos(dr.orbitAngle) * 82;
+      var targetY = anchorY + Math.sin(dr.orbitAngle) * 82;
       var combatTarget = null;
 
       if (dr.fromPlayer) {
@@ -14986,8 +15579,14 @@ window.CoreGrid = window.CoreGrid || {};
           }
         }
         if (combatTarget) {
-          targetX = combatTarget.x + Math.cos(dr.orbitAngle) * 145;
-          targetY = combatTarget.y + Math.sin(dr.orbitAngle) * 145;
+          var tdx = combatTarget.x - this.player.x;
+          var tdy = combatTarget.y - this.player.y;
+          var tDist = Math.hypot(tdx, tdy) || 1;
+          var threatAng = Math.atan2(tdy, tdx);
+          var screenDist = Math.min(tDist * 0.45, Math.max(96, this.player.getBoundingRadius() + 42));
+          var lateralShift = Math.sin(dr.orbitAngle) * 58;
+          targetX = this.player.x + Math.cos(threatAng) * screenDist - Math.sin(threatAng) * lateralShift;
+          targetY = this.player.y + Math.sin(threatAng) * screenDist + Math.cos(threatAng) * lateralShift;
         }
         targetX = Math.max(minViewX, Math.min(maxViewX, targetX));
         targetY = Math.max(minViewY, Math.min(maxViewY, targetY));
@@ -15022,25 +15621,34 @@ window.CoreGrid = window.CoreGrid || {};
         if (shootDist <= dr.range && dr.fireCooldown <= 0 && this.projectiles.length < 240) {
           dr.fireCooldown = 1 / dr.fireRate;
           dr.recoil = 1;
-          var critRes = dr.fromPlayer
-            ? this._applyCritDamage(dr.damage, dr.critChance || 0)
-            : { damage: dr.damage, isCrit: false };
-          var mx = dr.x + Math.cos(dr.turretAngle) * 10;
-          var my = dr.y + Math.sin(dr.turretAngle) * 10;
-          this.projectiles.push(new ns.Entities.Projectile({
-            x: mx,
-            y: my,
-            vx: Math.cos(dr.turretAngle) * dr.projSpeed,
-            vy: Math.sin(dr.turretAngle) * dr.projSpeed,
-            angle: dr.turretAngle,
-            damage: critRes.damage,
-            color: critRes.isCrit ? '#FACC15' : dr.color,
-            fromPlayer: dr.fromPlayer,
-            life: (dr.range + 90) / dr.projSpeed,
-            radius: 3.0,
-            sourceBlock: dr.sourceBlock,
-            isCrit: critRes.isCrit
-          }));
+          var shots = dr.fromPlayer ? (1 + ((dr.multishot > 0 && Math.random() < dr.multishot) ? 1 : 0)) : 1;
+          var centerIdx = (shots - 1) * 0.5;
+          for (var shotIdx = 0; shotIdx < shots; shotIdx++) {
+            if (this.projectiles.length >= 240) break;
+            var spread = shots > 1 ? (shotIdx - centerIdx) * 0.14 : 0;
+            var fireAng = dr.turretAngle + spread;
+            var critRes = dr.fromPlayer
+              ? this._applyCritDamage(dr.damage, dr.critChance || 0)
+              : { damage: dr.damage, isCrit: false };
+            var mx = dr.x + Math.cos(fireAng) * 10;
+            var my = dr.y + Math.sin(fireAng) * 10;
+            this.projectiles.push(new ns.Entities.Projectile({
+              x: mx,
+              y: my,
+              vx: Math.cos(fireAng) * dr.projSpeed,
+              vy: Math.sin(fireAng) * dr.projSpeed,
+              angle: fireAng,
+              damage: critRes.damage,
+              color: critRes.isCrit ? '#FACC15' : dr.color,
+              fromPlayer: dr.fromPlayer,
+              life: (dr.range + 90) / dr.projSpeed,
+              radius: 3.0,
+              piercing: dr.piercing || 0,
+              sourceBlock: dr.sourceBlock,
+              sourceDrone: dr.fromPlayer ? dr : null,
+              isCrit: critRes.isCrit
+            }));
+          }
         }
       }
     }
@@ -15186,7 +15794,7 @@ window.CoreGrid = window.CoreGrid || {};
             ) {
               p.hitSet.add(sb);
               this._spawnParticles(p.x, p.y, p.color, 4, 120, false);
-              this._damageEnemyBlock(j, s, p.damage, p.sourceBlock, p.isCrit);
+              this._damageEnemyBlock(j, s, p.damage, p.sourceBlock, p.isCrit, p.sourceDrone);
               ns.Audio.playHit();
               if (p.splashRadius > 0) this._triggerMissileSplash(p);
 
@@ -15210,9 +15818,10 @@ window.CoreGrid = window.CoreGrid || {};
           if (!pDr.fromPlayer) continue;
           var pDrHalf = (pDr.size || 24) * 0.5;
           if (Math.abs(p.x - pDr.x) <= pDrHalf + p.radius && Math.abs(p.y - pDr.y) <= pDrHalf + p.radius) {
-            pDr.hp -= p.damage;
+            var effDrDmg = pDr.dmgReduce > 0 ? p.damage * (1 - pDr.dmgReduce) : p.damage;
+            pDr.hp -= effDrDmg;
             pDr.hitFlash = 1;
-            this._spawnDamageNumber(pDr.x, pDr.y, p.damage, { isPlayer: true });
+            this._spawnDamageNumber(pDr.x, pDr.y, effDrDmg, { isPlayer: true });
             this._spawnParticles(p.x, p.y, p.color, 4, 110, false);
             if (p.splashRadius > 0) this._triggerMissileSplash(p);
             this.projectiles.splice(i, 1);
@@ -15315,7 +15924,7 @@ window.CoreGrid = window.CoreGrid || {};
     }
   };
 
-  Game.prototype._damageEnemyBlock = function (enemyIndex, subIndex, amount, sourceBlock, isCrit) {
+  Game.prototype._damageEnemyBlock = function (enemyIndex, subIndex, amount, sourceBlock, isCrit, sourceDrone) {
     var e = this.enemies[enemyIndex];
     if (!e) return;
     var sb = e.blocks[subIndex];
@@ -15336,6 +15945,9 @@ window.CoreGrid = window.CoreGrid || {};
 
     if (sourceBlock && sourceBlock.lifesteal > 0 && sourceBlock.hp > 0) {
       sourceBlock.hp = Math.min(sourceBlock.maxHp, sourceBlock.hp + sourceBlock.maxHp * sourceBlock.lifesteal);
+    }
+    if (sourceDrone && sourceDrone.lifesteal > 0 && sourceDrone.hp > 0) {
+      sourceDrone.hp = Math.min(sourceDrone.maxHp, sourceDrone.hp + sourceDrone.maxHp * sourceDrone.lifesteal);
     }
 
     if (sb.role !== 'core' && e.blocks.length > 1) {
@@ -15479,6 +16091,7 @@ window.CoreGrid = window.CoreGrid || {};
 
     if (blk.type === 'core') {
       ns.Audio.playCoreHit();
+      this.coreHitFlash = Math.min(1, (this.coreHitFlash || 0) + 0.78);
       this.renderer.addShake(5);
       if (blk.hp <= 0) {
         blk.hp = 0;
@@ -15487,6 +16100,14 @@ window.CoreGrid = window.CoreGrid || {};
         this._finishSortie(false, false);
       }
       return;
+    }
+
+    if (blk.hp > 0 && blk.isRealDrop) {
+      ns.Audio.playRealDropHit();
+      if (blk.maxHp > 0 && blk.hp / blk.maxHp <= 0.55 && this.realDropWarnCooldown <= 0) {
+        this.realDropWarnCooldown = 2.2;
+        this._pushFloatingText(pos.x, pos.y - 22, '⚠ 战利品受损!', '#FACC15', { bold: true, scale: 1.08, duration: 1.15 });
+      }
     }
 
     if (blk.hp <= 0) {
@@ -15500,6 +16121,26 @@ window.CoreGrid = window.CoreGrid || {};
         var spec = ns.CONFIG.BLOCK_TYPES[dBlk.type];
         this._spawnParticles(dPos.x, dPos.y, spec ? spec.color : '#38BDF8', 9, 170, true);
         this._pushRipple(dPos.x, dPos.y, 40, '#FF2A5F', true);
+      }
+
+      if (res.lostRealDrops && res.lostRealDrops.length > 0) {
+        ns.Audio.playRealDropLost();
+        this.renderer.addShake(8);
+        for (var lr = 0; lr < res.lostRealDrops.length; lr++) {
+          var lostDrop = res.lostRealDrops[lr];
+          this.lostRealDrops.push(lostDrop);
+          var lSpec = ns.CONFIG.BLOCK_TYPES[lostDrop.type];
+          var lPos = lostDrop.pos || pos;
+          this._spawnParticles(lPos.x, lPos.y, '#FACC15', 14, 210, true);
+          this._pushRipple(lPos.x, lPos.y, 72, '#FF2A5F', true);
+          this._pushFloatingText(
+            lPos.x,
+            lPos.y - 26 - lr * 18,
+            '✕ ' + (lSpec ? lSpec.label : lostDrop.type) + ' 永久丢失!',
+            '#FF2A5F',
+            { bold: true, scale: 1.2, duration: 1.45 }
+          );
+        }
       }
 
       if (res.lostScrap > 0) {
@@ -15625,12 +16266,21 @@ window.CoreGrid = window.CoreGrid || {};
               var firstDef = ns.CONFIG.getAffixDef(d.affixes[0].id);
               if (firstDef) afLabel = ' · ' + firstDef.name + '+' + Math.round(d.affixes[0].value * 100) + '%';
             }
+            this.attachTethers.push({
+              x1: d.x,
+              y1: d.y,
+              blkKey: attachedReal.blk.key,
+              color: topTierColor,
+              life: 0.65,
+              maxLife: 0.65
+            });
             this._pushRipple(attachedReal.pos.x, attachedReal.pos.y, 64, topTierColor, true);
             this._pushFloatingText(
               attachedReal.pos.x,
               attachedReal.pos.y - 24,
-              (d.isUnique ? '★限定实体化! ' : '✦实体化! ') + spec.label + ' Lv.' + d.level + afLabel,
-              topTierColor
+              (d.isUnique ? '★限定挂载 · 带离入库' : '✦战利品挂载 · 带离入库') + ' [' + spec.label + ']',
+              topTierColor,
+              { bold: true, scale: 1.08, duration: 1.3 }
             );
           } else {
             var realBonus = this.player.addScrap(ns.CONFIG.FIELD_MODULE.realizeBonusScrapOnFull || 25);
@@ -15700,6 +16350,29 @@ window.CoreGrid = window.CoreGrid || {};
 
   Game.prototype._updateEffects = function (dt) {
     var i;
+    if (this.coreHitFlash > 0) {
+      this.coreHitFlash = Math.max(0, this.coreHitFlash - dt * 2.8);
+    }
+    if (this.realDropWarnCooldown > 0) {
+      this.realDropWarnCooldown = Math.max(0, this.realDropWarnCooldown - dt);
+    }
+    if (this.attachTethers && this.attachTethers.length > 0) {
+      for (i = this.attachTethers.length - 1; i >= 0; i--) {
+        this.attachTethers[i].life -= dt;
+        if (this.attachTethers[i].life <= 0) this.attachTethers.splice(i, 1);
+      }
+    }
+    var core = this.player ? this.player.getCore() : null;
+    if (this.mode === 'playing' && core && core.maxHp > 0 && core.hp > 0 && (core.hp / core.maxHp) <= 0.30) {
+      this.coreDangerAudioTimer -= dt;
+      if (this.coreDangerAudioTimer <= 0) {
+        this.coreDangerAudioTimer = 1.1;
+        ns.Audio.playCoreDanger();
+      }
+    } else {
+      this.coreDangerAudioTimer = 0;
+    }
+
     for (i = this.particles.length - 1; i >= 0; i--) {
       var pt = this.particles[i];
       pt.x += pt.vx * dt;
