@@ -9454,6 +9454,7 @@ window.CoreGrid = window.CoreGrid || {};
     }
     this._drawTargetLockLines(ctx, state.player);
     this._drawRipples(ctx, state.ripples);
+    this._drawBossHazards(ctx, state.bossHazards);
     this._drawScrapDrops(ctx, state.scrapDrops);
     this._drawFieldModuleDrops(ctx, state.fieldDrops);
     this._drawPlayerSeams(ctx, state.player);
@@ -10105,7 +10106,8 @@ window.CoreGrid = window.CoreGrid || {};
     var uTag = e.uniqueModuleType && ns.CONFIG.BLOCK_TYPES[e.uniqueModuleType]
       ? (' ★' + ns.CONFIG.BLOCK_TYPES[e.uniqueModuleType].label)
       : '';
-    var label = '♛ BOSS · ' + (e.bossName || '守关 BOSS') + (coreShielded ? ' · 护盾' : '') + uTag;
+    var phaseTag = e.bossPhase >= 3 ? ' · P3 终焉' : (e.bossPhase === 2 ? ' · P2 超频' : '');
+    var label = '♛ BOSS · ' + (e.bossName || '守关 BOSS') + phaseTag + (coreShielded ? ' · 护盾' : '') + uTag;
     var hudY = e.y - bossR - 24;
 
     ctx.save();
@@ -10166,6 +10168,9 @@ window.CoreGrid = window.CoreGrid || {};
       var e = enemies[i];
       var extraMargin = 0;
       if (e.isBoss && e.laserState !== 'idle') extraMargin = 780;
+      else if (e.isBoss && e.bossSniperState === 'aim') extraMargin = 640;
+      else if (e.isBoss && e.bossBlinkState === 'telegraph') extraMargin = 360;
+      else if (e.isBoss && e.bossDashState === 'telegraph') extraMargin = 320;
       else if (e.trait === 'sniper' && e.sniperState === 'aim') extraMargin = 580;
       else if (e.trait === 'rusher' && e.chargeState === 'telegraph') extraMargin = 230;
       if (Math.abs(e.x - this.camX) > halfVisW + extraMargin || Math.abs(e.y - this.camY) > halfVisH + extraMargin) {
@@ -10195,34 +10200,131 @@ window.CoreGrid = window.CoreGrid || {};
         ctx.restore();
       }
 
-      // Boss sweeping laser telegraph / active beam
-      if (e.isBoss && e.laserState !== 'idle') {
-        var lx2 = e.x + Math.cos(e.laserAngle) * 760;
-        var ly2 = e.y + Math.sin(e.laserAngle) * 760;
-        ctx.save();
-        if (e.laserState === 'telegraph') {
-          ctx.setLineDash(DASH_BOSS_LASER);
-          ctx.strokeStyle = 'rgba(255, 184, 0, 0.72)';
-          ctx.lineWidth = 2;
+      // Boss unique skill telegraphs
+      if (e.isBoss) {
+        if (e.bossDashState === 'telegraph') {
+          var dashLen = 270;
+          var dEndX = e.x + e.dashDx * dashLen;
+          var dEndY = e.y + e.dashDy * dashLen;
+          var dAng = Math.atan2(e.dashDy, e.dashDx);
+          ctx.save();
+          ctx.translate(e.x, e.y);
+          ctx.rotate(dAng);
+          ctx.fillStyle = 'rgba(251, 113, 133, 0.14)';
+          ctx.fillRect(0, -34, dashLen, 68);
+          ctx.strokeStyle = 'rgba(251, 113, 133, 0.85)';
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([10, 6]);
           ctx.beginPath();
-          ctx.moveTo(e.x, e.y);
-          ctx.lineTo(lx2, ly2);
+          ctx.moveTo(0, -34);
+          ctx.lineTo(dashLen, -34);
+          ctx.moveTo(0, 34);
+          ctx.lineTo(dashLen, 34);
+          ctx.moveTo(0, 0);
+          ctx.lineTo(dashLen, 0);
           ctx.stroke();
-        } else if (e.laserState === 'fire') {
-          ctx.strokeStyle = 'rgba(255, 42, 95, 0.35)';
-          ctx.lineWidth = 16;
+          ctx.setLineDash([]);
           ctx.beginPath();
-          ctx.moveTo(e.x, e.y);
-          ctx.lineTo(lx2, ly2);
+          ctx.moveTo(dashLen, 0);
+          ctx.lineTo(dashLen - 14, -10);
+          ctx.moveTo(dashLen, 0);
+          ctx.lineTo(dashLen - 14, 10);
           ctx.stroke();
+          ctx.restore();
+        }
 
-          ctx.strokeStyle = '#FF2A5F';
-          ctx.lineWidth = 5;
+        if (e.bossSniperState === 'aim') {
+          var isLocked = e.bossSniperTimer <= 0.25;
+          ctx.save();
+          ctx.setLineDash(isLocked ? [] : DASH_SNIPER);
+          ctx.strokeStyle = isLocked ? 'rgba(255, 255, 255, 0.92)' : 'rgba(56, 189, 248, 0.78)';
+          ctx.lineWidth = isLocked ? 2.4 : 1.7;
+          for (var bs = -1; bs <= 1; bs++) {
+            var bsAng = e.bossSniperAngle + bs * 0.16;
+            ctx.beginPath();
+            ctx.moveTo(e.x, e.y);
+            ctx.lineTo(e.x + Math.cos(bsAng) * 620, e.y + Math.sin(bsAng) * 620);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        if (e.bossRepairState === 'telegraph') {
+          var repProg = 1 - Math.max(0, Math.min(1, e.bossRepairTimer / 1.25));
+          var repRad = 96 - repProg * 42;
+          ctx.save();
+          ctx.translate(e.x, e.y);
+          ctx.rotate(this.time * 2.2);
+          ctx.strokeStyle = 'rgba(192, 132, 252, 0.85)';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          for (var hx = 0; hx < 6; hx++) {
+            var ha = (hx / 6) * Math.PI * 2;
+            var pxh = Math.cos(ha) * repRad;
+            var pyh = Math.sin(ha) * repRad;
+            if (hx === 0) ctx.moveTo(pxh, pyh);
+            else ctx.lineTo(pxh, pyh);
+          }
+          ctx.closePath();
           ctx.stroke();
+          ctx.restore();
+        }
 
-          ctx.strokeStyle = '#FFFFFF';
+        if (e.bossBlinkState === 'telegraph') {
+          ctx.save();
+          ctx.setLineDash([6, 6]);
+          ctx.strokeStyle = 'rgba(34, 211, 238, 0.65)';
           ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(e.x, e.y);
+          ctx.lineTo(e.bossBlinkTargetX, e.bossBlinkTargetY);
           ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.strokeStyle = 'rgba(217, 70, 239, 0.85)';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(e.x, e.y, 44 + Math.sin(this.time * 24) * 5, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Boss sweeping laser telegraph / active beam (supports multi-beam arrays)
+      if (e.isBoss && e.laserState !== 'idle') {
+        var bLaserAngles = (e.laserAngles && e.laserAngles.length > 0) ? e.laserAngles : [e.laserAngle];
+        var bLaserColor = e.laserColor || '#FF2A5F';
+        ctx.save();
+        for (var bla = 0; bla < bLaserAngles.length; bla++) {
+          var bAng = bLaserAngles[bla];
+          var lx2 = e.x + Math.cos(bAng) * 760;
+          var ly2 = e.y + Math.sin(bAng) * 760;
+          if (e.laserState === 'telegraph') {
+            ctx.setLineDash(DASH_BOSS_LASER);
+            ctx.strokeStyle = bLaserColor === '#38BDF8' ? 'rgba(56, 189, 248, 0.78)' : 'rgba(255, 184, 0, 0.78)';
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.moveTo(e.x, e.y);
+            ctx.lineTo(lx2, ly2);
+            ctx.stroke();
+          } else if (e.laserState === 'fire') {
+            ctx.setLineDash([]);
+            ctx.globalAlpha = 0.32;
+            ctx.strokeStyle = bLaserColor;
+            ctx.lineWidth = 16;
+            ctx.beginPath();
+            ctx.moveTo(e.x, e.y);
+            ctx.lineTo(lx2, ly2);
+            ctx.stroke();
+
+            ctx.globalAlpha = 1;
+            ctx.strokeStyle = bLaserColor;
+            ctx.lineWidth = 5;
+            ctx.stroke();
+
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 1.8;
+            ctx.stroke();
+          }
         }
         ctx.restore();
       }
@@ -11025,6 +11127,28 @@ window.CoreGrid = window.CoreGrid || {};
         ctx.lineWidth = 1.4;
         ctx.stroke();
         ctx.restore();
+      } else if (p.splitCount > 0) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        var spPulse = 1 + Math.sin(this.time * 24 + i) * 0.16;
+        ctx.globalAlpha = 0.32;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, (p.radius || 7) * 1.95 * spPulse, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = 0.95;
+        ctx.strokeStyle = p.splitColor || '#22D3EE';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(0, 0, (p.radius || 7) * 1.15, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(0, 0, (p.radius || 7) * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       } else if (p.homing) {
         // 1. 渐变烟焰尾迹（世界坐标）
         if (p.trail && p.trail.length >= 2) {
@@ -11206,6 +11330,102 @@ window.CoreGrid = window.CoreGrid || {};
       }
     }
     ctx.restore();
+  };
+
+  Renderer.prototype._drawBossHazards = function (ctx, hazards) {
+    if (!hazards || hazards.length === 0) return;
+    for (var i = 0; i < hazards.length; i++) {
+      var h = hazards[i];
+      if (!h) continue;
+      var viewRad = (h.maxRadius || h.blastRadius || h.radius || 60) + 24;
+      if (!this._inView(h.x, h.y, viewRad)) continue;
+      var col = h.color || '#A855F7';
+
+      ctx.save();
+      ctx.translate(h.x, h.y);
+
+      if (h.kind === 'strike_zone') {
+        var prog = 1 - Math.max(0, Math.min(1, h.delay / Math.max(0.001, h.maxDelay)));
+        ctx.globalAlpha = 0.16 + prog * 0.22;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(0, 0, h.radius * Math.max(0.14, prog), 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = 0.85;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = h.style === 'lightning' ? 2.2 : 1.8;
+        ctx.setLineDash([8, 5]);
+        ctx.beginPath();
+        ctx.arc(0, 0, h.radius, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 0.72;
+        var cr = h.radius * 0.28;
+        ctx.beginPath();
+        ctx.moveTo(-cr, 0);
+        ctx.lineTo(cr, 0);
+        ctx.moveTo(0, -cr);
+        ctx.lineTo(0, cr);
+        ctx.stroke();
+      } else if (h.kind === 'shockwave') {
+        var swFade = Math.max(0, 1 - h.radius / Math.max(1, h.maxRadius));
+        ctx.globalAlpha = swFade * 0.45;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 10;
+        ctx.beginPath();
+        ctx.arc(0, 0, h.radius, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.globalAlpha = swFade * 0.92;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      } else if (h.kind === 'mine') {
+        var mBlink = h.fuse < 1.1 ? (0.45 + 0.55 * Math.abs(Math.sin(this.time * 24))) : 0.85;
+        ctx.globalAlpha = 0.35;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.arc(0, 0, h.triggerRadius || 44, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.setLineDash([]);
+        ctx.globalAlpha = mBlink;
+        ctx.fillStyle = '#1F0A14';
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2;
+        var mr = h.radius || 14;
+        ctx.beginPath();
+        ctx.moveTo(0, -mr);
+        ctx.lineTo(mr, 0);
+        ctx.lineTo(0, mr);
+        ctx.lineTo(-mr, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (h.kind === 'blink_dest') {
+        var bProg = 1 - Math.max(0, Math.min(1, h.life / Math.max(0.001, h.maxLife)));
+        ctx.rotate(this.time * 3.5);
+        ctx.globalAlpha = 0.82;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2;
+        var br = h.radius * (1 - bProg * 0.45);
+        ctx.strokeRect(-br * 0.65, -br * 0.65, br * 1.3, br * 1.3);
+        ctx.rotate(Math.PI * 0.25);
+        ctx.strokeStyle = '#D946EF';
+        ctx.strokeRect(-br * 0.5, -br * 0.5, br, br);
+      }
+
+      ctx.restore();
+    }
   };
 
   Renderer.prototype._drawDamageNumbers = function (ctx, pool, halfVisW, halfVisH) {
@@ -22974,6 +23194,7 @@ window.CoreGrid = window.CoreGrid || {};
     }
   };
 
+
   Game.prototype._applyMicroPull = function (cx, cy, radius, impulse) {
     if (!(radius > 0) || !(impulse > 0)) return;
     var rSq = radius * radius;
@@ -23310,6 +23531,7 @@ window.CoreGrid = window.CoreGrid || {};
     }
   };
 
+
   Game.prototype._updateEnemies = function (dt) {
     var player = this.player;
     var halfBlock = ns.CONFIG.BLOCK_SIZE * 0.5;
@@ -23362,7 +23584,7 @@ window.CoreGrid = window.CoreGrid || {};
         }
       }
 
-      if (e.chargeState === 'idle') {
+      if (e.chargeState === 'idle' && e.bossDashState === 'idle') {
         var steerX = nx;
         var steerY = ny;
         if (dist < e.preferredDist * 1.25) {
@@ -23456,103 +23678,16 @@ window.CoreGrid = window.CoreGrid || {};
         }
       }
 
-      // Boss special attacks (radial volley + summon escorts + sweeping laser)
+      // Boss special attacks (sector-specific skills & phase escalation)
       if (e.isBoss) {
-        e.volleyTimer -= dt;
-        if (e.volleyTimer <= 0) {
-          e.volleyTimer = 2.4;
-          var count = 8 + this.sector.id * 2;
-          var baseAng = Math.atan2(dy, dx);
-          for (var vk = 0; vk < count; vk++) {
-            if (enemyBulletCount >= MAX_ENEMY_BULLETS || this.projectiles.length >= MAX_TOTAL_PROJECTILES) break;
-            var vang = baseAng + (vk / count) * Math.PI * 2;
-            enemyBulletCount += 1;
-            this.projectiles.push(new ns.Entities.Projectile({
-              x: e.x + Math.cos(vang) * 26,
-              y: e.y + Math.sin(vang) * 26,
-              vx: Math.cos(vang) * 270,
-              vy: Math.sin(vang) * 270,
-              angle: vang,
-              damage: e.damage,
-              color: '#FFB800',
-              fromPlayer: false,
-              life: 2.2,
-              radius: 4.0
-            }));
-          }
-        }
-
-        e.summonTimer -= dt;
-        if (e.summonTimer <= 0) {
-          e.summonTimer = 9.0;
-          if (this.enemies.length - 1 < 4) {
-            var escortTpl = Math.random() < 0.5 ? ns.CONFIG.ENEMY_TEMPLATES.solo : ns.CONFIG.ENEMY_TEMPLATES.twin_line;
-            for (var es = 0; es < 2; es++) {
-              var eAng = e.angle + es * Math.PI;
-              var ex = e.x + Math.cos(eAng) * 85;
-              var ey = e.y + Math.sin(eAng) * 85;
-              this.enemies.push(new ns.Entities.Enemy(ex, ey, {
-                template: escortTpl,
-                sector: this.sector,
-                stage: this.stage,
-                isElite: false,
-                isBoss: false,
-                isSplitChild: true
-              }));
-              this._pushRipple(ex, ey, 32, '#FF2A5F', true);
-            }
-            this._pushFloatingText(e.x, e.y - 38, '⚡ BOSS 召唤护卫', '#FF5E84');
-          }
-        }
-
-        if (e.laserState === 'idle') {
-          e.laserCooldown -= dt;
-          if (e.laserCooldown <= 0) {
-            e.laserState = 'telegraph';
-            e.laserTimer = 1.2;
-            e.laserAngle = Math.atan2(dy, dx) - 0.35;
-          }
-        } else if (e.laserState === 'telegraph') {
-          e.laserTimer -= dt;
-          if (e.laserTimer <= 0) {
-            e.laserState = 'fire';
-            e.laserTimer = 1.15;
-          }
-        } else if (e.laserState === 'fire') {
-          e.laserTimer -= dt;
-          e.laserAngle += 0.6 * dt;
-          var lx2 = e.x + Math.cos(e.laserAngle) * 760;
-          var ly2 = e.y + Math.sin(e.laserAngle) * 760;
-          var pSnap = Array.from(player.blocks.values());
-          var laserHitShields = new Set();
-          var laserDmg = Math.max(24, e.damage * 2.2) * dt;
-          for (var pi = 0; pi < pSnap.length; pi++) {
-            if (this.mode !== 'playing') return;
-            var pBlk = pSnap[pi];
-            if (!player.blocks.has(pBlk.key)) continue;
-            var pPos = player.getWorldPos(pBlk.gx, pBlk.gy);
-            if (distPointToSegment(pPos.x, pPos.y, e.x, e.y, lx2, ly2) <= 22) {
-              var shBlk = this._findCoveringShield(pBlk);
-              if (shBlk) {
-                if (laserHitShields.has(shBlk)) continue;
-                laserHitShields.add(shBlk);
-                var laserOv = this._damageArmorShield(shBlk, laserDmg, e.x, e.y, true);
-                if (this.mode !== 'playing') return;
-                if (laserOv > 0) {
-                  this._damagePlayerBlock(pBlk, laserOv, e.x, e.y, true, true);
-                  if (this.mode !== 'playing') return;
-                }
-              } else {
-                this._damagePlayerBlock(pBlk, laserDmg, e.x, e.y, true);
-                if (this.mode !== 'playing') return;
-              }
-            }
-          }
-          if (e.laserTimer <= 0) {
-            e.laserState = 'idle';
-            e.laserCooldown = 5.4;
-          }
-        }
+        var bossBulletState = {
+          count: enemyBulletCount,
+          maxEnemy: MAX_ENEMY_BULLETS,
+          maxTotal: MAX_TOTAL_PROJECTILES
+        };
+        this._updateBossSkills(e, dx, dy, dist, nx, ny, dt, limit, bossBulletState);
+        if (this.mode !== 'playing') return;
+        enemyBulletCount = bossBulletState.count;
         var syncedBossIdx = this.enemies.indexOf(e);
         if (syncedBossIdx === -1) continue;
         i = syncedBossIdx;
@@ -23630,7 +23765,7 @@ window.CoreGrid = window.CoreGrid || {};
           }
         }
 
-        if (sb.fireRate > 0 && e.chargeState === 'idle') {
+        if (sb.fireRate > 0 && e.chargeState === 'idle' && e.bossDashState === 'idle') {
           var aimPos = this._findNearestPlayerBlockPos(sbPos.x, sbPos.y);
           var aimDist = Math.hypot(aimPos.x - sbPos.x, aimPos.y - sbPos.y);
           var desiredAngle = Math.atan2(aimPos.y - sbPos.y, aimPos.x - sbPos.x);
@@ -23677,6 +23812,10 @@ window.CoreGrid = window.CoreGrid || {};
           if (hitBlk) {
             e.contactCooldown = 0.55;
             e.chargeState = 'idle';
+            if (e.bossDashState === 'dash') {
+              e.bossDashState = 'idle';
+              e.bossDashRemaining = 0;
+            }
             var bPos = player.getWorldPos(hitBlk.gx, hitBlk.gy);
             var px = sbPos.x - bPos.x;
             var py = sbPos.y - bPos.y;
@@ -23697,6 +23836,1036 @@ window.CoreGrid = window.CoreGrid || {};
           }
         }
       }
+    }
+  };
+
+  Game.prototype._spawnBossHazard = function (hazard) {
+    if (!this.bossHazards) this.bossHazards = [];
+    if (this.bossHazards.length >= 28) {
+      this.bossHazards.shift();
+    }
+    this.bossHazards.push(hazard);
+  };
+
+  Game.prototype._damagePlayerInRadius = function (cx, cy, radius, damage, knockback, minRadius) {
+    if (!this.player || this.mode !== 'playing') return 0;
+    var player = this.player;
+    var rSq = radius * radius;
+    var minRSq = minRadius && minRadius > 0 ? minRadius * minRadius : 0;
+    var pSnap = Array.from(player.blocks.values());
+    var hitShields = new Set();
+    var hitCount = 0;
+
+    for (var pi = 0; pi < pSnap.length; pi++) {
+      if (this.mode !== 'playing') return hitCount;
+      var pBlk = pSnap[pi];
+      if (!pBlk || !player.blocks.has(pBlk.key)) continue;
+      var pPos = player.getWorldPos(pBlk.gx, pBlk.gy);
+      var dx = pPos.x - cx;
+      var dy = pPos.y - cy;
+      var dSq = dx * dx + dy * dy;
+      if (dSq > rSq || dSq < minRSq) continue;
+      hitCount += 1;
+      var shBlk = this._findCoveringShield(pBlk);
+      if (shBlk) {
+        if (hitShields.has(shBlk)) continue;
+        hitShields.add(shBlk);
+        var ov = this._damageArmorShield(shBlk, damage, cx, cy);
+        if (this.mode !== 'playing') return hitCount;
+        if (ov > 0) {
+          this._damagePlayerBlock(pBlk, ov, cx, cy, false, true);
+          if (this.mode !== 'playing') return hitCount;
+        }
+      } else {
+        this._damagePlayerBlock(pBlk, damage, cx, cy);
+        if (this.mode !== 'playing') return hitCount;
+      }
+    }
+
+    if (hitCount > 0 && knockback > 0 && this.mode === 'playing') {
+      var kdx = player.x - cx;
+      var kdy = player.y - cy;
+      var kLen = Math.hypot(kdx, kdy) || 1;
+      player.vx += (kdx / kLen) * knockback;
+      player.vy += (kdy / kLen) * knockback;
+    }
+    return hitCount;
+  };
+
+  Game.prototype._updateBossHazards = function (dt) {
+    if (!this.bossHazards || this.bossHazards.length === 0) return;
+    var player = this.player;
+
+    for (var i = this.bossHazards.length - 1; i >= 0; i--) {
+      var h = this.bossHazards[i];
+      if (!h) {
+        this.bossHazards.splice(i, 1);
+        continue;
+      }
+
+      if (h.kind === 'strike_zone') {
+        h.delay -= dt;
+        if (h.delay <= 0) {
+          this.bossHazards.splice(i, 1);
+          var exColor = h.color || '#A855F7';
+          if (this.explosions.length < 32) {
+            this.explosions.push({
+              x: h.x,
+              y: h.y,
+              radius: h.radius,
+              color: exColor,
+              life: 0.36,
+              maxLife: 0.36
+            });
+          }
+          this._pushRipple(h.x, h.y, h.radius * 1.15, exColor, false);
+          this._spawnParticles(h.x, h.y, exColor, 10, 175, false);
+          this._spawnParticles(h.x, h.y, '#FFFFFF', 4, 140, false);
+          if (h.style === 'lightning' && h.linkTo) {
+            var midX = (h.x + h.linkTo.x) * 0.5 + (Math.random() - 0.5) * 26;
+            var midY = (h.y + h.linkTo.y) * 0.5 + (Math.random() - 0.5) * 26;
+            this._pushLightning([
+              { x: h.x, y: h.y },
+              { x: midX, y: midY },
+              { x: h.linkTo.x, y: h.linkTo.y }
+            ], exColor, 0.24);
+          }
+          this.renderer.addShake(h.shake || 5.0);
+          this._damagePlayerInRadius(h.x, h.y, h.radius, h.damage, h.knockback || 80);
+          if (this.mode !== 'playing') return;
+        }
+      } else if (h.kind === 'shockwave') {
+        h.radius += h.speed * dt;
+        if (!h.hitPlayer && player) {
+          var pDist = Math.hypot(player.x - h.x, player.y - h.y);
+          var pBound = player.getBoundingRadius ? player.getBoundingRadius() : 28;
+          if (Math.abs(pDist - h.radius) <= pBound + 26) {
+            var hits = this._damagePlayerInRadius(
+              h.x,
+              h.y,
+              h.radius + 36,
+              h.damage,
+              h.knockback || 210,
+              Math.max(0, h.radius - 42)
+            );
+            if (this.mode !== 'playing') return;
+            if (hits > 0) h.hitPlayer = true;
+          }
+        }
+        if (h.radius >= h.maxRadius) {
+          this.bossHazards.splice(i, 1);
+        }
+      } else if (h.kind === 'mine') {
+        if (h.armDelay > 0) h.armDelay = Math.max(0, h.armDelay - dt);
+        h.fuse -= dt;
+        var shouldDetonate = h.fuse <= 0;
+        if (!shouldDetonate && h.armDelay <= 0 && player) {
+          var trigSq = h.triggerRadius * h.triggerRadius;
+          var mHit = false;
+          player.blocks.forEach(function (blk) {
+            if (mHit || !blk || blk.hp <= 0) return;
+            var bp = player.getWorldPos(blk.gx, blk.gy);
+            var mdx = bp.x - h.x;
+            var mdy = bp.y - h.y;
+            if (mdx * mdx + mdy * mdy <= trigSq) mHit = true;
+          });
+          shouldDetonate = mHit;
+        }
+        if (shouldDetonate) {
+          this.bossHazards.splice(i, 1);
+          var mineColor = h.color || '#FB7185';
+          if (this.explosions.length < 32) {
+            this.explosions.push({
+              x: h.x,
+              y: h.y,
+              radius: h.blastRadius,
+              color: mineColor,
+              life: 0.34,
+              maxLife: 0.34
+            });
+          }
+          this._pushRipple(h.x, h.y, h.blastRadius, mineColor, false);
+          this._spawnParticles(h.x, h.y, mineColor, 8, 165, true);
+          this.renderer.addShake(3.6);
+          this._damagePlayerInRadius(h.x, h.y, h.blastRadius, h.damage, 125);
+          if (this.mode !== 'playing') return;
+        }
+      } else if (h.kind === 'blink_dest') {
+        h.life -= dt;
+        if (h.life <= 0) {
+          this.bossHazards.splice(i, 1);
+        }
+      }
+    }
+  };
+
+  Game.prototype._spawnSplitProjectiles = function (p, cx, cy, bulletState) {
+    if (!p || !p.splitCount || p.splitCount <= 0) return;
+    var limit = ns.CONFIG.HALF_WORLD;
+    if (Math.abs(cx) > limit || Math.abs(cy) > limit) return;
+    var maxEnemyBullets = bulletState ? bulletState.maxEnemy : 85;
+    var maxTotal = bulletState ? bulletState.maxTotal : 240;
+    var curEnemy = 0;
+    if (bulletState) {
+      curEnemy = bulletState.count;
+    } else {
+      for (var k = 0; k < this.projectiles.length; k++) {
+        if (!this.projectiles[k].fromPlayer) curEnemy += 1;
+      }
+    }
+    var count = p.splitCount;
+    var baseAng = p.angle || 0;
+    var spd = p.splitSpeed || 280;
+    var dmg = p.splitDamage || Math.max(5, Math.round(p.damage * 0.72));
+    var col = p.splitColor || p.color || '#22D3EE';
+    for (var s = 0; s < count; s++) {
+      if (curEnemy >= maxEnemyBullets || this.projectiles.length >= maxTotal) break;
+      var ang = baseAng + (s / count) * Math.PI * 2;
+      curEnemy += 1;
+      this.projectiles.push(new ns.Entities.Projectile({
+        x: cx + Math.cos(ang) * 6,
+        y: cy + Math.sin(ang) * 6,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        angle: ang,
+        damage: dmg,
+        color: col,
+        fromPlayer: false,
+        life: 1.65,
+        radius: 3.6
+      }));
+    }
+    if (bulletState) bulletState.count = curEnemy;
+    this._pushRipple(cx, cy, 34, col, false);
+    this._spawnParticles(cx, cy, col, 6, 130, false);
+  };
+
+  Game.prototype._fireBossRadialVolley = function (e, baseAng, count, speed, dmgMult, color, radius, bulletState) {
+    for (var vk = 0; vk < count; vk++) {
+      if (bulletState.count >= bulletState.maxEnemy || this.projectiles.length >= bulletState.maxTotal) break;
+      var vang = baseAng + (vk / count) * Math.PI * 2;
+      bulletState.count += 1;
+      this.projectiles.push(new ns.Entities.Projectile({
+        x: e.x + Math.cos(vang) * 26,
+        y: e.y + Math.sin(vang) * 26,
+        vx: Math.cos(vang) * speed,
+        vy: Math.sin(vang) * speed,
+        angle: vang,
+        damage: Math.max(5, Math.round(e.damage * (dmgMult || 1))),
+        color: color || '#FFB800',
+        fromPlayer: false,
+        life: 2.2,
+        radius: radius || 4.0
+      }));
+    }
+  };
+
+  Game.prototype._spawnBossEscorts = function (e, count, opts) {
+    var o = opts || {};
+    var maxNonBoss = o.maxNonBoss || 4;
+    if (this.enemies.length - 1 >= maxNonBoss) return false;
+    var radius = o.radius || 85;
+    var templates = o.templates || [ns.CONFIG.ENEMY_TEMPLATES.solo, ns.CONFIG.ENEMY_TEMPLATES.twin_line];
+    var limit = ns.CONFIG.HALF_WORLD - 60;
+    for (var es = 0; es < count; es++) {
+      if (this.enemies.length - 1 >= maxNonBoss + 2) break;
+      var eAng = e.angle + (es / count) * Math.PI * 2;
+      var ex = Math.max(-limit, Math.min(limit, e.x + Math.cos(eAng) * radius));
+      var ey = Math.max(-limit, Math.min(limit, e.y + Math.sin(eAng) * radius));
+      var tpl = templates[Math.floor(Math.random() * templates.length)];
+      this.enemies.push(new ns.Entities.Enemy(ex, ey, {
+        template: tpl,
+        sector: this.sector,
+        stage: this.stage,
+        trait: o.trait || undefined,
+        isElite: false,
+        isBoss: false,
+        isSplitChild: true
+      }));
+      this._pushRipple(ex, ey, 32, o.color || '#FF2A5F', true);
+    }
+    if (o.label) {
+      this._pushFloatingText(e.x, e.y - 38, o.label, o.color || '#FF5E84');
+    }
+    return true;
+  };
+
+  Game.prototype._triggerBossLaser = function (e, angles, sweepSpeeds, telegraphDur, fireDur, color) {
+    e.laserState = 'telegraph';
+    e.laserTimer = telegraphDur || 1.2;
+    e.laserAngles = angles.slice();
+    e.laserSweepSpeeds = sweepSpeeds.slice();
+    e.laserAngle = e.laserAngles[0] || 0;
+    e.laserFireDuration = fireDur || 1.15;
+    e.laserColor = color || '#FF2A5F';
+  };
+
+  Game.prototype._updateBossLaser = function (e, dt, nextCooldown, dmgMult) {
+    var player = this.player;
+    if (e.laserState === 'telegraph') {
+      e.laserTimer -= dt;
+      if (e.laserTimer <= 0) {
+        e.laserState = 'fire';
+        e.laserTimer = e.laserFireDuration || 1.15;
+      }
+      return true;
+    }
+    if (e.laserState === 'fire') {
+      e.laserTimer -= dt;
+      var angles = (e.laserAngles && e.laserAngles.length > 0) ? e.laserAngles : [e.laserAngle];
+      var speeds = e.laserSweepSpeeds || [];
+      var pSnap = Array.from(player.blocks.values());
+      var laserHitShields = new Set();
+      var laserHitBlocks = new Set();
+      var laserDmg = Math.max(24, e.damage * (dmgMult || 2.2)) * dt;
+
+      for (var li = 0; li < angles.length; li++) {
+        var spd = typeof speeds[li] === 'number' ? speeds[li] : 0.6;
+        angles[li] += spd * dt;
+        var ang = angles[li];
+        var lx2 = e.x + Math.cos(ang) * 760;
+        var ly2 = e.y + Math.sin(ang) * 760;
+
+        for (var pi = 0; pi < pSnap.length; pi++) {
+          if (this.mode !== 'playing') return true;
+          var pBlk = pSnap[pi];
+          if (!player.blocks.has(pBlk.key) || laserHitBlocks.has(pBlk)) continue;
+          var pPos = player.getWorldPos(pBlk.gx, pBlk.gy);
+          if (distPointToSegment(pPos.x, pPos.y, e.x, e.y, lx2, ly2) <= 22) {
+            laserHitBlocks.add(pBlk);
+            var shBlk = this._findCoveringShield(pBlk);
+            if (shBlk) {
+              if (laserHitShields.has(shBlk)) continue;
+              laserHitShields.add(shBlk);
+              var laserOv = this._damageArmorShield(shBlk, laserDmg, e.x, e.y, true);
+              if (this.mode !== 'playing') return true;
+              if (laserOv > 0) {
+                this._damagePlayerBlock(pBlk, laserOv, e.x, e.y, true, true);
+                if (this.mode !== 'playing') return true;
+              }
+            } else {
+              this._damagePlayerBlock(pBlk, laserDmg, e.x, e.y, true);
+              if (this.mode !== 'playing') return true;
+            }
+          }
+        }
+      }
+
+      e.laserAngle = angles[0] || e.laserAngle;
+      if (e.laserTimer <= 0) {
+        e.laserState = 'idle';
+        e.laserCooldown = nextCooldown || 5.4;
+      }
+      return true;
+    }
+    return false;
+  };
+
+  Game.prototype._startBossDash = function (e, nx, ny, chains, telegraphDur, label) {
+    e.bossDashState = 'telegraph';
+    e.bossDashTimer = telegraphDur || 0.78;
+    e.bossDashRemaining = Math.max(0, (chains || 1) - 1);
+    e.bossDashMineTimer = 0;
+    e.dashDx = nx;
+    e.dashDy = ny;
+    if (label) {
+      this._pushFloatingText(e.x, e.y - 42, label, '#FB7185', { bold: true });
+    }
+  };
+
+  Game.prototype._updateBossDashState = function (e, nx, ny, dt, mineColor) {
+    if (e.bossDashState === 'telegraph') {
+      e.vx *= 0.84;
+      e.vy *= 0.84;
+      e.bossDashTimer -= dt;
+      if (e.bossDashTimer <= 0) {
+        e.bossDashState = 'dash';
+        e.bossDashTimer = 0.48;
+        e.bossDashMineTimer = 0.04;
+        e.vx = e.dashDx * 490;
+        e.vy = e.dashDy * 490;
+        this._pushRipple(e.x, e.y, 48, mineColor || '#FB7185', false);
+      }
+      return true;
+    }
+    if (e.bossDashState === 'dash') {
+      e.bossDashTimer -= dt;
+      e.bossDashMineTimer -= dt;
+      if (e.bossDashMineTimer <= 0) {
+        e.bossDashMineTimer = 0.11;
+        this._spawnBossHazard({
+          kind: 'mine',
+          x: e.x,
+          y: e.y,
+          radius: 14,
+          triggerRadius: 44,
+          blastRadius: 68,
+          fuse: 3.6,
+          armDelay: 0.35,
+          damage: Math.max(8, Math.round(e.damage * 1.2)),
+          color: mineColor || '#FB7185'
+        });
+      }
+      if (e.bossDashTimer <= 0) {
+        if (e.bossDashRemaining > 0) {
+          e.bossDashRemaining -= 1;
+          e.bossDashState = 'telegraph';
+          e.bossDashTimer = 0.56;
+          e.dashDx = nx;
+          e.dashDy = ny;
+        } else {
+          e.bossDashState = 'idle';
+          e.vx *= 0.45;
+          e.vy *= 0.45;
+        }
+      }
+      return true;
+    }
+    return false;
+  };
+
+  Game.prototype._spawnBossStrikePattern = function (count, radius, delay, dmg, color, style, linkChain) {
+    var player = this.player;
+    var limit = ns.CONFIG.HALF_WORLD - radius - 20;
+    var pSpd = Math.hypot(player.vx || 0, player.vy || 0);
+    var leadX = pSpd > 20 ? player.x + (player.vx / pSpd) * 75 : player.x;
+    var leadY = pSpd > 20 ? player.y + (player.vy / pSpd) * 75 : player.y;
+    var prevPt = null;
+    var baseAng = Math.random() * Math.PI * 2;
+
+    for (var k = 0; k < count; k++) {
+      var sx, sy;
+      if (k === 0) {
+        sx = player.x;
+        sy = player.y;
+      } else if (k === 1) {
+        sx = leadX + (Math.random() - 0.5) * 44;
+        sy = leadY + (Math.random() - 0.5) * 44;
+      } else {
+        var ang = baseAng + ((k - 2) / Math.max(1, count - 2)) * Math.PI * 2;
+        var rad = 95 + Math.random() * 55;
+        sx = player.x + Math.cos(ang) * rad;
+        sy = player.y + Math.sin(ang) * rad;
+      }
+      sx = Math.max(-limit, Math.min(limit, sx));
+      sy = Math.max(-limit, Math.min(limit, sy));
+
+      this._spawnBossHazard({
+        kind: 'strike_zone',
+        x: sx,
+        y: sy,
+        radius: radius,
+        delay: delay + k * 0.1,
+        maxDelay: delay + k * 0.1,
+        damage: dmg,
+        color: color,
+        style: style || 'bomb',
+        knockback: style === 'lightning' ? 70 : 115,
+        shake: 4.5,
+        linkTo: linkChain && prevPt ? prevPt : null
+      });
+      prevPt = { x: sx, y: sy };
+    }
+  };
+
+  Game.prototype._updateBossSkills = function (e, dx, dy, dist, nx, ny, dt, limit, bulletState) {
+    var player = this.player;
+    var sid = e.sectorId || this.sector.id || 1;
+    var hpRatio = e.initialTotalMaxHp > 0 ? (e.getTotalHp() / e.initialTotalMaxHp) : 1;
+
+    // Phase escalation checks
+    if (sid === 6) {
+      if (e.bossPhase < 2 && hpRatio <= 0.6) {
+        e.bossPhase = 2;
+        e.rotSpeed = 0.54;
+        this._pushFloatingText(e.x, e.y - 46, '⚠ 终焉协议 · 矩阵超频', '#FACC15', { bold: true, duration: 1.5, scale: 1.15 });
+        this._pushRipple(e.x, e.y, 140, '#FACC15', false);
+        this.renderer.addShake(8);
+        if (this._audio) this._audio.playBossAlert();
+      } else if (e.bossPhase < 3 && hpRatio <= 0.3) {
+        e.bossPhase = 3;
+        e.rotSpeed = 0.7;
+        this._pushFloatingText(e.x, e.y - 46, '☠ 终焉协议 · 全功率解放', '#FF2A5F', { bold: true, duration: 1.6, scale: 1.22 });
+        this._pushRipple(e.x, e.y, 170, '#FF2A5F', false);
+        this.renderer.addShake(11);
+        if (this._audio) this._audio.playBossAlert();
+      }
+    } else if (e.bossPhase < 2 && hpRatio <= 0.5) {
+      e.bossPhase = 2;
+      e.rotSpeed = sid === 3 ? 0.62 : 0.55;
+      this._pushFloatingText(e.x, e.y - 44, '⚡ 核心超载 · P2 狂暴', '#FFB800', { bold: true, duration: 1.4, scale: 1.12 });
+      this._pushRipple(e.x, e.y, 130, '#FFB800', false);
+      this.renderer.addShake(7);
+      if (this._audio) this._audio.playBossAlert();
+    }
+
+    var aimAng = Math.atan2(dy, dx);
+    var isP2 = e.bossPhase >= 2;
+    var isP3 = e.bossPhase >= 3;
+
+    // ---------------------------------------------------------
+    // Sector I: 废墟重舰 · MK-I (基础教学模板)
+    // ---------------------------------------------------------
+    if (sid === 1) {
+      e.volleyTimer -= dt;
+      if (e.volleyTimer <= 0) {
+        e.volleyTimer = isP2 ? 2.0 : 2.4;
+        this._fireBossRadialVolley(e, aimAng, 10, 270, 1.0, '#FFB800', 4.0, bulletState);
+      }
+
+      e.summonTimer -= dt;
+      if (e.summonTimer <= 0) {
+        e.summonTimer = 9.0;
+        this._spawnBossEscorts(e, 2, {
+          maxNonBoss: 4,
+          color: '#FF5E84',
+          label: '⚡ BOSS 召唤护卫'
+        });
+      }
+
+      if (e.laserState === 'idle') {
+        e.laserCooldown -= dt;
+        if (e.laserCooldown <= 0) {
+          this._triggerBossLaser(e, [aimAng - 0.35], [0.6], 1.2, 1.15, '#FF2A5F');
+        }
+      } else {
+        this._updateBossLaser(e, dt, isP2 ? 4.3 : 5.4, 2.2);
+      }
+      return;
+    }
+
+    // ---------------------------------------------------------
+    // Sector II: 深空壁垒 · MK-II (重甲修复 + 冲击波 + 区域轰炸 + 对称激光阵)
+    // ---------------------------------------------------------
+    if (sid === 2) {
+      e.volleyTimer -= dt;
+      if (e.volleyTimer <= 0) {
+        e.volleyTimer = isP2 ? 2.8 : 3.4;
+        this._fireBossRadialVolley(e, aimAng, 10, 255, 1.05, '#C084FC', 4.4, bulletState);
+      }
+
+      // Skill 1: Wall Repair + Shockwave
+      if (e.bossRepairState === 'idle') {
+        if (e.bossRepairCount < 4) {
+          e.bossAltSkillTimer -= dt;
+          if (e.bossAltSkillTimer <= 0) {
+            e.bossRepairState = 'telegraph';
+            e.bossRepairTimer = 1.25;
+            this._pushFloatingText(e.x, e.y - 42, '🛡 壁垒蓄能修复...', '#C084FC', { bold: true });
+          }
+        }
+      } else if (e.bossRepairState === 'telegraph') {
+        e.bossRepairTimer -= dt;
+        if (e.bossRepairTimer <= 0) {
+          e.bossRepairState = 'idle';
+          e.bossAltSkillTimer = 10.5;
+          e.bossRepairCount += 1;
+          for (var rb = 0; rb < e.blocks.length; rb++) {
+            var blk = e.blocks[rb];
+            if (blk && blk.hp > 0 && blk.role !== 'core') {
+              blk.hp = Math.min(blk.maxHp, blk.hp + Math.round(blk.maxHp * 0.14));
+            }
+          }
+          this._spawnBossHazard({
+            kind: 'shockwave',
+            x: e.x,
+            y: e.y,
+            radius: 36,
+            maxRadius: 290,
+            speed: 360,
+            damage: Math.max(10, Math.round(e.damage * 1.25)),
+            knockback: 230,
+            color: '#A855F7',
+            hitPlayer: false
+          });
+          this._pushRipple(e.x, e.y, 110, '#A855F7', false);
+          this._pushFloatingText(e.x, e.y - 44, '🛡 壁垒超载修复 · 震荡冲击', '#E879F9', { bold: true });
+          this.renderer.addShake(6);
+        }
+      }
+
+      // Skill 2: Heavy Bombardment Strike Zones
+      e.bossSkillTimer -= dt;
+      if (e.bossSkillTimer <= 0) {
+        e.bossSkillTimer = isP2 ? 3.8 : 4.8;
+        this._spawnBossStrikePattern(
+          isP2 ? 4 : 3,
+          62,
+          1.3,
+          Math.max(12, Math.round(e.damage * 1.45)),
+          '#A855F7',
+          'bomb',
+          false
+        );
+        this._pushFloatingText(e.x, e.y - 36, '☄ 重炮区域轰炸', '#C084FC');
+      }
+
+      // Skill 3: 2-beam (P1) / 4-beam (P2) Symmetrical Laser Array
+      if (e.laserState === 'idle') {
+        e.laserCooldown -= dt;
+        if (e.laserCooldown <= 0) {
+          var lCount2 = isP2 ? 4 : 2;
+          var lAngles2 = [];
+          var lSpeeds2 = [];
+          for (var lk2 = 0; lk2 < lCount2; lk2++) {
+            lAngles2.push(aimAng + 0.35 + (lk2 / lCount2) * Math.PI * 2);
+            lSpeeds2.push(0.48);
+          }
+          this._triggerBossLaser(e, lAngles2, lSpeeds2, 1.3, 1.35, '#A855F7');
+        }
+      } else {
+        this._updateBossLaser(e, dt, isP2 ? 4.8 : 5.8, 2.2);
+      }
+      return;
+    }
+
+    // ---------------------------------------------------------
+    // Sector III: 赤红蜂后 · MK-III (连环突进布雷 + 追踪蜂刺 + 孵化潮)
+    // ---------------------------------------------------------
+    if (sid === 3) {
+      if (this._updateBossDashState(e, nx, ny, dt, '#FB7185')) {
+        return;
+      }
+
+      e.bossSkillTimer -= dt;
+      if (e.bossSkillTimer <= 0) {
+        e.bossSkillTimer = isP2 ? 4.5 : 5.2;
+        this._startBossDash(e, nx, ny, isP2 ? 2 : 1, 0.78, isP2 ? '⚡ 蜂后连环突进' : '⚡ 蜂后突进');
+      }
+
+      // Skill 2: Homing Sting Volley
+      e.volleyTimer -= dt;
+      if (e.volleyTimer <= 0) {
+        e.volleyTimer = isP2 ? 2.6 : 3.2;
+        var stingCount = isP2 ? 7 : 5;
+        for (var st = 0; st < stingCount; st++) {
+          if (bulletState.count >= bulletState.maxEnemy || this.projectiles.length >= bulletState.maxTotal) break;
+          var sOff = st - (stingCount - 1) * 0.5;
+          var sAng = aimAng + sOff * 0.2;
+          bulletState.count += 1;
+          this.projectiles.push(new ns.Entities.Projectile({
+            x: e.x + Math.cos(sAng) * 26,
+            y: e.y + Math.sin(sAng) * 26,
+            vx: Math.cos(sAng) * 295,
+            vy: Math.sin(sAng) * 295,
+            angle: sAng,
+            damage: Math.max(6, Math.round(e.damage * 0.92)),
+            color: '#FB7185',
+            fromPlayer: false,
+            life: 2.3,
+            radius: 4.4,
+            homing: true,
+            turnRate: 2.5
+          }));
+        }
+      }
+
+      // Skill 3: Hive Brood Summon
+      e.summonTimer -= dt;
+      if (e.summonTimer <= 0) {
+        e.summonTimer = 8.0;
+        this._spawnBossEscorts(e, 3, {
+          maxNonBoss: 6,
+          radius: 90,
+          trait: 'rusher',
+          templates: [ns.CONFIG.ENEMY_TEMPLATES.solo],
+          color: '#FB7185',
+          label: '🐝 蜂巢孵化潮'
+        });
+      }
+      return;
+    }
+
+    // ---------------------------------------------------------
+    // Sector IV: 风暴主炮 · MK-IV (三联狙击 + 剪刀夹击激光 + 雷暴落雷)
+    // ---------------------------------------------------------
+    if (sid === 4) {
+      // Skill 1: Triple Locked Sniper Volley
+      if (e.bossSniperState === 'idle') {
+        e.bossSkillTimer -= dt;
+        if (e.bossSkillTimer <= 0) {
+          e.bossSniperState = 'aim';
+          e.bossSniperTimer = 1.1;
+          e.bossSniperAngle = aimAng;
+          e.bossSniperBurstsLeft = isP2 ? 2 : 1;
+          this._pushFloatingText(e.x, e.y - 42, '🎯 风暴三联狙击', '#38BDF8', { bold: true });
+        }
+      } else if (e.bossSniperState === 'aim') {
+        // Track for the first 0.85s, lock angle in the final 0.25s so players can dodge sideways
+        if (e.bossSniperTimer > 0.25) {
+          e.bossSniperAngle = rotateTowards(e.bossSniperAngle, aimAng, 1.8 * dt);
+        }
+        e.bossSniperTimer -= dt;
+        if (e.bossSniperTimer <= 0) {
+          for (var sp = -1; sp <= 1; sp++) {
+            if (bulletState.count >= bulletState.maxEnemy || this.projectiles.length >= bulletState.maxTotal) break;
+            var spAng = e.bossSniperAngle + sp * 0.16;
+            bulletState.count += 1;
+            this.projectiles.push(new ns.Entities.Projectile({
+              x: e.x + Math.cos(spAng) * 28,
+              y: e.y + Math.sin(spAng) * 28,
+              vx: Math.cos(spAng) * 660,
+              vy: Math.sin(spAng) * 660,
+              angle: spAng,
+              damage: Math.max(12, Math.round(e.damage * 1.4)),
+              color: '#38BDF8',
+              fromPlayer: false,
+              life: 1.5,
+              radius: 4.5
+            }));
+          }
+          this._pushRipple(e.x, e.y, 44, '#38BDF8', false);
+          e.bossSniperBurstsLeft -= 1;
+          if (e.bossSniperBurstsLeft > 0) {
+            e.bossSniperTimer = 0.28;
+          } else {
+            e.bossSniperState = 'idle';
+            e.bossSkillTimer = isP2 ? 3.8 : 4.6;
+          }
+        }
+      }
+
+      // Skill 2: Scissor Converging Dual Laser
+      if (e.laserState === 'idle') {
+        e.laserCooldown -= dt;
+        if (e.laserCooldown <= 0) {
+          this._triggerBossLaser(
+            e,
+            [aimAng - 0.62, aimAng + 0.62],
+            [0.56, -0.56],
+            1.25,
+            1.15,
+            '#38BDF8'
+          );
+        }
+      } else {
+        this._updateBossLaser(e, dt, isP2 ? 4.6 : 5.6, 2.25);
+      }
+
+      // Skill 3: Lightning Strike Zones
+      e.bossAltSkillTimer -= dt;
+      if (e.bossAltSkillTimer <= 0) {
+        e.bossAltSkillTimer = isP2 ? 4.9 : 5.8;
+        this._spawnBossStrikePattern(
+          isP2 ? 5 : 4,
+          58,
+          1.2,
+          Math.max(11, Math.round(e.damage * 1.35)),
+          '#38BDF8',
+          'lightning',
+          true
+        );
+        this._pushFloatingText(e.x, e.y - 36, '⚡ 雷暴落雷阵', '#7DD3FC');
+      }
+
+      e.volleyTimer -= dt;
+      if (e.volleyTimer <= 0) {
+        e.volleyTimer = 3.5;
+        this._fireBossRadialVolley(e, aimAng, 8, 300, 0.95, '#7DD3FC', 3.8, bulletState);
+      }
+      return;
+    }
+
+    // ---------------------------------------------------------
+    // Sector V: 裂隙母体 · MK-V (裂解量子母弹 + 重力奇点 + 空间折跃 + P2 三叉激光)
+    // ---------------------------------------------------------
+    if (sid === 5) {
+      // Skill 1: Splitting Quantum Pods
+      e.volleyTimer -= dt;
+      if (e.volleyTimer <= 0) {
+        e.volleyTimer = isP2 ? 2.6 : 3.0;
+        var podCount = isP2 ? 4 : 3;
+        for (var pk = 0; pk < podCount; pk++) {
+          if (bulletState.count >= bulletState.maxEnemy || this.projectiles.length >= bulletState.maxTotal) break;
+          var pOff = pk - (podCount - 1) * 0.5;
+          var pAng = aimAng + pOff * 0.34;
+          bulletState.count += 1;
+          this.projectiles.push(new ns.Entities.Projectile({
+            x: e.x + Math.cos(pAng) * 28,
+            y: e.y + Math.sin(pAng) * 28,
+            vx: Math.cos(pAng) * 210,
+            vy: Math.sin(pAng) * 210,
+            angle: pAng,
+            damage: Math.max(10, Math.round(e.damage * 1.1)),
+            color: '#D946EF',
+            fromPlayer: false,
+            life: 0.95,
+            radius: 7.5,
+            splitCount: 6,
+            splitDamage: Math.max(6, Math.round(e.damage * 0.78)),
+            splitSpeed: 290,
+            splitColor: '#22D3EE'
+          }));
+        }
+      }
+
+      // Skill 2: Enemy Gravity Singularity Orb
+      e.bossSkillTimer -= dt;
+      if (e.bossSkillTimer <= 0) {
+        e.bossSkillTimer = isP2 ? 5.6 : 6.8;
+        if (bulletState.count < bulletState.maxEnemy && this.projectiles.length < bulletState.maxTotal) {
+          var singAng = aimAng + (Math.random() < 0.5 ? 0.24 : -0.24);
+          bulletState.count += 1;
+          this.projectiles.push(new ns.Entities.Projectile({
+            x: e.x + Math.cos(singAng) * 28,
+            y: e.y + Math.sin(singAng) * 28,
+            vx: Math.cos(singAng) * 240,
+            vy: Math.sin(singAng) * 240,
+            angle: singAng,
+            damage: Math.max(7, Math.round(e.damage * 0.65)),
+            color: '#D946EF',
+            fromPlayer: false,
+            life: 1.05,
+            radius: 7.0,
+            isSingularity: true,
+            singularityRadius: 112,
+            singularityDuration: 2.6,
+            singularityTickInterval: 0.5,
+            singularityPullForce: 95,
+            singularityCollapseMult: 1.6
+          }));
+          this._pushFloatingText(e.x, e.y - 38, '🌀 裂隙奇点展开', '#E879F9');
+        }
+      }
+
+      // Skill 3: Spatial Blink + Rift Fragments
+      if (e.bossBlinkState === 'idle') {
+        e.bossAltSkillTimer -= dt;
+        if (e.bossAltSkillTimer <= 0) {
+          var bAng = aimAng + Math.PI + (Math.random() < 0.5 ? 0.9 : -0.9);
+          var bDist = 250 + Math.random() * 50;
+          var safeLim = limit - 75;
+          e.bossBlinkTargetX = Math.max(-safeLim, Math.min(safeLim, player.x + Math.cos(bAng) * bDist));
+          e.bossBlinkTargetY = Math.max(-safeLim, Math.min(safeLim, player.y + Math.sin(bAng) * bDist));
+          e.bossBlinkState = 'telegraph';
+          e.bossBlinkTimer = 0.95;
+          this._spawnBossHazard({
+            kind: 'blink_dest',
+            x: e.bossBlinkTargetX,
+            y: e.bossBlinkTargetY,
+            radius: 56,
+            life: 0.95,
+            maxLife: 0.95,
+            color: '#22D3EE'
+          });
+          this._pushFloatingText(e.x, e.y - 42, '✦ 空间折跃蓄能', '#22D3EE', { bold: true });
+        }
+      } else if (e.bossBlinkState === 'telegraph') {
+        e.bossBlinkTimer -= dt;
+        if (e.bossBlinkTimer <= 0) {
+          e.bossBlinkState = 'idle';
+          e.bossAltSkillTimer = 9.2;
+          var oldX = e.x;
+          var oldY = e.y;
+          this._pushRipple(oldX, oldY, 72, '#D946EF', false);
+          this._spawnParticles(oldX, oldY, '#D946EF', 12, 170, true);
+          e.x = e.bossBlinkTargetX;
+          e.y = e.bossBlinkTargetY;
+          e.vx = 0;
+          e.vy = 0;
+          e.syncBlockWorldPositions();
+          this._pushRipple(e.x, e.y, 84, '#22D3EE', false);
+          this._spawnParticles(e.x, e.y, '#22D3EE', 12, 160, false);
+          this._pushFloatingText(e.x, e.y - 40, '✦ 空间折跃', '#22D3EE');
+
+          if (this.enemies.length - 1 < 6) {
+            var fragCount = isP2 ? 3 : 2;
+            for (var fr = 0; fr < fragCount; fr++) {
+              var fAng = (fr / fragCount) * Math.PI * 2;
+              var fx = Math.max(-limit + 40, Math.min(limit - 40, oldX + Math.cos(fAng) * 48));
+              var fy = Math.max(-limit + 40, Math.min(limit - 40, oldY + Math.sin(fAng) * 48));
+              this.enemies.push(new ns.Entities.Enemy(fx, fy, {
+                template: ns.CONFIG.ENEMY_TEMPLATES.solo,
+                sector: this.sector,
+                stage: this.stage,
+                trait: 'splitter',
+                isElite: false,
+                isBoss: false,
+                isSplitChild: true
+              }));
+            }
+          }
+        }
+      }
+
+      // Skill 4 (P2): Tri-Beam Quantum Prism Laser
+      if (isP2) {
+        if (e.laserState === 'idle') {
+          e.laserCooldown -= dt;
+          if (e.laserCooldown <= 0) {
+            var triAngs = [];
+            var triSpds = [];
+            for (var tk = 0; tk < 3; tk++) {
+              triAngs.push(aimAng + (tk / 3) * Math.PI * 2);
+              triSpds.push(0.55);
+            }
+            this._triggerBossLaser(e, triAngs, triSpds, 1.25, 1.2, '#22D3EE');
+          }
+        } else {
+          this._updateBossLaser(e, dt, 6.0, 2.25);
+        }
+      }
+      return;
+    }
+
+    // ---------------------------------------------------------
+    // Sector VI: 终焉矩阵 · OMEGA (三阶段 + 双螺旋风暴 + 四象限激光 + 全派系轮转协议)
+    // ---------------------------------------------------------
+    if (this._updateBossDashState(e, nx, ny, dt, '#FF2A5F')) {
+      return;
+    }
+
+    // Skill 1: Dual / Triple Spiral Bullet Storm
+    if (e.bossSpiralTimer > 0) {
+      e.bossSpiralTimer -= dt;
+      e.bossSpiralShotTimer -= dt;
+      if (e.bossSpiralShotTimer <= 0) {
+        e.bossSpiralShotTimer = 0.14;
+        e.bossSpiralAngle += 0.34;
+        var arms = isP3 ? 3 : 2;
+        for (var arm = 0; arm < arms; arm++) {
+          if (bulletState.count >= bulletState.maxEnemy || this.projectiles.length >= bulletState.maxTotal) break;
+          var spAngle = e.bossSpiralAngle + (arm / arms) * Math.PI * 2;
+          bulletState.count += 1;
+          this.projectiles.push(new ns.Entities.Projectile({
+            x: e.x + Math.cos(spAngle) * 28,
+            y: e.y + Math.sin(spAngle) * 28,
+            vx: Math.cos(spAngle) * 275,
+            vy: Math.sin(spAngle) * 275,
+            angle: spAngle,
+            damage: Math.max(8, Math.round(e.damage * 0.92)),
+            color: arm % 2 === 0 ? '#FACC15' : '#FF2A5F',
+            fromPlayer: false,
+            life: 2.3,
+            radius: 4.1
+          }));
+        }
+      }
+    } else {
+      e.volleyTimer -= dt;
+      if (e.volleyTimer <= 0) {
+        e.volleyTimer = isP3 ? 3.6 : 4.6;
+        e.bossSpiralTimer = 1.6;
+        e.bossSpiralShotTimer = 0;
+        e.bossSpiralAngle = aimAng;
+      }
+    }
+
+    // Skill 2: 4-Quadrant Matrix Laser
+    if (e.laserState === 'idle') {
+      e.laserCooldown -= dt;
+      if (e.laserCooldown <= 0) {
+        var qAngs = [];
+        var qSpds = [];
+        var qSpd = isP3 ? 0.68 : 0.55;
+        for (var qk = 0; qk < 4; qk++) {
+          qAngs.push(aimAng + 0.3 + (qk / 4) * Math.PI * 2);
+          qSpds.push(qSpd);
+        }
+        this._triggerBossLaser(e, qAngs, qSpds, 1.35, 1.35, '#FF2A5F');
+      }
+    } else {
+      this._updateBossLaser(e, dt, isP3 ? 5.2 : 6.2, 2.35);
+    }
+
+    // Skill 3: All-Faction Protocol Rotation
+    e.bossSkillTimer -= dt;
+    if (e.bossSkillTimer <= 0) {
+      e.bossSkillTimer = isP3 ? 3.9 : isP2 ? 4.6 : 5.4;
+      var proto = e.bossCycleIndex % 4;
+      e.bossCycleIndex += 1;
+
+      if (proto === 0) {
+        this._spawnBossStrikePattern(
+          5,
+          60,
+          1.25,
+          Math.max(12, Math.round(e.damage * 1.35)),
+          '#FACC15',
+          'bomb',
+          false
+        );
+        this._pushFloatingText(e.x, e.y - 40, '☀ 协议 I · 轨道轰炸阵', '#FACC15');
+      } else if (proto === 1) {
+        for (var oh = 0; oh < 6; oh++) {
+          if (bulletState.count >= bulletState.maxEnemy || this.projectiles.length >= bulletState.maxTotal) break;
+          var ohAng = aimAng + (oh - 2.5) * 0.22;
+          bulletState.count += 1;
+          this.projectiles.push(new ns.Entities.Projectile({
+            x: e.x + Math.cos(ohAng) * 28,
+            y: e.y + Math.sin(ohAng) * 28,
+            vx: Math.cos(ohAng) * 305,
+            vy: Math.sin(ohAng) * 305,
+            angle: ohAng,
+            damage: Math.max(8, Math.round(e.damage * 0.95)),
+            color: '#FF2A5F',
+            fromPlayer: false,
+            life: 2.3,
+            radius: 4.5,
+            homing: true,
+            turnRate: 2.6
+          }));
+        }
+        this._pushFloatingText(e.x, e.y - 40, '🐝 协议 II · 追踪蜂群', '#FF2A5F');
+      } else if (proto === 2) {
+        if (bulletState.count < bulletState.maxEnemy && this.projectiles.length < bulletState.maxTotal) {
+          bulletState.count += 1;
+          this.projectiles.push(new ns.Entities.Projectile({
+            x: e.x + Math.cos(aimAng) * 28,
+            y: e.y + Math.sin(aimAng) * 28,
+            vx: Math.cos(aimAng) * 245,
+            vy: Math.sin(aimAng) * 245,
+            angle: aimAng,
+            damage: Math.max(8, Math.round(e.damage * 0.7)),
+            color: '#E879F9',
+            fromPlayer: false,
+            life: 1.0,
+            radius: 7.0,
+            isSingularity: true,
+            singularityRadius: 112,
+            singularityDuration: 2.4,
+            singularityTickInterval: 0.5,
+            singularityPullForce: 95,
+            singularityCollapseMult: 1.6
+          }));
+        }
+        for (var spk = -1; spk <= 1; spk++) {
+          if (bulletState.count >= bulletState.maxEnemy || this.projectiles.length >= bulletState.maxTotal) break;
+          var spkAng = aimAng + spk * 0.36;
+          bulletState.count += 1;
+          this.projectiles.push(new ns.Entities.Projectile({
+            x: e.x + Math.cos(spkAng) * 28,
+            y: e.y + Math.sin(spkAng) * 28,
+            vx: Math.cos(spkAng) * 215,
+            vy: Math.sin(spkAng) * 215,
+            angle: spkAng,
+            damage: Math.max(10, Math.round(e.damage * 1.05)),
+            color: '#D946EF',
+            fromPlayer: false,
+            life: 0.9,
+            radius: 7.5,
+            splitCount: 6,
+            splitDamage: Math.max(7, Math.round(e.damage * 0.78)),
+            splitSpeed: 295,
+            splitColor: '#22D3EE'
+          }));
+        }
+        this._pushFloatingText(e.x, e.y - 40, '🌀 协议 III · 奇点裂解', '#E879F9');
+      } else {
+        this._startBossDash(e, nx, ny, 1, 0.72, '⚔ 协议 IV · 终焉突进斩');
+      }
+    }
+
+    // Skill 4: All-Faction Escorts
+    e.summonTimer -= dt;
+    if (e.summonTimer <= 0) {
+      e.summonTimer = 9.5;
+      this._spawnBossEscorts(e, 2, {
+        maxNonBoss: 4,
+        radius: 95,
+        color: '#FACC15',
+        label: '⚡ 矩阵护卫编队'
+      });
     }
   };
 
@@ -23922,6 +25091,7 @@ window.CoreGrid = window.CoreGrid || {};
     }
   };
 
+
   Game.prototype._triggerMissileSplash = function (p, hitX, hitY) {
     if (p.splashRadius <= 0 || p.splashDamage <= 0) return;
     var cx = typeof hitX === 'number' ? hitX : p.x;
@@ -24002,6 +25172,7 @@ window.CoreGrid = window.CoreGrid || {};
       }
     }
   };
+
 
   Game.prototype._updateProjectiles = function (dt) {
     var halfBlock = ns.CONFIG.BLOCK_SIZE * 0.5;
@@ -24220,6 +25391,9 @@ window.CoreGrid = window.CoreGrid || {};
             }
             this._damageArmorShield(firstHit.block, p.damage, eHitX, eHitY);
             if (this.mode !== 'playing') return;
+            if (p.splitCount > 0) {
+              this._spawnSplitProjectiles(p, eHitX, eHitY);
+            }
             if (p.splashRadius > 0) {
               this._triggerMissileSplash(p, eHitX, eHitY);
               if (this.mode !== 'playing') return;
@@ -24244,6 +25418,9 @@ window.CoreGrid = window.CoreGrid || {};
             var lastPIdx3 = this.projectiles.length - 1;
             if (i !== lastPIdx3) this.projectiles[i] = this.projectiles[lastPIdx3];
             this.projectiles.pop();
+            if (p.splitCount > 0) {
+              this._spawnSplitProjectiles(p, eHitX, eHitY);
+            }
             if (p.splashRadius > 0) {
               this._triggerMissileSplash(p, eHitX, eHitY);
               if (this.mode !== 'playing') return;
@@ -24257,6 +25434,9 @@ window.CoreGrid = window.CoreGrid || {};
             if (p.hitSet) p.hitSet.add(firstHit.block);
             this._damagePlayerBlock(firstHit.block, p.damage, eHitX, eHitY);
             if (this.mode !== 'playing') return;
+            if (p.splitCount > 0) {
+              this._spawnSplitProjectiles(p, eHitX, eHitY);
+            }
             if (p.splashRadius > 0) {
               this._triggerMissileSplash(p, eHitX, eHitY);
               if (this.mode !== 'playing') return;
@@ -24269,6 +25449,8 @@ window.CoreGrid = window.CoreGrid || {};
       if (p.life <= 0 || Math.abs(p.x) > limit || Math.abs(p.y) > limit) {
         if (p.isSingularity && Math.abs(p.x) <= limit && Math.abs(p.y) <= limit) {
           this._spawnSingularity(p.x, p.y, p);
+        } else if (p.splitCount > 0 && Math.abs(p.x) <= limit && Math.abs(p.y) <= limit) {
+          this._spawnSplitProjectiles(p, p.x, p.y);
         }
         var lastPIdx5 = this.projectiles.length - 1;
         if (i !== lastPIdx5) this.projectiles[i] = this.projectiles[lastPIdx5];
@@ -24987,6 +26169,7 @@ window.CoreGrid = window.CoreGrid || {};
     }
   };
 
+
   Game.prototype._updateFieldDrops = function (dt) {
     var px = this.player.x;
     var py = this.player.y;
@@ -25083,6 +26266,7 @@ window.CoreGrid = window.CoreGrid || {};
       }
     }
   };
+
 
   Game.prototype._updateExtraction = function (dt) {
     if (this.stageClearedThisRun && this._getRemainingHostileCount() === 0 && this.mode === 'playing') {
@@ -25226,6 +26410,7 @@ window.CoreGrid = window.CoreGrid || {};
       }
     }
   };
+
 
   ns.Game = Game;
 
