@@ -684,7 +684,9 @@ body {
 
 .grid-cell.is-filled {
   cursor: grab;
-  border: 1.5px solid var(--cell-color, var(--cyan));
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--cell-color, var(--cyan)) 75%, rgba(255, 255, 255, 0.18));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -6px 10px rgba(0, 0, 0, 0.28);
   color: #ffffff;
 }
 
@@ -816,12 +818,16 @@ body {
 
 .rack-block {
   position: relative;
-  width: 48px;
-  height: 48px;
+  width: 56px;
+  height: 56px;
   overflow: hidden;
-  padding: 2px 1px;
-  border: 1.5px solid var(--mod-color, var(--cyan));
-  background: var(--mod-fill, #0b1628);
+  padding: 3px 2px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background:
+    radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--mod-color, var(--cyan)) 24%, transparent), transparent 68%),
+    linear-gradient(180deg, rgba(17, 27, 49, 0.94) 0%, rgba(8, 14, 28, 0.98) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 2px 6px rgba(0, 0, 0, 0.35);
   color: #ffffff;
   font-family: var(--font-mono);
   display: flex;
@@ -830,7 +836,19 @@ body {
   justify-content: center;
   cursor: grab;
   touch-action: none;
-  transition: transform 0.1s, filter 0.12s, box-shadow 0.12s;
+  transition: transform 0.12s, border-color 0.14s, box-shadow 0.14s;
+}
+
+.rack-block::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  background: var(--mod-color, var(--cyan));
+  opacity: 0.92;
+  pointer-events: none;
 }
 
 .grid-cell .cell-label,
@@ -844,19 +862,29 @@ body {
 }
 
 .rack-block .cell-lv {
+  top: 4px;
+  left: 4px;
   border: none;
-  padding: 0 2px;
+  border-radius: 3px;
+  padding: 1px 3px;
   font-size: 7.5px;
-  background: rgba(5, 8, 17, 0.78);
+  background: rgba(5, 8, 17, 0.82);
 }
 
 .rack-block .cell-label {
   margin-top: 7px;
-  font-size: 9.5px;
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
 }
 
 .rack-block .cell-sub {
-  font-size: 8px;
+  font-size: 8.5px;
+  margin-top: 2px;
+}
+
+.rack-block .cell-affix-dots {
+  top: 5px;
+  right: 4px;
 }
 
 .rack-merge-bar {
@@ -958,12 +986,12 @@ body {
 .inv-tray {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  min-height: 52px;
-  max-height: 168px;
+  gap: 8px;
+  min-height: 64px;
+  max-height: 176px;
   overflow-y: auto;
   align-content: flex-start;
-  padding-right: 2px;
+  padding: 6px 4px;
 }
 
 .inv-tray::-webkit-scrollbar {
@@ -1044,12 +1072,17 @@ body {
 }
 
 .rack-block:hover {
-  filter: brightness(1.18);
-  transform: translateY(-1px);
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--mod-color, var(--cyan)) 68%, white);
+  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.45);
 }
 
 .rack-block.is-selected {
-  box-shadow: 0 0 0 1.5px #ffffff, 0 0 12px rgba(0, 240, 255, 0.45);
+  border-color: var(--mod-color, var(--cyan));
+  outline: 1.5px solid color-mix(in srgb, var(--mod-color, var(--cyan)) 78%, white);
+  outline-offset: 0;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--mod-color, var(--cyan)) 80%, white), 0 4px 14px color-mix(in srgb, var(--mod-color, var(--cyan)) 35%, transparent);
+  transform: translateY(-1px);
 }
 
 .rack-block.is-dragging-source {
@@ -2901,15 +2934,16 @@ body {
   }
   .inv-tray {
     flex-wrap: wrap;
-    gap: 5px;
-    min-height: 46px;
-    max-height: 116px;
+    gap: 6px;
+    padding: 5px 3px;
+    min-height: 56px;
+    max-height: 122px;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
   }
   .rack-block {
-    width: 44px;
-    height: 44px;
+    width: 48px;
+    height: 48px;
   }
   .craft-section {
     padding: 6px;
