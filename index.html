@@ -13410,6 +13410,10 @@ window.CoreGrid = window.CoreGrid || {};
     if (curLv >= maxForgeLv) return false;
 
     var nextSpec = ns.CONFIG.getForgeSpec(curLv + 1);
+    if (!this.isSectorUnlocked(nextSpec.scrapTier)) {
+      this._showToast('需先解锁星区 ' + nextSpec.scrapTier + ' 后才可升级至【' + nextSpec.name + '】');
+      return false;
+    }
     var scrapSpec = ns.CONFIG.getScrapSpec(nextSpec.scrapTier);
     var have = this.getScrapCount(nextSpec.scrapTier);
     if (have < nextSpec.upgradeCost) {
@@ -15028,6 +15032,11 @@ window.CoreGrid = window.CoreGrid || {};
     this.syncBackgroundToNow(Date.now(), false);
     var cfg = ns.CONFIG.SMELTER;
     var ft = Math.max(1, Math.min(cfg.MAX_SOURCE_TIER, Math.floor(fromTier || 1)));
+    if (!this.isSectorUnlocked(ft + 1)) {
+      var dstLockSpec = ns.CONFIG.getScrapSpec(ft + 1);
+      this._showToast('需先解锁星区 ' + (ft + 1) + ' 后才可熔炼 ' + dstLockSpec.name);
+      return false;
+    }
     var have = this.getScrapCount(ft);
     var maxAffordable = Math.floor(have / cfg.INPUT_PER_OUTPUT);
     var actualCount = count === 'all' ? maxAffordable : Math.min(maxAffordable, Math.max(0, Math.floor(count || 0)));
@@ -17553,9 +17562,9 @@ window.CoreGrid = window.CoreGrid || {};
       var nextForge = ns.CONFIG.getForgeSpec(forge.level + 1);
       var nextScrap = ns.CONFIG.getScrapSpec(nextForge.scrapTier);
       var have = this.getScrapCount(nextForge.scrapTier);
-      var showUpgrade = this.isSectorUnlocked(nextForge.scrapTier) || have > 0 || this.isSmelterUnlocked();
+      var showUpgrade = this.isSectorUnlocked(nextForge.scrapTier);
       var createdUpBtn = null;
-      var canUp = have >= nextForge.upgradeCost;
+      var canUp = showUpgrade && have >= nextForge.upgradeCost;
       if (showUpgrade) {
         createdUpBtn = document.createElement('button');
         createdUpBtn.className = 'btn-forge-upgrade';
@@ -17606,13 +17615,13 @@ window.CoreGrid = window.CoreGrid || {};
       return;
     }
     var have = this.getScrapCount(cache.nextScrapTier);
-    var shouldShow = this.isSectorUnlocked(cache.nextScrapTier) || have > 0 || this.isSmelterUnlocked();
+    var shouldShow = this.isSectorUnlocked(cache.nextScrapTier);
     if (shouldShow !== cache.visible) {
       this._renderForgeBar(this._getActiveShip());
       return;
     }
     if (!cache.visible || !cache.button) return;
-    var nextCanUp = have >= cache.upgradeCost;
+    var nextCanUp = shouldShow && have >= cache.upgradeCost;
     if (nextCanUp !== cache.canUp) {
       cache.button.disabled = !nextCanUp;
       cache.canUp = nextCanUp;
@@ -18203,7 +18212,7 @@ window.CoreGrid = window.CoreGrid || {};
     var cfg = ns.CONFIG.SMELTER;
     var availableTiers = [];
     for (var t = 1; t <= cfg.MAX_SOURCE_TIER; t++) {
-      if (this.isSectorUnlocked(t) || this.getScrapCount(t) > 0) {
+      if (this.isSectorUnlocked(t + 1)) {
         availableTiers.push(t);
       }
     }
