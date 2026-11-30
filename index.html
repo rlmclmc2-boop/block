@@ -23479,17 +23479,16 @@ window.CoreGrid = window.CoreGrid || {};
   Game.prototype._updateSpawning = function (dt) {
     if (this.bossSpawned || this.stageClearedThisRun) return;
 
-    var aliveElites = this._getAliveEliteCount();
-
     if (
       this.stage.hasBoss &&
       this.elitesKilled >= this.stage.bossElitesRequired &&
-      this.elapsed >= this.stage.bossMinSeconds &&
-      aliveElites === 0
+      this.elapsed >= this.stage.bossMinSeconds
     ) {
       this._spawnSectorBoss();
       return;
     }
+
+    var aliveElites = this._getAliveEliteCount();
 
     if (
       this.killsTowardElite >= this.stage.killsPerElite &&
