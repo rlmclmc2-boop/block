@@ -1305,6 +1305,19 @@ html, body {
   color: var(--accent);
 }
 
+.seg-btn.locked,
+.seg-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  color: var(--text-muted);
+}
+
+.seg-btn.locked:hover,
+.seg-btn:disabled:hover {
+  color: var(--text-muted);
+  background: transparent;
+}
+
 /* ==================== RIGHT INSPECTOR ==================== */
 #inspector {
   width: 320px;
@@ -1925,6 +1938,7 @@ html, body {
             <button class="seg-btn active" data-amt="1">×1</button>
             <button class="seg-btn" data-amt="10">×10</button>
             <button class="seg-btn" data-amt="max">MAX</button>
+            <button class="seg-btn" data-amt="milestone">成就</button>
           </div>
           <div class="seg-group" id="zoom-group">
             <button class="seg-btn" id="btn-zoom-out" title="缩小">－</button>
@@ -1961,6 +1975,7 @@ html, body {
 (function (global) {
   'use strict';
   const HB = (global.HB = global.HB || {});
+  const { BigInt, Math, Number } = global;
 
   const SUFFIXES = [
     '', 'K', 'M', 'B', 'T',
@@ -1969,14 +1984,22 @@ html, body {
   ];
 
   const MAX_EXP = 1e9;
+  const MAX_EXACT_INTEGER = 999999999999999999n;
+  const MAX_SAFE_INTEGER = BigInt(Number.MAX_SAFE_INTEGER);
+  const MAX_DECIMAL_DIGITS = 80;
+  const DECIMAL_SCALES = [1n];
+  const nativeDecimalParts = new Map();
+  const DECIMAL_UNITS = Symbol('decimal units');
+  const NATIVE_VALUE = Symbol('native input');
   const ZERO = Object.freeze({ m: 0, e: 0 });
-  const ONE = Object.freeze({ m: 1, e: 0 });
+  const ONE = Object.freeze({ m: 1, e: 0, i: 1 });
 
   function normalize(m, e) {
     if (!Number.isFinite(m) || !Number.isFinite(e) || m <= 0) {
       return ZERO;
     }
-    const log = Math.floor(Math.log10(m));
+    const integer = e === 0 && Number.isSafeInteger(m) ? m : null;
+    const log = m >= 1 && m < 10 ? 0 : Math.floor(Math.log10(m));
     if (log !== 0) {
       m = m / Math.pow(10, log);
       e += log;
@@ -1988,32 +2011,69 @@ html, body {
       m *= 10;
       e -= 1;
     }
-    // Floating point guard
-    if (m >= 9.999999999999) {
-      m = 1;
-      e += 1;
-    }
     if (e > MAX_EXP) {
       return { m: 9.999999, e: MAX_EXP };
     }
     if (e < -300) {
       return ZERO;
     }
-    return { m: m, e: e };
+    return integer === null ? { m, e } : { m, e, i: integer };
   }
 
   function from(val) {
     if (val == null) return ZERO;
     if (typeof val === 'object' && 'm' in val && 'e' in val) {
-      return normalize(Number(val.m), Number(val.e));
+      const amount = normalize(Number(val.m), Number(val.e));
+      if (Number.isSafeInteger(val.i) && val.i >= 0) {
+        const exact = normalize(val.i, 0);
+        if (exact.m === amount.m && exact.e === amount.e) return exact;
+      }
+      if (typeof val.x === 'string' && /^\d{16,18}$/.test(val.x)) {
+        const exact = fromInteger(BigInt(val.x));
+        if (exact.x && exact.m === amount.m && exact.e === amount.e) return exact;
+      }
+      if (typeof val.n === 'number' && Number.isFinite(val.n) && val.n > 0 && !Number.isInteger(val.n)) {
+        const exact = from(val.n);
+        if (exact.n !== undefined && exact.m === amount.m && exact.e === amount.e) return exact;
+      }
+      if (typeof val.d === 'string' && val.d.length <= MAX_DECIMAL_DIGITS && /^[1-9]\d*$/.test(val.d) &&
+          Number.isInteger(val.s) && val.s > 0 && val.s <= MAX_DECIMAL_DIGITS) {
+        const exact = fromDecimal(BigInt(val.d), val.s);
+        if (exact.d === val.d && exact.s === val.s && exact.m === amount.m && exact.e === amount.e) return exact;
+      }
+      // Version 1 saves without an exact field still use their stored decimal mantissa.
+      if (amount.e >= 0 && amount.e <= 15) {
+        const legacy = Number(`${amount.m}e${amount.e}`);
+        if (Number.isSafeInteger(legacy) && legacy / Math.pow(10, amount.e) === amount.m) {
+          return normalize(legacy, 0);
+        }
+      }
+      return amount;
     }
+    if (typeof val === 'bigint') return val > 0n ? fromInteger(val) : ZERO;
     if (typeof val === 'number') {
       if (!Number.isFinite(val) || val <= 0) return ZERO;
-      return normalize(val, 0);
+      if (Number.isInteger(val) && !Number.isSafeInteger(val) && val < 1e18) return fromInteger(BigInt(val));
+      const amount = normalize(val, 0);
+      if (!Number.isInteger(val)) {
+        if (amount.e >= 12 && amount.e <= 15) amount.n = val;
+        else if (amount.m && amount.m * Math.pow(10, amount.e) !== val) amount[NATIVE_VALUE] = val;
+      }
+      return amount;
     }
     if (typeof val === 'string') {
       const s = val.trim();
       if (!s) return ZERO;
+      if (/^\+?\d{16,18}$/.test(s)) return fromInteger(BigInt(s));
+      if (s.length <= MAX_DECIMAL_DIGITS + 2) {
+        const fixed = /^\+?(\d*)\.(\d+)$/.exec(s);
+        if (fixed) return fromDecimal(BigInt(fixed[1] + fixed[2]), fixed[2].length);
+      }
+      const integer = Number(s);
+      if (Number.isFinite(integer) && integer >= 0 && integer < 1e16 &&
+          /^\+?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(s)) {
+        return from(integer);
+      }
       const idx = s.toLowerCase().indexOf('e');
       if (idx !== -1) {
         const m = parseFloat(s.slice(0, idx));
@@ -2037,8 +2097,7 @@ html, body {
   }
 
   function clone(a) {
-    const x = from(a);
-    return { m: x.m, e: x.e };
+    return { ...from(a) };
   }
 
   function isZero(a) {
@@ -2048,11 +2107,26 @@ html, body {
   function cmp(a, b) {
     a = asBN(a);
     b = asBN(b);
+    if (a === b) return 0;
     if (a.m === 0 && b.m === 0) return 0;
     if (a.m === 0) return -1;
     if (b.m === 0) return 1;
+    if (a.i !== undefined && b.i !== undefined) return Math.sign(a.i - b.i);
+    if (a.x !== undefined || b.x !== undefined) {
+      const ax = asExactInteger(a), bx = asExactInteger(b);
+      if (ax !== null && bx !== null) return ax === bx ? 0 : ax > bx ? 1 : -1;
+    }
+    // The mantissa is a rounded projection. Well-separated values need no exact expansion.
+    if (Math.abs(a.e - b.e) > 1) return a.e > b.e ? 1 : -1;
+    if (a.e === b.e && Math.abs(a.m - b.m) > 1e-12) return a.m > b.m ? 1 : -1;
+    const exact = decimalOperands(a, b, true);
+    if (exact) {
+      const [left, right, scaleA, scaleB] = exact;
+      const diff = scaleDecimal(left, scaleB - scaleA) - scaleDecimal(right, scaleA - scaleB);
+      return diff === 0n ? 0 : diff > 0n ? 1 : -1;
+    }
     if (a.e !== b.e) return a.e > b.e ? 1 : -1;
-    if (Math.abs(a.m - b.m) < 1e-12) return 0;
+    if (a.m === b.m) return 0;
     return a.m > b.m ? 1 : -1;
   }
 
@@ -2061,16 +2135,117 @@ html, body {
   function lte(a, b) { return cmp(a, b) <= 0; }
   function lt(a, b) { return cmp(a, b) < 0; }
 
+  function asSafeInteger(a) {
+    return a.i ?? (a.e === 0 && a.d === undefined && a[NATIVE_VALUE] === undefined && Number.isInteger(a.m) ? a.m : NaN);
+  }
+
+  function asExactInteger(a) {
+    if (a.x !== undefined) return BigInt(a.x);
+    const n = asSafeInteger(a);
+    return Number.isSafeInteger(n) ? BigInt(n) : null;
+  }
+
+  function fromInteger(n) {
+    const amount = normalize(Number(n), 0);
+    if (n > MAX_SAFE_INTEGER && n <= MAX_EXACT_INTEGER) amount.x = n.toString();
+    return amount;
+  }
+
+  function exactDecimal(a) {
+    if (a.d !== undefined) {
+      const cached = a[DECIMAL_UNITS];
+      return [cached?.digits === a.d ? cached.units : BigInt(a.d), a.s];
+    }
+    if (a.i !== undefined) return [BigInt(a.i), 0];
+    if (a.x !== undefined) return [BigInt(a.x), 0];
+    if (a.n !== undefined) {
+      // Legacy native fractions are at least 1e12, so they have at most 13 binary fraction bits.
+      return [BigInt(a.n * 2 ** 13) * 5n ** 13n, 13];
+    }
+    if (a.e < -MAX_DECIMAL_DIGITS || a.e >= 16) return null;
+    const value = a[NATIVE_VALUE] ?? a.m * Math.pow(10, a.e);
+    const cached = nativeDecimalParts.get(value);
+    if (cached) return cached;
+    const [digits, exponent = '0'] = String(value).split('e');
+    const point = digits.indexOf('.');
+    const units = BigInt(point < 0 ? digits : digits.slice(0, point) + digits.slice(point + 1));
+    const places = (point < 0 ? 0 : digits.length - point - 1) - Number(exponent);
+    const parts = places > 0 ? [units, places] : [scaleDecimal(units, -places), 0];
+    if (nativeDecimalParts.size >= 512) nativeDecimalParts.clear();
+    nativeDecimalParts.set(value, parts);
+    return parts;
+  }
+
+  function scaleDecimal(units, places) {
+    if (places <= 0) return units;
+    while (DECIMAL_SCALES.length <= places) DECIMAL_SCALES.push(DECIMAL_SCALES.at(-1) * 10n);
+    return units * DECIMAL_SCALES[places];
+  }
+
+  function decimalOperands(a, b, includeMixedIntegers = false) {
+    if (a.d === undefined && b.d === undefined && a.n === undefined && b.n === undefined) {
+      const aIsInteger = a.i !== undefined || a.x !== undefined;
+      const bIsInteger = b.i !== undefined || b.x !== undefined;
+      if (!includeMixedIntegers || aIsInteger === bIsInteger) return null;
+    }
+    if ((a.e >= 16 && a.d === undefined && a.x === undefined) ||
+        (b.e >= 16 && b.d === undefined && b.x === undefined)) return null;
+    const left = exactDecimal(a), right = exactDecimal(b);
+    return left && right ? [left[0], right[0], left[1], right[1]] : null;
+  }
+
+  function fromDecimal(units, places) {
+    if (!places || units === 0n) return fromInteger(units);
+    let digits = units.toString();
+    let end = digits.length;
+    while (places && digits[end - 1] === '0') { end--; places--; }
+    if (end !== digits.length) {
+      digits = digits.slice(0, end);
+      units = BigInt(digits);
+    }
+    if (!places) return fromInteger(units);
+    let m = Number(digits[0] + '.' + digits.slice(1));
+    let e = digits.length - 1 - places;
+    if (m === 10) { m = 1; e++; }
+    if (e < -300) return ZERO;
+    if (digits.length > MAX_DECIMAL_DIGITS || places > MAX_DECIMAL_DIGITS) return { m, e };
+    return { m, e, d: digits, s: places, [DECIMAL_UNITS]: { units, digits } };
+  }
+
+  function divideDecimal(numerator, divisor) {
+    if (numerator % divisor === 0n) return fromInteger(numerator / divisor);
+    let a = numerator, b = divisor;
+    while (b) [a, b] = [b, a % b];
+    let reduced = divisor / a;
+    let twos = 0, fives = 0;
+    while (reduced % 2n === 0n) { reduced /= 2n; twos++; }
+    while (reduced % 5n === 0n) { reduced /= 5n; fives++; }
+    const places = Math.max(twos, fives);
+    if (reduced !== 1n || places > MAX_DECIMAL_DIGITS) return null;
+    return fromDecimal(scaleDecimal(numerator, places) / divisor, places);
+  }
+
   function add(a, b) {
     a = asBN(a);
     b = asBN(b);
     if (a.m === 0) return b;
     if (b.m === 0) return a;
+    const sum = a.i + b.i;
+    if (Number.isSafeInteger(sum)) return from(sum);
+    const exact = decimalOperands(a, b, true);
+    if (exact) {
+      const [left, right, scaleA, scaleB] = exact;
+      return fromDecimal(scaleDecimal(left, scaleB - scaleA) + scaleDecimal(right, scaleA - scaleB), Math.max(scaleA, scaleB));
+    }
+    if (Number.isFinite(sum) || a.x !== undefined || b.x !== undefined) {
+      const ai = asExactInteger(a), bi = asExactInteger(b);
+      if (ai !== null && bi !== null) return fromInteger(ai + bi);
+    }
     if (a.e < b.e) {
       const t = a; a = b; b = t;
     }
     const diff = a.e - b.e;
-    if (diff > 15) return a;
+    if (diff > 17) return a;
     return normalize(a.m + b.m * Math.pow(10, -diff), a.e);
   }
 
@@ -2078,9 +2253,22 @@ html, body {
     a = asBN(a);
     b = asBN(b);
     if (b.m === 0) return a;
+    const difference = a.i - b.i;
+    if (Number.isSafeInteger(difference)) return from(difference);
+    const exact = decimalOperands(a, b, true);
+    if (exact) {
+      const [left, right, scaleA, scaleB] = exact;
+      const units = scaleDecimal(left, scaleB - scaleA) - scaleDecimal(right, scaleA - scaleB);
+      return units > 0n ? fromDecimal(units, Math.max(scaleA, scaleB)) : ZERO;
+    }
     if (cmp(a, b) <= 0) return ZERO;
+    if (a.x !== undefined || b.x !== undefined) {
+      const ai = asExactInteger(a), bi = asExactInteger(b);
+      if (ai !== null && bi !== null) return fromInteger(ai - bi);
+    }
     const diff = a.e - b.e;
-    if (diff > 15) return a;
+    if (diff === 1) return normalize(a.m * 10 - b.m, b.e);
+    if (diff > 17) return a;
     return normalize(a.m - b.m * Math.pow(10, -diff), a.e);
   }
 
@@ -2088,6 +2276,19 @@ html, body {
     a = asBN(a);
     b = asBN(b);
     if (a.m === 0 || b.m === 0) return ZERO;
+    if (a.i === 1) return b;
+    if (b.i === 1) return a;
+    const product = a.i * b.i;
+    if (Number.isSafeInteger(product)) return from(product);
+    const exact = decimalOperands(a, b, true);
+    if (exact) {
+      const [left, right, scaleA, scaleB] = exact;
+      return fromDecimal(left * right, scaleA + scaleB);
+    }
+    if (Number.isFinite(product) || a.x !== undefined || b.x !== undefined) {
+      const ai = asExactInteger(a), bi = asExactInteger(b);
+      if (ai !== null && bi !== null) return fromInteger(ai * bi);
+    }
     return normalize(a.m * b.m, a.e + b.e);
   }
 
@@ -2096,6 +2297,26 @@ html, body {
     b = asBN(b);
     if (a.m === 0) return ZERO;
     if (b.m === 0) return { m: 9.999999, e: MAX_EXP };
+    const denominator = asSafeInteger(b);
+    if (denominator === 1) return a;
+    const exact = decimalOperands(a, b);
+    if (exact) {
+      const [left, right, scaleA, scaleB] = exact;
+      const numerator = scaleDecimal(left, scaleB - scaleA);
+      const divisor = scaleDecimal(right, scaleA - scaleB);
+      return divideDecimal(numerator, divisor) ?? normalize(a.m / b.m, a.e - b.e);
+    }
+    const numerator = asSafeInteger(a);
+    if (Number.isSafeInteger(numerator) && Number.isSafeInteger(denominator)) {
+      const quotient = numerator / denominator;
+      if (quotient >= 1e12 && numerator % denominator !== 0) {
+        return divideDecimal(BigInt(numerator), BigInt(denominator)) ?? from(quotient);
+      }
+      return from(quotient);
+    } else if (a.x !== undefined || b.x !== undefined) {
+      const ai = asExactInteger(a), bi = asExactInteger(b);
+      if (ai !== null && bi !== null) return divideDecimal(ai, bi) ?? normalize(a.m / b.m, a.e - b.e);
+    }
     return normalize(a.m / b.m, a.e - b.e);
   }
 
@@ -2104,6 +2325,15 @@ html, body {
     if (exp === 0) return ONE;
     if (b.m === 0) return ZERO;
     if (typeof exp === 'number') {
+      if (Number.isInteger(exp) && exp > 0) {
+        if (exp === 1) return b;
+        const integer = asExactInteger(b);
+        if (integer === 1n) return ONE;
+        if (integer !== null && exp <= 59) {
+          const exact = integer ** BigInt(exp);
+          if (exact <= MAX_EXACT_INTEGER) return fromInteger(exact);
+        }
+      }
       const totalLog10 = (Math.log10(b.m) + b.e) * exp;
       if (!Number.isFinite(totalLog10)) return { m: 9.999999, e: MAX_EXP };
       if (totalLog10 < -300) return ZERO;
@@ -2131,17 +2361,17 @@ html, body {
     a = asBN(a);
     if (a.m === 0) return a;
     if (a.e < 0) return ONE;
-    if (a.e >= 14) return a;
-    const val = Math.ceil(a.m * Math.pow(10, a.e) - 1e-9);
-    return from(val);
+    if (a.d !== undefined) return fromInteger(BigInt(a.d) / 10n ** BigInt(a.s) + 1n);
+    if (a.i !== undefined || a.x !== undefined || a.e >= 16) return a;
+    return from(Math.ceil(toNumber(a)));
   }
 
   function floor(a) {
     a = asBN(a);
     if (a.m === 0 || a.e < 0) return ZERO;
-    if (a.e >= 14) return a;
-    const val = Math.floor(a.m * Math.pow(10, a.e) + 1e-9);
-    return from(val);
+    if (a.d !== undefined) return fromInteger(BigInt(a.d) / 10n ** BigInt(a.s));
+    if (a.i !== undefined || a.x !== undefined || a.e >= 16) return a;
+    return from(Math.floor(toNumber(a)));
   }
 
   function max(a, b) {
@@ -2154,6 +2384,10 @@ html, body {
 
   function toNumber(a) {
     a = asBN(a);
+    if (a.i !== undefined) return a.i;
+    if (a.x !== undefined) return Number(a.x);
+    if (a.n !== undefined) return a.n;
+    if (a.d !== undefined) return Number(a.d + 'e-' + a.s);
     if (a.m === 0) return 0;
     if (a.e > 308) return Infinity;
     return a.m * Math.pow(10, a.e);
@@ -2830,13 +3064,22 @@ html, body {
   'use strict';
   const HB = (global.HB = global.HB || {});
   const BN = HB.BN;
+  const { BigInt, Math, Number, Object } = global;
 
   const SAVE_KEY = 'hyper_block_save_v1';
+  const MAX_OFFLINE_SEC = 7 * 24 * 60 * 60;
+  const OFFLINE_STEP_SEC = 10;
   const UPGRADE_RATIO = 1.16;
+  const MAX_EXACT_UPGRADE_LEVEL = Math.ceil(18 / Math.log10(UPGRADE_RATIO));
+  const MAX_UPGRADES = 200;
+  const upgradePowers = [{ numerator: 1n, denominator: 1n }];
+  const upgradePrices = new Map();
   const EXPAND_RATIO = 8;
-  const MS_LAYER_BONUS = 0.04;
-  const PARENT_PER_COUNT = 0.12;
-  const PARENT_PER_5_LV = 0.04;
+  const MS_LAYER_BONUS_PERCENT = 4;
+  const PARENT_PER_COUNT_PERCENT = 12;
+  const PARENT_PER_5_LV_PERCENT = 4;
+  const LEVEL_MILESTONES = [10, 25, 50, 100];
+  const BUY_AMOUNT_UNLOCK_ERA = { '1': 1, '10': 2, max: 3, milestone: 4 };
 
   function createInitialState() {
     const layers = {};
@@ -2883,9 +3126,11 @@ html, body {
 
     return {
       version: 1,
+      saveRev: 0,
       activeLayer: 1,
       selectedId: 'b001',
       buyAmount: 1, // 1, 10, 'max'
+      autoTimer: 0,
       discovered: { b001: true },
       layers,
       blocks,
@@ -2923,6 +3168,17 @@ html, body {
     return state;
   }
 
+  let benchmarkBlocks = null;
+  let benchmarkLayerBlocks = null;
+
+  function getBlockDef(id) {
+    return benchmarkBlocks?.[id] || HB.BLOCKS[id];
+  }
+
+  function getLayerBlocks(layerId) {
+    return (benchmarkLayerBlocks || HB.BLOCKS_BY_LAYER)[layerId] || [];
+  }
+
   function getLayerDef(layerId) {
     return HB.LAYERS[layerId - 1];
   }
@@ -2944,12 +3200,12 @@ html, body {
 
   function isNodeUnlocked(id) {
     if (HB.CIV_BLOCKS[id]) return state.civBlocks[id].unlocked;
-    if (HB.BLOCKS[id]) return state.blocks[id].unlocked;
+    if (getBlockDef(id)) return state.blocks[id].unlocked;
     return false;
   }
 
   function isBlockVisible(id) {
-    const def = HB.BLOCKS[id];
+    const def = getBlockDef(id);
     if (!def) return false;
     if (!state.layers[def.layer].unlocked) return false;
     if (state.blocks[id].unlocked) return true;
@@ -2961,10 +3217,15 @@ html, body {
     return false;
   }
 
+  const convergenceBonusesByTier = [];
+
   function getConvergenceBonuses(layerId) {
     const civDef = getCivBlockForLayer(layerId);
+    const cState = state.civBlocks[civDef?.id];
+    const tier = cState?.unlocked ? Math.min(10, Math.max(0, Number(cState.techLevel) || 0)) : 0;
+    if (convergenceBonusesByTier[tier]) return convergenceBonusesByTier[tier];
     const base = {
-      tier: 0,
+      tier,
       freeLevel: 0,
       freeCount: 0,
       upgradeCostMult: 1,
@@ -2972,12 +3233,6 @@ html, body {
       chainMult: 1,
       speedMult: 1
     };
-    if (!civDef) return base;
-    const cState = state.civBlocks[civDef.id];
-    if (!cState || !cState.unlocked) return base;
-
-    const tier = Math.min(10, Math.max(0, Number(cState.techLevel) || 0));
-    base.tier = tier;
     if (tier >= 1) { base.freeLevel = 5; }
     if (tier >= 2) { base.upgradeCostMult = 0.75; base.speedMult *= 1.12; }
     if (tier >= 3) { base.freeLevel = 10; }
@@ -2996,11 +3251,11 @@ html, body {
       base.chainMult = 2.0;
       base.speedMult *= 1.25;
     }
-    return base;
+    return convergenceBonusesByTier[tier] = Object.freeze(base);
   }
 
   function getEffectiveBlockStats(id) {
-    const def = HB.BLOCKS[id];
+    const def = getBlockDef(id);
     const bState = state.blocks[id];
     if (!def || !bState || !bState.unlocked) {
       return { count: 0, level: 0, freeCount: 0, freeLevel: 0, effCount: 0, effLevel: 0 };
@@ -3019,7 +3274,7 @@ html, body {
   }
 
   function getBlockUnlockCost(id) {
-    const def = HB.BLOCKS[id];
+    const def = getBlockDef(id);
     if (!def) return BN.from(0);
     const conv = getConvergenceBonuses(def.layer);
     const raw = BN.from(def.baseCost);
@@ -3028,10 +3283,13 @@ html, body {
   }
 
   function canUnlockBlock(id) {
-    const def = HB.BLOCKS[id];
+    const def = getBlockDef(id);
     if (!def) return false;
-    const bState = state.blocks[id];
-    if (bState.unlocked) return false;
+    return canReachLockedBlock(def) && BN.gte(state.layers[def.layer].currency, getBlockUnlockCost(id));
+  }
+
+  function canReachLockedBlock(def) {
+    if (state.blocks[def.id].unlocked) return false;
     if (!state.layers[def.layer].unlocked) return false;
     for (const pid of def.parents) {
       if (!isNodeUnlocked(pid)) return false;
@@ -3040,11 +3298,11 @@ html, body {
         return false;
       }
     }
-    return BN.gte(state.layers[def.layer].currency, getBlockUnlockCost(id));
+    return true;
   }
 
   function getExpandCost(id) {
-    const def = HB.BLOCKS[id];
+    const def = getBlockDef(id);
     const bState = state.blocks[id];
     if (!def || !bState) return BN.from(0);
     // First unlock = discounted baseCost; count k -> k+1 = discounted baseCost * EXPAND_RATIO^k
@@ -3056,25 +3314,77 @@ html, body {
   }
 
   function getSingleUpgradeCost(base, level) {
+    if (level === 0) return BN.from(base);
+    if (Number.isSafeInteger(base) && level <= MAX_EXACT_UPGRADE_LEVEL) {
+      let prices = upgradePrices.get(base);
+      if (!prices) upgradePrices.set(base, prices = []);
+      if (prices[level]) return prices[level];
+      while (upgradePowers.length <= level) {
+        const prev = upgradePowers[upgradePowers.length - 1];
+        upgradePowers.push({ numerator: prev.numerator * 29n, denominator: prev.denominator * 25n });
+      }
+      const { numerator, denominator } = upgradePowers[level];
+      const exact = (BigInt(base) * numerator + denominator - 1n) / denominator;
+      if (exact <= 999999999999999999n) return prices[level] = Object.freeze(BN.from(exact));
+    }
     return BN.ceil(BN.mul(BN.from(base), BN.pow(UPGRADE_RATIO, level)));
   }
 
-  function getGeometricUpgradeCost(base, level, n) {
-    if (n <= 0) return BN.from(0);
-    if (n <= 10) {
-      let total = BN.from(0);
-      for (let i = 0; i < n; i++) {
-        total = BN.add(total, getSingleUpgradeCost(base, level + i));
+  function getGeometricUpgradeCost(base, level, limit, budget) {
+    let cost = BN.from(0);
+    let count = 0;
+    for (; count < limit; count++) {
+      const next = BN.add(cost, getSingleUpgradeCost(base, level + count));
+      if (budget && BN.gt(next, budget)) {
+        if (count === 0) return { count: 1, cost: next, affordable: false };
+        break;
       }
-      return total;
+      cost = next;
     }
-    const first = BN.mul(BN.from(base), BN.pow(UPGRADE_RATIO, level));
-    const num = BN.sub(BN.pow(UPGRADE_RATIO, n), BN.from(1));
-    const den = BN.from(UPGRADE_RATIO - 1);
-    return BN.ceil(BN.mul(first, BN.div(num, den)));
+    return { count, cost, affordable: !!budget };
   }
 
-  // Geometric series for n upgrades starting from current level (O(1) closed form for 'max')
+  function isEraEverUnlocked(eraId, targetState = state) {
+    if (eraId <= 1) return true;
+    if (targetState.layers[2]?.unlocked && eraId <= 4) return true;
+    for (let i = 0; i < HB.BLOCK_LIST.length; i++) {
+      const b = HB.BLOCK_LIST[i];
+      if (b.era >= eraId && (targetState.discovered[b.id] === true || targetState.blocks[b.id]?.unlocked === true)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function isBuyAmountUnlocked(amount, targetState = state) {
+    const key = String(amount);
+    const reqEra = BUY_AMOUNT_UNLOCK_ERA[key];
+    if (!reqEra) return false;
+    return isEraEverUnlocked(reqEra, targetState);
+  }
+
+  function getBlockEffectiveLevel(id) {
+    const def = getBlockDef(id);
+    if (!def) return 0;
+    const bState = state.blocks[id];
+    if (bState && bState.unlocked) {
+      return getEffectiveBlockStats(id).effLevel;
+    }
+    const conv = getConvergenceBonuses(def.layer);
+    return (bState ? bState.level : 0) + conv.freeLevel;
+  }
+
+  function getNextLevelMilestone(id) {
+    if (HB.CIV_BLOCKS[id]) return null;
+    const def = getBlockDef(id);
+    if (!def) return null;
+    const effLevel = getBlockEffectiveLevel(id);
+    for (let i = 0; i < LEVEL_MILESTONES.length; i++) {
+      if (LEVEL_MILESTONES[i] > effLevel) return LEVEL_MILESTONES[i];
+    }
+    return null;
+  }
+
   function getUpgradeCost(id, amount) {
     let base, level, layerId;
     if (HB.CIV_BLOCKS[id]) {
@@ -3082,7 +3392,7 @@ html, body {
       level = state.civBlocks[id].level;
       layerId = HB.CIV_BLOCKS[id].layer;
     } else {
-      const def = HB.BLOCKS[id];
+      const def = getBlockDef(id);
       if (!def) return { count: 0, cost: BN.from(0), affordable: false };
       const conv = getConvergenceBonuses(def.layer);
       base = Math.max(1, Math.round(def.upgradeBase * conv.upgradeCostMult));
@@ -3091,26 +3401,35 @@ html, body {
     }
 
     const cur = state.layers[layerId].currency;
+    const limit = Math.min(MAX_UPGRADES, Number.MAX_SAFE_INTEGER - level);
+    if (limit === 0) return { count: 0, cost: BN.from(0), affordable: false };
 
     if (amount === 'max') {
-      const firstCost = getSingleUpgradeCost(base, level);
-      if (BN.gt(firstCost, cur)) {
-        return { count: 1, cost: firstCost, affordable: false };
-      }
-      const ratio = BN.add(BN.mul(BN.div(cur, firstCost), BN.from(UPGRADE_RATIO - 1)), BN.from(1));
-      let n = Math.min(200, Math.max(1, Math.floor(BN.log10(ratio) / Math.log10(UPGRADE_RATIO))));
-      while (n > 1 && BN.gt(getGeometricUpgradeCost(base, level, n), cur)) {
-        n -= 1;
-      }
-      while (n < 200 && BN.lte(getGeometricUpgradeCost(base, level, n + 1), cur)) {
-        n += 1;
-      }
-      return { count: n, cost: getGeometricUpgradeCost(base, level, n), affordable: true };
+      return getGeometricUpgradeCost(base, level, limit, cur);
     }
 
-    const n = Math.max(1, Number(amount) || 1);
-    const total = getGeometricUpgradeCost(base, level, n);
-    return { count: n, cost: total, affordable: BN.gte(cur, total) };
+    if (amount === 'milestone') {
+      const targetLevel = getNextLevelMilestone(id);
+      if (targetLevel != null) {
+        const effLevel = getBlockEffectiveLevel(id);
+        const needed = Math.max(1, targetLevel - effLevel);
+        const n = Math.min(limit, needed);
+        const quote = getGeometricUpgradeCost(base, level, n);
+        quote.affordable = BN.gte(cur, quote.cost);
+        quote.targetLevel = targetLevel;
+        return quote;
+      }
+      const n = Math.min(limit, 1);
+      const quote = getGeometricUpgradeCost(base, level, n);
+      quote.affordable = BN.gte(cur, quote.cost);
+      quote.targetLevel = null;
+      return quote;
+    }
+
+    const n = Math.min(limit, Math.max(1, Math.floor(Number(amount) || 1)));
+    const quote = getGeometricUpgradeCost(base, level, n);
+    quote.affordable = BN.gte(cur, quote.cost);
+    return quote;
   }
 
   function getBlockMilestoneCount(bState, effCount, effLevel) {
@@ -3133,19 +3452,16 @@ html, body {
     if (!bState) return 1;
     const c = effCount != null ? effCount : bState.count;
     const lv = effLevel != null ? effLevel : bState.level;
-    let mult = 1;
-    if (c >= 2) mult *= 1.6;
-    if (c >= 3) mult *= 1.8;
-    if (c >= 5) mult *= 2.5;
-    if (lv >= 10) mult *= 2.0;
-    if (lv >= 25) mult *= 2.5;
-    if (lv >= 50) mult *= 3.0;
-    if (lv >= 100) mult *= 4.0;
-    return mult;
+    const countPercent = c >= 5 ? 720 : c >= 3 ? 288 : c >= 2 ? 160 : 100;
+    const levelMultiplier = lv >= 100 ? 60 : lv >= 50 ? 15 : lv >= 25 ? 5 : lv >= 10 ? 2 : 1;
+    return countPercent * levelMultiplier / 100;
   }
 
   function getParentChainBonus(id) {
-    const def = HB.BLOCKS[id];
+    return getParentChainBonusPercent(getBlockDef(id)) / 100;
+  }
+
+  function getParentChainBonusPercent(def) {
     if (!def || !def.parents || def.parents.length === 0) return 0;
     const conv = getConvergenceBonuses(def.layer);
     let bonus = 0;
@@ -3155,7 +3471,8 @@ html, body {
       const ps = state.blocks[pid];
       if (ps && ps.unlocked && ps.count > 0) {
         const eff = getEffectiveBlockStats(pid);
-        bonus += Math.max(0, eff.effCount - 1) * PARENT_PER_COUNT + Math.floor(eff.effLevel / 5) * PARENT_PER_5_LV;
+        bonus += Math.max(0, eff.effCount - 1) * PARENT_PER_COUNT_PERCENT +
+          Math.floor(eff.effLevel / 5) * PARENT_PER_5_LV_PERCENT;
       }
     }
     return bonus * conv.chainMult;
@@ -3236,6 +3553,7 @@ html, body {
       cState.automations[tech.grantAuto] = true;
     }
     invalidateMods(cDef.sourceLayer);
+    invalidateMods(cDef.layer);
 
     if (cState.techLevel === 10) {
       emit('unlock', { id: civId, layer: cDef.layer });
@@ -3274,7 +3592,7 @@ html, body {
     let auraAdd = 0;
     let speedAdd = 0;
     let totalMilestones = 0;
-    const list = HB.BLOCKS_BY_LAYER[layerId] || [];
+    const list = getLayerBlocks(layerId);
     for (let i = 0; i < list.length; i++) {
       const def = list[i];
       const bState = state.blocks[def.id];
@@ -3295,14 +3613,14 @@ html, body {
 
     // Bounded additive aura pool + milestone foundation multiplier
     const auraMult = BN.from(1 + auraAdd);
-    const msLayerMult = BN.from(1 + totalMilestones * MS_LAYER_BONUS);
+    const msLayerMult = BN.from((100 + totalMilestones * MS_LAYER_BONUS_PERCENT) / 100);
     const internalMult = BN.mul(auraMult, msLayerMult);
 
     const internalSpeed = Math.min(3.0, 1 + speedAdd);
     const speedMult = Math.min(40, internalSpeed * getCompressedSpeedBoost(layerId));
 
     const prodMult = BN.mul(externalMult, internalMult);
-    const res = { prodMult, speedMult, auraMult, msLayerMult, totalMilestones };
+    const res = { prodMult, speedMult, auraMult, msLayerMult, totalMilestones, yields: Object.create(null) };
     cachedMods[layerId] = res;
     return res;
   }
@@ -3328,7 +3646,7 @@ html, body {
       return { click, auto };
     }
 
-    const def = HB.BLOCKS[id];
+    const def = getBlockDef(id);
     const bState = state.blocks[id];
     if (!def || !bState || !bState.unlocked || bState.count <= 0) return BN.from(0);
 
@@ -3338,30 +3656,29 @@ html, body {
       return plan.yieldById[id];
     }
     const eff = getEffectiveBlockStats(id);
-    const perUnit = BN.add(BN.from(def.baseYield), BN.mul(BN.from(def.upgradeDelta), BN.from(eff.effLevel)));
-    let total = BN.mul(perUnit, BN.from(eff.effCount));
+    const parentBonus = getParentChainBonusPercent(def);
+    const synergy = def.trait?.type === 'synergy' && state.blocks[def.trait.target]?.unlocked
+      ? def.trait.perCount * getEffectiveBlockStats(def.trait.target).effCount : 0;
+    const cached = lMods.yields?.[id];
+    if (cached && cached.level === eff.effLevel && cached.count === eff.effCount &&
+        cached.parentBonus === parentBonus && cached.synergy === synergy) return cached.total;
 
-    // Parent supply-chain bonus
-    const parentBonus = getParentChainBonus(id);
-    if (parentBonus > 0) {
-      total = BN.mul(total, BN.from(1 + parentBonus));
+    const milestone = getMilestoneMultiplier(bState, eff.effCount, eff.effLevel);
+    const nativeBase = (def.baseYield + def.upgradeDelta * eff.effLevel) * eff.effCount * milestone;
+    const exactBase = Number.isSafeInteger(nativeBase) && Number.isSafeInteger(def.baseYield) &&
+      Number.isSafeInteger(def.upgradeDelta) && Number.isSafeInteger(milestone);
+    let total;
+    if (exactBase) {
+      total = BN.from(nativeBase);
+    } else {
+      const perUnit = BN.add(BN.from(def.baseYield), BN.mul(BN.from(def.upgradeDelta), BN.from(eff.effLevel)));
+      total = BN.mul(perUnit, BN.from(eff.effCount));
     }
-
-    // Synergy trait
-    if (def.trait && def.trait.type === 'synergy') {
-      const targetState = state.blocks[def.trait.target];
-      if (targetState && targetState.unlocked) {
-        const tEff = getEffectiveBlockStats(def.trait.target);
-        total = BN.mul(total, BN.from(1 + def.trait.perCount * tEff.effCount));
-      }
-    }
-
-    // Milestone multiplier
-    total = BN.mul(total, BN.from(getMilestoneMultiplier(bState, eff.effCount, eff.effLevel)));
-
-    // Layer global multiplier
+    if (parentBonus > 0) total = BN.mul(total, BN.from((100 + parentBonus) / 100));
+    if (synergy > 0) total = BN.mul(total, BN.from(1 + synergy));
+    if (!exactBase) total = BN.mul(total, BN.from(milestone));
     total = BN.mul(total, lMods.prodMult);
-
+    if (lMods.yields) lMods.yields[id] = { level: eff.effLevel, count: eff.effCount, parentBonus, synergy, total };
     return total;
   }
 
@@ -3371,7 +3688,7 @@ html, body {
       const lMods = mods || getLayerModifiers(cDef.layer);
       return Math.max(0.35, cDef.cycle / lMods.speedMult);
     }
-    const def = HB.BLOCKS[id];
+    const def = getBlockDef(id);
     if (!def || def.cycle <= 0) return 0;
     const lMods = mods || getLayerModifiers(def.layer);
     return Math.max(0.25, def.cycle / lMods.speedMult);
@@ -3388,9 +3705,14 @@ html, body {
   function addCurrency(layerId, amount) {
     if (BN.isZero(amount)) return;
     const l = state.layers[layerId];
-    l.currency = BN.add(l.currency, amount);
-    l.runEarned = BN.add(l.runEarned, amount);
-    l.totalEarned = BN.add(l.totalEarned, amount);
+    const { currency, runEarned, totalEarned } = l;
+    l.currency = BN.add(currency, amount);
+    l.runEarned = runEarned === currency ? l.currency : BN.add(runEarned, amount);
+    l.totalEarned = totalEarned === runEarned ? l.runEarned : BN.add(totalEarned, amount);
+  }
+
+  function addCounter(value, amount) {
+    return Math.min(Number.MAX_SAFE_INTEGER, value + amount);
   }
 
   function getExpectedTraitMult(trait) {
@@ -3406,7 +3728,7 @@ html, body {
   }
 
   function clickBlock(id, isAuto, times, opts) {
-    const count = Math.max(1, Number(times) || 1);
+    const count = Math.max(1, addCounter(0, Math.floor(Number(times) || 1)));
     const offline = !!(opts && opts.offline);
 
     if (HB.CIV_BLOCKS[id]) {
@@ -3415,18 +3737,18 @@ html, body {
       if (!cState.unlocked || cState.techLevel < 10) return;
       const y = BN.mul(getBlockYield(id).click, BN.from(count));
       addCurrency(cDef.layer, y);
-      if (!isAuto) state.stats.totalClicks += count;
+      if (!isAuto) state.stats.totalClicks = addCounter(state.stats.totalClicks, count);
       if (!offline) {
         emit('produce', { id, layer: cDef.layer, amount: y, kind: 'click', isAuto: !!isAuto });
       }
       return;
     }
 
-    const def = HB.BLOCKS[id];
+    const def = getBlockDef(id);
     if (!def || id !== 'b001') return;
     const y = BN.mul(getBlockYield(id), BN.from(count));
     addCurrency(def.layer, y);
-    if (!isAuto) state.stats.totalClicks += count;
+    if (!isAuto) state.stats.totalClicks = addCounter(state.stats.totalClicks, count);
 
     // Clicker trait accelerates adjacent unlocked blocks by 0.2s per click
     if (def.trait && def.trait.type === 'clicker') {
@@ -3436,8 +3758,14 @@ html, body {
         if (cState && cState.unlocked) {
           const cyc = getBlockCycle(cid);
           if (cyc > 0) {
-            const accelProgress = (def.trait.accelSec * count) / cyc;
-            cState.progress = Math.min(cState.progress + accelProgress, 50);
+            const child = getBlockDef(cid);
+            const accelProgress = def.trait.accelSec * count / cyc;
+            const baseY = getBlockYield(cid);
+            if (offline && child.trait?.type === 'surge') {
+              advanceSurge({ def: child, bState: cState, cyc, baseY }, 0, count);
+            } else {
+              advanceBlockProduction({ def: child, bState: cState, cyc, baseY }, accelProgress, offline);
+            }
           }
         }
       }
@@ -3449,7 +3777,7 @@ html, body {
   }
 
   function unlockOrExpandBlock(id, opts) {
-    const def = HB.BLOCKS[id];
+    const def = getBlockDef(id);
     if (!def) return false;
     const bState = state.blocks[id];
     const offline = !!(opts && opts.offline);
@@ -3468,7 +3796,7 @@ html, body {
       return true;
     }
 
-    if (id === 'b001') return false;
+    if (id === 'b001' || bState.count >= Number.MAX_SAFE_INTEGER) return false;
 
     // Expand existing block (cost * 10)
     const cost = getExpandCost(id);
@@ -3491,16 +3819,25 @@ html, body {
       state.layers[cDef.layer].currency = BN.sub(state.layers[cDef.layer].currency, info.cost);
       cState.level += info.count;
       invalidateMods(cDef.sourceLayer);
+      invalidateMods(cDef.layer);
       return true;
     }
 
-    const def = HB.BLOCKS[id];
+    const def = getBlockDef(id);
     const bState = state.blocks[id];
     if (!def || !bState.unlocked) return false;
-    state.layers[def.layer].currency = BN.sub(state.layers[def.layer].currency, info.cost);
-    bState.level += info.count;
-    invalidateMods(def.layer);
+    applyBlockUpgrade(def, info.cost, info.count);
     return true;
+  }
+
+  function applyBlockUpgrade(def, cost, count) {
+    const layerId = def.layer;
+    state.layers[layerId].currency = BN.sub(state.layers[layerId].currency, cost);
+    const block = state.blocks[def.id];
+    const milestone = cachedMods[layerId] && getNextLevelMilestone(def.id);
+    block.level += count;
+    cachedTickPlan[layerId] = null;
+    if (milestone && getBlockEffectiveLevel(def.id) >= milestone) invalidateMods(layerId);
   }
 
   function canCollapse(layerId) {
@@ -3536,10 +3873,10 @@ html, body {
     // Reset lower layer blocks & run currency
     state.layers[layerId].currency = { m: 0, e: 0 };
     state.layers[layerId].runEarned = { m: 0, e: 0 };
-    state.layers[layerId].collapseCount += 1;
+    state.layers[layerId].collapseCount = addCounter(state.layers[layerId].collapseCount, 1);
 
     const originId = getOriginIdOfLayer(layerId);
-    for (const b of HB.BLOCK_LIST) {
+    for (const b of getLayerBlocks(layerId)) {
       if (b.layer !== layerId) continue;
       state.blocks[b.id] = {
         unlocked: b.id === originId,
@@ -3552,8 +3889,8 @@ html, body {
     // Unlock upper layer & increment stacks; every collapse grants exact +1 upper currency
     state.layers[nextLayerId].unlocked = true;
     cState.unlocked = true;
-    cState.stacks += 1;
-    state.stats.totalCollapses += 1;
+    cState.stacks = addCounter(cState.stacks, 1);
+    state.stats.totalCollapses = addCounter(state.stats.totalCollapses, 1);
 
     addCurrency(nextLayerId, BN.from(1));
     if (firstCollapse && !opts.silent) {
@@ -3569,12 +3906,18 @@ html, body {
   }
 
   // Run lower-layer automation protocols driven by its compressed block
-  let autoTimer = 0;
-  function runAutomations(dt, opts) {
+  const AUTO_INTERVAL = 0.25;
+  const LOOP_INTERVAL = 6;
+  const EXPAND_BUDGET = BN.from(0.35);
+  const UPGRADE_BUDGET = BN.from(0.15);
+  const TIME_EPSILON = 1e-9;
+  function runAutomations(dt, opts, scanPurchases, batchClicks = false) {
     const offline = !!(opts && opts.offline);
-    autoTimer += dt;
-    const batchCount = Math.floor(autoTimer / 0.25);
-    if (batchCount > 0) autoTimer -= batchCount * 0.25;
+    let purchased = false;
+    let looped = false;
+    state.autoTimer += dt;
+    const batchCount = Math.floor((state.autoTimer + TIME_EPSILON) / AUTO_INTERVAL);
+    if (batchCount > 0) state.autoTimer = Math.max(0, state.autoTimer - batchCount * AUTO_INTERVAL);
 
     for (const cid of Object.keys(HB.CIV_BLOCKS)) {
       const cDef = HB.CIV_BLOCKS[cid];
@@ -3582,34 +3925,38 @@ html, body {
       if (!cState.unlocked) continue;
       const srcLayer = cDef.sourceLayer;
       const autos = cState.automations;
-      const srcBlocks = HB.BLOCKS_BY_LAYER[srcLayer] || [];
+      const srcBlocks = getLayerBlocks(srcLayer);
+      const scanLayer = scanPurchases === true || (scanPurchases && scanPurchases.has(srcLayer));
+      const quotes = batchClicks ? opts.bulk.minimumsByLayer[srcLayer] : null;
+      let boughtInLayer = false;
 
       if (batchCount > 0) {
         // 1. Auto clicker: 4 clicks/sec on lower origin
-        if (autos.auto_click) {
+        if (autos.auto_click && !batchClicks) {
           const originId = getOriginIdOfLayer(srcLayer);
           clickBlock(originId, true, batchCount, opts);
         }
 
         // 2. Auto unlock adjacent lower blocks
-        if (autos.auto_unlock) {
+        if (scanLayer && autos.auto_unlock) {
           for (let i = 0; i < srcBlocks.length; i++) {
             const b = srcBlocks[i];
             if (!state.blocks[b.id].unlocked && canUnlockBlock(b.id)) {
-              unlockOrExpandBlock(b.id, opts);
+              if (unlockOrExpandBlock(b.id, opts)) boughtInLayer = true;
             }
           }
         }
 
         // 3. Auto expand lower blocks from frontline backward (keep 65% reserve so unlocking next block isn't starved)
-        if (autos.auto_expand) {
-          let budget = BN.mul(state.layers[srcLayer].currency, BN.from(0.35));
+        if (scanLayer && autos.auto_expand) {
+          let budget = BN.mul(state.layers[srcLayer].currency, EXPAND_BUDGET);
           for (let i = srcBlocks.length - 1; i >= 0; i--) {
             const b = srcBlocks[i];
             const bState = state.blocks[b.id];
             if (!bState.unlocked || b.id === 'b001' || bState.count >= 8) continue;
             const cost = getExpandCost(b.id);
             if (BN.gte(budget, cost) && unlockOrExpandBlock(b.id, opts)) {
+              boughtInLayer = true;
               budget = BN.sub(budget, cost);
               if (BN.isZero(budget)) break;
             }
@@ -3617,62 +3964,234 @@ html, body {
         }
 
         // 4. Auto upgrade lower blocks from frontline backward (use at most 15% of currency per batch)
-        if (autos.auto_upgrade) {
-          let upBudget = BN.mul(state.layers[srcLayer].currency, BN.from(0.15));
+        if (scanLayer && autos.auto_upgrade) {
+          let upBudget = BN.mul(state.layers[srcLayer].currency, UPGRADE_BUDGET);
           for (let i = srcBlocks.length - 1; i >= 0; i--) {
             const b = srcBlocks[i];
             const bState = state.blocks[b.id];
             if (!bState.unlocked || bState.level >= 100) continue;
-            const info = getUpgradeCost(b.id, 1);
-            if (info.affordable && BN.lte(info.cost, upBudget) && upgradeBlock(b.id, 1)) {
-              upBudget = BN.sub(upBudget, info.cost);
+            const cost = quotes?.upgradeCosts[b.id] || getUpgradeCost(b.id, 1).cost;
+            if (BN.lte(cost, upBudget)) {
+              applyBlockUpgrade(b, cost, 1);
+              boughtInLayer = true;
+              upBudget = BN.sub(upBudget, cost);
               if (BN.isZero(upBudget)) break;
             }
           }
         }
       }
+      if (boughtInLayer) {
+        purchased = true;
+        if (batchClicks) opts.bulk.minimumsByLayer[srcLayer] = null;
+      }
 
       // 5. Auto-loop protocol: continuously evolve and add +1 stack + 1 currency every 6s without switching back!
       if (autos.auto_loop) {
         cState.loopTimer += dt;
-        const loopInterval = 6.0;
-        if (cState.loopTimer >= loopInterval) {
-          const gains = Math.floor(cState.loopTimer / loopInterval);
-          cState.loopTimer -= gains * loopInterval;
-          cState.stacks += gains;
+        const gains = Math.floor((cState.loopTimer + TIME_EPSILON) / LOOP_INTERVAL);
+        if (gains > 0) {
+          cState.loopTimer = Math.max(0, cState.loopTimer - gains * LOOP_INTERVAL);
+          const boostStarted = cState.stacks === 0 && cState.level > 0;
+          cState.stacks = addCounter(cState.stacks, gains);
           addCurrency(cDef.layer, BN.from(gains));
-          state.layers[srcLayer].collapseCount += gains;
-          state.stats.totalCollapses += gains;
-          invalidateMods(srcLayer);
+          state.layers[srcLayer].collapseCount = addCounter(state.layers[srcLayer].collapseCount, gains);
+          state.stats.totalCollapses = addCounter(state.stats.totalCollapses, gains);
+          if (boostStarted) invalidateMods(srcLayer);
+          looped = true;
           if (!offline) {
             emit('stackUp', { civId: cid, layer: cDef.layer, stacks: cState.stacks, auto: true });
           }
         }
       }
     }
+    return { purchased, looped };
+  }
+
+  function getAutomationMinimums(layerId, autos) {
+    if (!autos.auto_unlock && !autos.auto_expand && !autos.auto_upgrade) return {};
+    const upgradeCosts = Object.create(null);
+    const { upgradeCostMult } = getConvergenceBonuses(layerId);
+    let unlock, expand, upgrade;
+    for (const def of getLayerBlocks(layerId)) {
+      const block = state.blocks[def.id];
+      if (!block.unlocked) {
+        if (autos.auto_unlock && canReachLockedBlock(def)) {
+          const cost = getBlockUnlockCost(def.id);
+          unlock = unlock ? BN.min(unlock, cost) : cost;
+        }
+        continue;
+      }
+      if (autos.auto_expand && def.id !== 'b001' && block.count < 8) {
+        const cost = getExpandCost(def.id);
+        expand = expand ? BN.min(expand, cost) : cost;
+      }
+      if (autos.auto_upgrade && block.level < 100) {
+        const base = Math.max(1, Math.round(def.upgradeBase * upgradeCostMult));
+        const cost = getSingleUpgradeCost(base, block.level);
+        upgradeCosts[def.id] = cost;
+        upgrade = upgrade ? BN.min(upgrade, cost) : cost;
+      }
+    }
+    let target = unlock;
+    for (const [cost, budget] of [[expand, EXPAND_BUDGET], [upgrade, UPGRADE_BUDGET]]) {
+      if (cost) {
+        const required = BN.div(cost, budget);
+        target = target ? BN.min(target, required) : required;
+      }
+    }
+    return { unlock, expand, upgrade, target, upgradeCosts };
+  }
+
+  function canSpend(balance, { unlock, expand, upgrade }) {
+    return (unlock && BN.gte(balance, unlock)) ||
+      (expand && BN.gte(BN.mul(balance, EXPAND_BUDGET), expand)) ||
+      (upgrade && BN.gte(BN.mul(balance, UPGRADE_BUDGET), upgrade));
+  }
+
+  function projectedBalance(layerId, plan, dt, clicks, firstClick) {
+    let production = BN.from(0);
+    let surgeProduction = BN.from(0);
+    const clickCount = plan.autoClick ? clicks : 0;
+    const origin = getOriginIdOfLayer(layerId);
+    if (clickCount) production = getAutoClickIncome(origin, clickCount, firstClick);
+    for (const { cState, cyc, autoY } of plan.civEntries) {
+      const completions = Math.floor(cState.progress + dt / cyc + TIME_EPSILON);
+      if (completions > 0) {
+        const factors = totalStackFactors(cState, completions, (1 - cState.progress) * cyc, cyc, false);
+        production = BN.add(production, BN.mul(autoY, BN.from(factors / civStackFactor(cState.stacks))));
+      }
+    }
+    for (const entry of plan.entries) {
+      const { def, bState, cyc, baseY, expectedMult } = entry;
+      const work = dt + getClickAcceleration(def, clickCount);
+      if (def.trait?.type === 'surge') {
+        const tracked = getTrackedSurge(bState);
+        const active = sameSurgeProduction(tracked, entry);
+        if (tracked && !active) surgeProduction = BN.add(surgeProduction, pendingSurgeIncome(tracked));
+        const end = active ? surgeProgress(tracked, dt, clickCount) : bState.progress + work / cyc;
+        const completed = getSurgeExpectation(def.trait, end).completions - (active ? tracked.paid : 0);
+        surgeProduction = BN.add(surgeProduction, surgeIncome(def.trait, baseY, completed));
+      } else {
+        const completed = Math.floor(bState.progress + work / cyc + TIME_EPSILON);
+        if (completed > 0) production = BN.add(production, BN.mul(baseY, BN.from(completed * expectedMult)));
+      }
+    }
+    const balance = BN.add(state.layers[layerId].currency, BN.add(production, surgeProduction));
+    return BN.add(balance, BN.from(countLoops(state.civBlocks[origin], dt)));
+  }
+
+  function findPurchaseTick(layerId, quotes, firstClick, last) {
+    if (canSpend(state.layers[layerId].currency, quotes)) return 0;
+    const plan = getLayerTickPlan(layerId);
+    const exponent = quotes.target.e;
+    const scaled = amount => amount.m * 10 ** (amount.e - exponent);
+    const origin = getOriginIdOfLayer(layerId);
+    const core = state.civBlocks[origin];
+    const originClick = origin === 'b001' ? getBlockYield(origin, plan.mods) : getBlockYield(origin, plan.mods).click;
+    const clickYield = plan.autoClick ? scaled(originClick) : 0;
+    const civEntries = plan.civEntries.map(ce => ({
+      ...ce, factor: civStackFactor(ce.cState.stacks), yield: scaled(ce.autoY)
+    }));
+    let initial = scaled(state.layers[layerId].currency);
+    const entries = plan.entries.map(entry => {
+      const { def, bState, baseY } = entry;
+      const trait = def.trait?.type === 'surge' ? def.trait : null;
+      const tracked = trait && getTrackedSurge(bState);
+      const active = sameSurgeProduction(tracked, entry);
+      if (tracked && !active) initial += scaled(pendingSurgeIncome(tracked));
+      const hasAccel = plan.autoClick && getClickAcceleration(def, 1);
+      return {
+        cyc: entry.cyc, trait, paid: active ? tracked.paid : 0,
+        accel: hasAccel || 0,
+        time: active ? tracked.time : 0,
+        clicks: active ? tracked.clicks : 0,
+        progress: active ? tracked.progress + tracked.carry : bState.progress,
+        yield: scaled(baseY) * (trait ? 1 + trait.chance * (trait.mult - 1) : entry.expectedMult)
+      };
+    });
+    const target = quotes.target.m;
+    const loopYield = 10 ** -exponent;
+    const sample = index => {
+      const dt = firstClick + index * AUTO_INTERVAL;
+      const clicks = index + 1;
+      let balance = initial;
+      if (clickYield > 0) {
+        const factors = core ? totalStackFactors(core, clicks, firstClick, AUTO_INTERVAL, true) / civStackFactor(core.stacks) : clicks;
+        balance += clickYield * factors;
+      }
+      for (const ce of civEntries) {
+        const completed = Math.floor(ce.cState.progress + dt / ce.cyc + TIME_EPSILON);
+        if (completed > 0) {
+          const factors = totalStackFactors(ce.cState, completed, (1 - ce.cState.progress) * ce.cyc, ce.cyc, false);
+          balance += ce.yield * factors / ce.factor;
+        }
+      }
+      for (const entry of entries) {
+        const progress = entry.progress + (entry.time + dt + entry.accel * (entry.clicks + clicks)) / entry.cyc;
+        const completed = entry.trait ? getSurgeExpectation(entry.trait, progress).completions - entry.paid
+          : Math.floor(progress + TIME_EPSILON);
+        if (completed > 0) balance += entry.yield * completed;
+      }
+      balance += countLoops(core, dt) * loopYield;
+      const affordable = Math.abs(balance - target) > target * 1e-12 ? balance > target
+        : canSpend(projectedBalance(layerId, plan, dt, clicks, firstClick), quotes);
+      return { balance, affordable };
+    };
+    let low = 0;
+    let lower = sample(low);
+    if (lower.affordable) return low;
+    if (last === low) return Infinity;
+    const incomePerTick = clickYield + (AUTO_INTERVAL * (
+      entries.reduce((rate, entry) => rate + entry.yield * (1 + entry.accel / AUTO_INTERVAL) / entry.cyc, 0) +
+      civEntries.reduce((rate, ce) => rate + ce.yield / ce.cyc, 0) +
+      (core?.unlocked && core.automations.auto_loop ? loopYield / LOOP_INTERVAL : 0)
+    ));
+    const estimate = incomePerTick > 0 ? Math.ceil((target - lower.balance) / incomePerTick) : last;
+    let high = Math.min(last, Math.max(1, estimate));
+    let upper = sample(high);
+    while (!upper.affordable && high < last) {
+      low = high;
+      lower = upper;
+      high = Math.min(last, high * 2);
+      upper = sample(high);
+    }
+    if (!upper.affordable) return Infinity;
+
+    // Interpolate the affordability crossing, then bracket it on the automation clock.
+    // Periodic income is a staircase, so limit each probe away from a bracket endpoint.
+    while (high - low > 1) {
+      const width = high - low;
+      const fraction = (target - lower.balance) / (upper.balance - lower.balance);
+      const guard = Math.max(1, Math.floor(width / 8));
+      const offset = Math.min(width - guard, Math.max(guard, Math.ceil(width * fraction)));
+      const probe = low + offset;
+      const projected = sample(probe);
+      if (projected.affordable) {
+        high = probe;
+        upper = projected;
+      } else {
+        low = probe;
+        lower = projected;
+      }
+    }
+    return high;
   }
 
   function getLayerTickPlan(layerId) {
-    if (cachedTickPlan[layerId]) return cachedTickPlan[layerId];
-
-    const mods = getLayerModifiers(layerId);
-    const civEntries = [];
-    const entries = [];
-    const yieldById = Object.create(null);
-    let totalRate = BN.from(0);
-
-    for (const cid of Object.keys(HB.CIV_BLOCKS)) {
-      const cDef = HB.CIV_BLOCKS[cid];
-      if (cDef.layer !== layerId) continue;
-      const cState = state.civBlocks[cid];
-      if (!cState.unlocked || cState.techLevel < 10) continue;
-      const cyc = getBlockCycle(cid, mods);
-      const autoY = getBlockYield(cid, mods).auto;
-      totalRate = BN.add(totalRate, BN.div(autoY, BN.from(cyc)));
-      civEntries.push({ cid, cDef, cState, cyc, autoY });
+    const autoClick = hasAutoClick(layerId);
+    const cid = getOriginIdOfLayer(layerId);
+    const core = state.civBlocks[cid];
+    const cached = cachedTickPlan[layerId];
+    if (cached?.autoClick === autoClick) {
+      refreshCorePlan(cached, cid, core);
+      return cached;
     }
 
-    const layerBlocks = HB.BLOCKS_BY_LAYER[layerId] || [];
+    const mods = getLayerModifiers(layerId);
+    const entries = [];
+    const yieldById = Object.create(null);
+
+    const layerBlocks = getLayerBlocks(layerId);
     for (let i = 0; i < layerBlocks.length; i++) {
       const def = layerBlocks[i];
       const bState = state.blocks[def.id];
@@ -3682,21 +4201,382 @@ html, body {
       if (def.cycle <= 0) continue;
       const cyc = getBlockCycle(def.id, mods);
       const expectedMult = getExpectedTraitMult(def.trait);
-      totalRate = BN.add(totalRate, BN.div(BN.mul(baseY, BN.from(expectedMult)), BN.from(cyc)));
       entries.push({ def, bState, cyc, baseY, expectedMult });
     }
 
-    const plan = { mods, civEntries, entries, yieldById, totalRate };
+    const plan = { mods, civEntries: [], entries, yieldById, autoClick };
+    refreshCorePlan(plan, cid, core);
     cachedTickPlan[layerId] = plan;
     return plan;
   }
 
+  function refreshCorePlan(plan, cid, core) {
+    if (!core) return;
+    const active = core.unlocked && core.techLevel >= 10;
+    const loop = core.unlocked && core.automations.auto_loop;
+    if (plan.coreActive === active && plan.coreLoop === loop &&
+        plan.coreStacks === core.stacks && plan.coreLevel === core.level) return;
+    plan.coreActive = active;
+    plan.coreLoop = loop;
+    plan.coreStacks = core.stacks;
+    plan.coreLevel = core.level;
+    plan.totalRate = null;
+    plan.civEntries.length = 0;
+    if (active) {
+      const cyc = getBlockCycle(cid, plan.mods);
+      const { auto: autoY, click: clickY } = getBlockYield(cid, plan.mods);
+      plan.civEntries.push({ cid, cState: core, cyc, autoY, clickY });
+    }
+  }
+
+  function getLayerRates(layerId, plan = getLayerTickPlan(layerId)) {
+    if (!plan.rateById) {
+      const rateById = Object.create(null);
+      let blockRate = BN.from(0);
+      if (plan.autoClick && plan.yieldById.b001) {
+        blockRate = rateById.b001 = BN.mul(plan.yieldById.b001, BN.from(1 / AUTO_INTERVAL));
+      }
+      for (const { def, baseY, expectedMult, cyc } of plan.entries) {
+        const timeRate = 1 + getClickAcceleration(def, plan.autoClick ? 1 / AUTO_INTERVAL : 0);
+        const rate = BN.mul(baseY, BN.from(expectedMult * timeRate / cyc));
+        rateById[def.id] = rate;
+        blockRate = BN.add(blockRate, rate);
+      }
+      plan.rateById = rateById;
+      plan.blockRate = blockRate;
+    }
+    if (!plan.totalRate) {
+      const coreId = getOriginIdOfLayer(layerId);
+      let rate = BN.from(plan.coreLoop ? 1 / LOOP_INTERVAL : 0);
+      const core = plan.civEntries[0];
+      if (core) {
+        rate = BN.add(rate, BN.div(core.autoY, BN.from(core.cyc)));
+        if (plan.autoClick) rate = BN.add(rate, BN.mul(core.clickY, BN.from(1 / AUTO_INTERVAL)));
+      }
+      if (layerId > 1) plan.rateById[coreId] = rate;
+      plan.totalRate = BN.add(plan.blockRate, rate);
+    }
+    return plan;
+  }
+  function hasAutoClick(layerId) {
+    const civ = state.civBlocks[getCivBlockForLayer(layerId)?.id];
+    return !!(civ?.unlocked && civ.automations.auto_click);
+  }
+
+  function getClickAcceleration(def, clicks) {
+    return clicks && def.parents.includes('b001') ? HB.BLOCKS.b001.trait.accelSec * clicks : 0;
+  }
+
+  function civStackFactor(stacks) {
+    return 1 + Math.max(0, stacks - 10) * 0.25;
+  }
+
+  function countLoops(civ, dt) {
+    return civ?.unlocked && civ.automations.auto_loop
+      ? Math.floor((civ.loopTimer + dt + TIME_EPSILON) / LOOP_INTERVAL) : 0;
+  }
+
+  function sumFloors(count, divisor, stride, start) {
+    // Scale the binary floating-point clock values without rounding them to decimal ticks.
+    const scale = 2 ** 58;
+    let n = BigInt(count), m = BigInt(divisor * scale);
+    let a = BigInt(stride * scale), b = BigInt(Math.round(start * scale));
+    let sum = 0n;
+    if (b < 0n) {
+      const shift = (-b + m - 1n) / m;
+      sum -= n * shift;
+      b += m * shift;
+    }
+    // Remove the integer parts, then swap axes to count the remaining floor sum.
+    while (true) {
+      sum += (a / m) * n * (n - 1n) / 2n + (b / m) * n;
+      a %= m;
+      b %= m;
+      const top = a * n + b;
+      if (top < m) return Number(sum);
+      n = top / m;
+      b = top % m;
+      [a, m] = [m, a];
+    }
+  }
+
+  function totalStackFactors(civ, count, firstAt, interval, includeTies) {
+    const base = count * civStackFactor(civ.stacks);
+    if (count === 0 || !civ.automations.auto_loop) return base;
+    const floor = Math.floor;
+    const lastAt = firstAt + (count - 1) * interval;
+    const priorLoops = Math.min(floor((lastAt + civ.loopTimer + (includeTies ? TIME_EPSILON : -TIME_EPSILON)) / LOOP_INTERVAL),
+      Number.MAX_SAFE_INTEGER - civ.stacks);
+    const skipped = Math.max(0, 10 - civ.stacks);
+    const loops = priorLoops - skipped;
+    if (loops <= 0) return base;
+    const firstLoop = (skipped + 1) * LOOP_INTERVAL - civ.loopTimer;
+    const offset = includeTies ? -TIME_EPSILON : TIME_EPSILON;
+    const stride = LOOP_INTERVAL / interval;
+    // Each loop contributes +0.25 to each later event. Aligned periods form an arithmetic series.
+    if (Number.isInteger(stride)) {
+      const first = Math.max(0, includeTies
+        ? Math.ceil((firstLoop - firstAt + offset) / interval)
+        : floor((firstLoop - firstAt + offset) / interval) + 1);
+      return base + 0.25 * (loops * (count - first) - stride * loops * (loops - 1) / 2);
+    }
+    // Clicks always take the aligned branch. For production, exclude ties at the loop boundary.
+    const earlierEvents = loops + sumFloors(loops, interval, LOOP_INTERVAL, firstLoop - firstAt + offset);
+    const laterEvents = loops * count - earlierEvents;
+    return base + 0.25 * laterEvents;
+  }
+
+  function getAutoClickIncome(origin, clicks, firstClick) {
+    if (origin === 'b001') return BN.mul(getBlockYield(origin), BN.from(clicks));
+    const civ = state.civBlocks[origin];
+    const factors = totalStackFactors(civ, clicks, firstClick, AUTO_INTERVAL, true);
+    return BN.mul(getBlockYield(origin).click, BN.from(factors / civStackFactor(civ.stacks)));
+  }
+
   function tick(dt, options) {
     const opts = options || {};
-    const clampedDt = Math.max(0, dt);
-    if (clampedDt <= 0) return;
+    if (!Number.isFinite(dt) || dt <= 0) return;
+    if (dt > OFFLINE_STEP_SEC && !opts.bulk) {
+      advanceElapsed(dt, opts);
+      return;
+    }
 
+    const activeAutos = Object.values(state.civBlocks).filter(c => c.unlocked &&
+      Object.keys(c.automations).some(key => key !== 'hyper_boost' && c.automations[key]));
+    const duration = Math.min(dt, MAX_OFFLINE_SEC);
+    let remaining = duration;
+    const bulk = opts.offline && opts.bulk;
+    const initialPlayTime = state.stats.playTimeSec;
+    if (bulk) Object.assign(bulk, { ticks: 0, surges: new Map(), minimumsByLayer: {}, nextPurchases: {} });
+    let productionChanged = false;
+    while (remaining > 0) {
+      let step = remaining;
+      let scanPurchases = activeAutos.length > 0;
+      let clicks = 0;
+      let boostBoundary = Infinity;
+      if (scanPurchases) {
+        let untilLoop = Infinity;
+        let untilBoost = Infinity;
+        for (const c of activeAutos) {
+          if (c.automations.auto_loop) {
+            const nextLoop = Math.max(TIME_EPSILON, LOOP_INTERVAL - c.loopTimer);
+            untilLoop = Math.min(untilLoop, nextLoop);
+            if (c.stacks === 0 && c.level > 0) untilBoost = Math.min(untilBoost, nextLoop);
+          }
+        }
+        if (bulk) {
+          step = Math.min(step, untilBoost);
+          boostBoundary = untilBoost;
+          const firstClick = Math.max(TIME_EPSILON, AUTO_INTERVAL - state.autoTimer);
+          const last = Math.floor((state.autoTimer + step + TIME_EPSILON) / AUTO_INTERVAL) - 1;
+          scanPurchases = new Set();
+          if (last >= 0) {
+            let next = Infinity;
+            for (const cDef of Object.values(HB.CIV_BLOCKS)) {
+              const civ = state.civBlocks[cDef.id];
+              if (!civ.unlocked) continue;
+              const layerId = cDef.sourceLayer;
+              const quotes = bulk.minimumsByLayer[layerId] ??= getAutomationMinimums(layerId, civ.automations);
+              if (!quotes.target) continue;
+              const absolute = bulk.nextPurchases[layerId] ??= bulk.ticks +
+                findPurchaseTick(layerId, quotes, firstClick, last);
+              const index = absolute - bulk.ticks;
+              if (index > last) continue;
+              if (index < next) {
+                next = index;
+                scanPurchases.clear();
+                scanPurchases.add(layerId);
+              } else if (index === next) {
+                scanPurchases.add(layerId);
+              }
+            }
+            if (scanPurchases.size) step = Math.min(step, firstClick + next * AUTO_INTERVAL);
+          }
+          clicks = Math.floor((state.autoTimer + step + TIME_EPSILON) / AUTO_INTERVAL);
+        } else {
+          step = Math.min(step, untilLoop, Math.max(TIME_EPSILON, AUTO_INTERVAL - state.autoTimer));
+        }
+      }
+      advanceProduction(step, opts, clicks);
+      if (bulk && scanPurchases?.size) {
+        for (const tracked of bulk.surges.values()) {
+          if (scanPurchases.has(tracked.layerId)) paySurge(tracked);
+        }
+      }
+      const changes = runAutomations(step, opts, scanPurchases, !!bulk);
+      if (bulk) {
+        bulk.ticks += clicks;
+        for (const layerId of scanPurchases || []) delete bulk.nextPurchases[layerId];
+        if (step >= boostBoundary) bulk.nextPurchases = {};
+      }
+      if (changes.purchased || changes.looped) productionChanged = true;
+      remaining -= step;
+    }
+
+    if (bulk) {
+      for (const tracked of bulk.surges.values()) paySurge(tracked);
+      state.stats.playTimeSec = initialPlayTime + duration;
+    }
+
+    if (bulk || productionChanged) {
+      for (const l of HB.LAYERS) {
+        if (state.layers[l.id].unlocked) state.layers[l.id].ratePerSec = getLayerRates(l.id).totalRate;
+      }
+    }
+  }
+
+  const surgeModels = new WeakMap();
+  const trackedSurges = new WeakMap();
+
+  function getSurgeExpectation(trait, progress) {
+    if (progress < 1 - TIME_EPSILON) return { completions: 0, progress };
+    let model = surgeModels.get(trait);
+    if (!model) {
+      // Current refunds are exact hundredths. Reduce to the smallest work unit for this trait.
+      const refund = Math.round(trait.refund * 100);
+      let divisor = 100, remainder = refund;
+      while (remainder) [divisor, remainder] = [remainder, divisor % remainder];
+      const unit = 100 / divisor;
+      const assisted = unit - refund / divisor;
+      const mean = unit - trait.chance * (unit - assisted);
+      const offsets = Array.from({ length: unit }, (_, i) => -i / mean);
+      model = { unit, assisted, mean, offsets, limit: null };
+      surgeModels.set(trait, model);
+    }
+    const { unit, assisted, mean, offsets } = model;
+    const work = Math.floor((progress + TIME_EPSILON) * unit);
+    // E[N(w)] - w/mean follows a bounded recurrence that converges to a constant.
+    for (let i = offsets.length; i <= work && model.limit === null; i++) {
+      offsets.push((1 - trait.chance) * offsets[i - unit] + trait.chance * offsets[i - assisted]);
+      if (i % 32 === 0) {
+        const recent = offsets.slice(-unit);
+        if (Math.max(...recent) - Math.min(...recent) < 1e-13) model.limit = offsets[i];
+      }
+    }
+    const offset = offsets[work] ?? model.limit;
+    return {
+      completions: work / mean + offset,
+      progress: Math.max(0, progress - work / unit - offset * mean / unit)
+    };
+  }
+
+  function sameSurgeProduction(tracked, { cyc, baseY }) {
+    return tracked && tracked.cyc === cyc && BN.cmp(tracked.baseY, baseY) === 0;
+  }
+
+  function getTrackedSurge(block) {
+    const tracked = trackedSurges.get(block);
+    return tracked && tracked.expected.progress + tracked.carry === block.progress ? tracked : null;
+  }
+
+  function surgeProgress(tracked, dt, clicks) {
+    const work = tracked.time + dt + getClickAcceleration(tracked.def, tracked.clicks + clicks);
+    return tracked.progress + tracked.carry + work / tracked.cyc;
+  }
+
+  function surgeIncome(trait, baseY, completions) {
+    if (completions <= 0) return BN.from(0);
+    // The expectation is calculated with floats. Remove their last-digit noise before crediting it as a decimal.
+    const multiplier = completions * (1 + trait.chance * (trait.mult - 1));
+    return BN.mul(baseY, BN.from(Number(multiplier.toPrecision(15))));
+  }
+
+  function pendingSurgeIncome(tracked) {
+    return surgeIncome(tracked.def.trait, tracked.baseY, tracked.expected.completions - tracked.paid);
+  }
+
+  const surgeLedgerFields = ['currency', 'runEarned', 'totalEarned'];
+
+  function matchesSurgeCredit(credit, layer) {
+    return credit && surgeLedgerFields.every(field => credit[field] === layer[field]);
+  }
+
+  function paySurge(tracked) {
+    if (tracked.expected.completions === tracked.paid) return;
+    const layer = state.layers[tracked.layerId];
+    let credit = tracked.credit;
+    if (!matchesSurgeCredit(credit, layer)) {
+      // Reuse the ledger baseline while this surge is its only writer, so posting
+      // the same work in many ticks rounds exactly like posting it once.
+      credit = tracked.credit = { completed: tracked.paid,
+        base: { currency: layer.currency, runEarned: layer.runEarned, totalEarned: layer.totalEarned } };
+    }
+    const gained = surgeIncome(tracked.def.trait, tracked.baseY, tracked.expected.completions - credit.completed);
+    const { currency, runEarned, totalEarned } = credit.base;
+    layer.currency = credit.currency = BN.add(currency, gained);
+    layer.runEarned = credit.runEarned = runEarned === currency ? layer.currency : BN.add(runEarned, gained);
+    layer.totalEarned = credit.totalEarned = totalEarned === runEarned ? layer.runEarned : BN.add(totalEarned, gained);
+    tracked.paid = tracked.expected.completions;
+  }
+
+  function advanceSurge(entry, dt, clicks = 0, bulk) {
+    const { def, bState, cyc, baseY } = entry;
+    let tracked = getTrackedSurge(bState);
+    if (!sameSurgeProduction(tracked, entry)) {
+      if (tracked) paySurge(tracked);
+      tracked = { def, layerId: def.layer, cyc, baseY, progress: bState.progress, time: 0, clicks: 0, carry: 0, paid: 0 };
+      trackedSurges.set(bState, tracked);
+    }
+    tracked.expected = getSurgeExpectation(def.trait, surgeProgress(tracked, dt, clicks));
+    tracked.progress += tracked.carry;
+    tracked.carry = 0;
+    tracked.time += dt;
+    tracked.clicks += clicks;
+    bState.progress = tracked.expected.progress;
+    if (bulk) bulk.surges.set(def.id, tracked);
+    else paySurge(tracked);
+  }
+
+  function advanceBlockProduction(entry, progress, offline, deferIncome = false) {
+    const { def, bState: block, baseY } = entry;
+    const trait = def.trait;
+    let tracked = trait?.type === 'surge' && getTrackedSurge(block);
+    if (tracked && !sameSurgeProduction(tracked, entry)) {
+      paySurge(tracked);
+      trackedSurges.delete(block);
+      tracked = null;
+    }
+    block.progress = tracked ? tracked.expected.progress + (tracked.carry + progress) : block.progress + progress;
+    const completions = Math.floor(block.progress + TIME_EPSILON);
+    if (tracked) {
+      if (!completions) {
+        // Realign only when online production actually completes an RNG cycle.
+        tracked.carry += progress;
+      } else {
+        trackedSurges.delete(block);
+      }
+    }
+    if (completions === 0) return;
+    let multiplier = completions;
+    let remaining = Math.max(0, block.progress - completions);
+    let fxKind = 'auto';
+    if (trait?.type === 'surge' && (offline || completions > 1)) {
+      const expected = getSurgeExpectation(trait, block.progress);
+      multiplier = expected.completions * (1 + trait.chance * (trait.mult - 1));
+      remaining = expected.progress;
+    } else if (trait?.type === 'crit' && (offline || completions > 1)) {
+      multiplier *= getExpectedTraitMult(trait);
+    } else if (trait && completions === 1) {
+      if (trait.type === 'crit' && Math.random() < trait.chance) {
+        multiplier = trait.mult;
+        fxKind = 'crit';
+      } else if (trait.type === 'surge' && Math.random() < trait.chance) {
+        multiplier = trait.mult;
+        remaining = Math.min(0.95, remaining + trait.refund);
+        fxKind = 'surge';
+      }
+    }
+    block.progress = remaining;
+    const gained = multiplier === 1 ? baseY : BN.mul(baseY, BN.from(multiplier));
+    if (!deferIncome) addCurrency(def.layer, gained);
+    if (!offline) emit('produce', { id: def.id, layer: def.layer, amount: gained, kind: fxKind });
+    return gained;
+  }
+
+  function advanceProduction(clampedDt, opts, clicks = 0) {
     state.stats.playTimeSec += clampedDt;
+    const firstClick = AUTO_INTERVAL - state.autoTimer;
+    const bulk = opts.offline && opts.bulk;
 
     // Track per-second theoretical rate for HUD
     const rates = {
@@ -3708,20 +4588,33 @@ html, body {
 
     // Advance compressed & era blocks using cached per-layer production plan
     for (const l of HB.LAYERS) {
-      if (!state.layers[l.id].unlocked) continue;
+      let production = BN.from(0);
+      const autoClick = clicks > 0 && hasAutoClick(l.id);
+      if (autoClick) {
+        const origin = getOriginIdOfLayer(l.id);
+        production = getAutoClickIncome(origin, clicks, firstClick);
+      }
+      if (!state.layers[l.id].unlocked) {
+        if (autoClick) addCurrency(l.id, production);
+        continue;
+      }
       const plan = getLayerTickPlan(l.id);
-      rates[l.id] = plan.totalRate;
+      if (!bulk) rates[l.id] = getLayerRates(l.id, plan).totalRate;
 
       const civEntries = plan.civEntries;
       for (let i = 0; i < civEntries.length; i++) {
         const ce = civEntries[i];
         const cState = ce.cState;
+        const firstAt = (1 - cState.progress) * ce.cyc;
         cState.progress += clampedDt / ce.cyc;
-        if (cState.progress >= 1) {
-          const completions = Math.floor(cState.progress);
-          cState.progress -= completions;
-          const gained = completions === 1 ? ce.autoY : BN.mul(ce.autoY, BN.from(completions));
-          addCurrency(l.id, gained);
+        const completions = Math.floor(cState.progress + TIME_EPSILON);
+        if (completions > 0) {
+          cState.progress = Math.max(0, cState.progress - completions);
+          const factors = opts.bulk && opts.offline
+            ? totalStackFactors(cState, completions, firstAt, ce.cyc, false) / civStackFactor(cState.stacks) : completions;
+          const gained = factors === 1 ? ce.autoY : BN.mul(ce.autoY, BN.from(factors));
+          if (bulk) production = BN.add(production, gained);
+          else addCurrency(l.id, gained);
           if (!opts.offline) {
             emit('produce', { id: ce.cid, layer: l.id, amount: gained, kind: 'auto' });
           }
@@ -3733,44 +4626,25 @@ html, body {
         const en = entries[i];
         const def = en.def;
         const bState = en.bState;
-        bState.progress += clampedDt / en.cyc;
-        if (bState.progress >= 1) {
-          const completions = Math.floor(bState.progress);
-          bState.progress -= completions;
-
-          let gained = completions === 1 ? en.baseY : BN.mul(en.baseY, BN.from(completions));
-          let fxKind = 'auto';
-
-          if (completions === 1 && def.trait) {
-            if (def.trait.type === 'crit' && Math.random() < def.trait.chance) {
-              gained = BN.mul(gained, BN.from(def.trait.mult));
-              fxKind = 'crit';
-            } else if (def.trait.type === 'surge' && Math.random() < def.trait.chance) {
-              gained = BN.mul(gained, BN.from(def.trait.mult));
-              bState.progress = Math.min(0.95, bState.progress + def.trait.refund);
-              fxKind = 'surge';
-            }
-          } else if (completions > 1) {
-            gained = BN.mul(gained, BN.from(en.expectedMult));
-          }
-
-          addCurrency(l.id, gained);
-          if (!opts.offline) {
-            emit('produce', { id: def.id, layer: l.id, amount: gained, kind: fxKind });
-          }
+        if (opts.offline && def.trait?.type === 'surge') {
+          advanceSurge(en, clampedDt, autoClick ? clicks : 0, bulk);
+        } else {
+          const work = clampedDt + getClickAcceleration(def, autoClick ? clicks : 0);
+          const gained = advanceBlockProduction(en, work / en.cyc, opts.offline, !!bulk);
+          if (bulk && gained) production = BN.add(production, gained);
         }
       }
+      if (bulk && !BN.isZero(production)) addCurrency(l.id, production);
     }
 
-    for (const l of HB.LAYERS) {
-      state.layers[l.id].ratePerSec = rates[l.id];
+    if (!bulk) {
+      for (const l of HB.LAYERS) state.layers[l.id].ratePerSec = rates[l.id];
     }
 
     if (!opts.offline) {
       sampleIncomeHistory(clampedDt, rates);
     }
 
-    runAutomations(clampedDt, opts);
   }
 
   // 60-second ring buffer for live waveform chart
@@ -3795,20 +4669,15 @@ html, body {
 
   function getLayerIncomeBreakdown(layerId) {
     const lState = state.layers[layerId];
-    const mods = getLayerModifiers(layerId);
+    const { mods, rateById, totalRate } = getLayerRates(layerId);
     const compressedBoost = getCompressedBoost(layerId);
     const items = [];
-    let totalRate = BN.from(0);
 
     // Check compressed origin block in this layer
     for (const cid of Object.keys(HB.CIV_BLOCKS)) {
       const cDef = HB.CIV_BLOCKS[cid];
       const cState = state.civBlocks[cid];
       if (cDef.layer === layerId && cState.unlocked) {
-        const cyc = getBlockCycle(cid, mods);
-        const autoY = getBlockYield(cid, mods).auto;
-        const rate = BN.div(autoY, BN.from(cyc));
-        totalRate = BN.add(totalRate, rate);
         items.push({
           id: cid,
           name: cDef.name,
@@ -3816,23 +4685,19 @@ html, body {
           isCiv: true,
           count: cState.stacks,
           level: cState.level,
-          rate
+          rate: rateById[cid] || BN.from(0)
         });
       }
     }
 
     // Check normal blocks in this layer
-    const layerBlocks = HB.BLOCKS_BY_LAYER[layerId] || [];
+    const layerBlocks = getLayerBlocks(layerId);
     for (let i = 0; i < layerBlocks.length; i++) {
       const def = layerBlocks[i];
       const bState = state.blocks[def.id];
-      if (!bState.unlocked || def.cycle <= 0) continue;
+      const rate = rateById[def.id];
+      if (!bState.unlocked || !rate) continue;
 
-      const cyc = getBlockCycle(def.id, mods);
-      const baseY = getBlockYield(def.id, mods);
-      const expectedMult = getExpectedTraitMult(def.trait);
-      const rate = BN.div(BN.mul(baseY, BN.from(expectedMult)), BN.from(cyc));
-      totalRate = BN.add(totalRate, rate);
       const eff = getEffectiveBlockStats(def.id);
       items.push({
         id: def.id,
@@ -3874,9 +4739,136 @@ html, body {
     };
   }
 
+  const SAVE_STORE = 'saves';
+  let storageDatabase;
+  let storageSnapshot = null;
+  let corruptSnapshot = null;
+  let saveStatus = 'pending';
+  let persistQueue = Promise.resolve();
+  let benchmarkMode = false;
+
+  function getSaveStatus() { return saveStatus; }
+  function getCorruptSave() { return corruptSnapshot?.raw ?? null; }
+
+  function openSaveDatabase() {
+    storageDatabase ??= new Promise((resolve, reject) => {
+      const request = global.indexedDB.open(SAVE_KEY, 1);
+      let blocked = false;
+      request.onupgradeneeded = () => request.result.createObjectStore(SAVE_STORE);
+      request.onblocked = () => {
+        blocked = true;
+        reject(new Error('Save database blocked'));
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        if (blocked) {
+          db.close();
+          return;
+        }
+        db.onversionchange = () => {
+          db.close();
+          storageDatabase = undefined;
+        };
+        resolve(db);
+      };
+    });
+    return storageDatabase;
+  }
+
+  function readStorageSnapshot(record) {
+    if (record !== undefined) {
+      const raw = typeof record?.raw === 'string' ? record.raw : JSON.stringify(record);
+      const epoch = record?.epoch ?? '0';
+      return { raw, rev: isCounter(record?.rev) ? record.rev : null, epoch: isEpoch(epoch) ? epoch : null,
+        legacy: false, legacyPending: record?.legacyPending === true };
+    }
+    try {
+      return readBackup();
+    } catch {
+      return { raw: null, rev: null, epoch: '0', legacy: true, backupUnreadable: true };
+    }
+  }
+
+  function isEpoch(value) {
+    return typeof value === 'string' && /^(?:0|[1-9]\d*)$/.test(value);
+  }
+
+  function readBackup() {
+    const raw = global.localStorage?.getItem(SAVE_KEY) ?? null;
+    try {
+      const record = JSON.parse(raw);
+      if (typeof record?.raw === 'string' && isCounter(record.rev) && isEpoch(record.epoch)) {
+        return { raw: record.raw, rev: record.rev, epoch: record.epoch, legacy: true };
+      }
+    } catch { /* Preserve a broken legacy save for export. */ }
+    return { raw, rev: null, epoch: '0', legacy: true };
+  }
+
+  function checkPendingBackup(primary) {
+    try {
+      const backup = readBackup();
+      const matched = backup.raw === primary.raw && backup.rev === primary.rev && backup.epoch === primary.epoch;
+      return { backup, matched, conflict: backup.raw !== null && !matched };
+    } catch {
+      return null;
+    }
+  }
+
+  function updateBackup(written, checkedBackup) {
+    try {
+      const backup = checkedBackup ?? readBackup();
+      if (backup.rev !== null && (BigInt(backup.epoch) > BigInt(written.epoch) ||
+          (backup.epoch === written.epoch && (backup.rev > written.rev ||
+            (backup.rev === written.rev && backup.raw === written.raw))))) return;
+      try {
+        global.localStorage?.setItem(SAVE_KEY, JSON.stringify({ raw: written.raw, rev: written.rev, epoch: written.epoch }));
+      } catch {
+        // If the new backup cannot fit, prevent fallback to a superseded revision.
+        global.localStorage?.removeItem(SAVE_KEY);
+      }
+    } catch { /* IndexedDB already committed and remains authoritative. */ }
+  }
+
+  async function withSaveTransaction(mode, action, signal) {
+    signal?.throwIfAborted();
+    const db = await openSaveDatabase();
+    signal?.throwIfAborted();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(SAVE_STORE, mode);
+      const store = tx.objectStore(SAVE_STORE);
+      const request = store.get(SAVE_KEY);
+      let result, error;
+      const abort = () => {
+        try { tx.abort(); } catch { /* The transaction has already finished. */ }
+      };
+      tx.oncomplete = () => {
+        signal?.removeEventListener('abort', abort);
+        resolve(result);
+      };
+      tx.onabort = () => {
+        signal?.removeEventListener('abort', abort);
+        reject(error || tx.error || new DOMException('Save cancelled', 'AbortError'));
+      };
+      signal?.addEventListener('abort', abort, { once: true });
+      request.onsuccess = () => {
+        try {
+          signal?.throwIfAborted();
+          result = action(readStorageSnapshot(request.result), store);
+        } catch (err) {
+          error = err;
+          abort();
+        }
+      };
+    });
+  }
+
+  function sameSnapshot(a, b) {
+    return a.legacy === b.legacy && a.epoch === b.epoch && Object.is(a.rev, b.rev) && a.raw === b.raw;
+  }
+
   function exportSave() {
-    state.lastSaveTime = Date.now();
-    const json = JSON.stringify(state);
+    const json = serializeSave(state, Date.now());
     try {
       return btoa(unescape(encodeURIComponent(json)));
     } catch (e) {
@@ -3884,169 +4876,443 @@ html, body {
     }
   }
 
-  function applyLoadedData(parsed) {
-    const fresh = createInitialState();
-    if (!parsed || typeof parsed !== 'object') return false;
+  function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+  }
 
-    fresh.discovered = Object.assign({}, fresh.discovered, parsed.discovered || {});
-    fresh.stats = Object.assign({}, fresh.stats, parsed.stats || {});
-    fresh.lastSaveTime = Number(parsed.lastSaveTime) || Date.now();
+  function isCounter(value) {
+    return Number.isSafeInteger(value) && value >= 0;
+  }
 
-    for (const l of HB.LAYERS) {
-      const src = parsed.layers && parsed.layers[l.id];
-      if (src) {
-        fresh.layers[l.id].unlocked = !!src.unlocked;
-        fresh.layers[l.id].currency = BN.from(src.currency);
-        fresh.layers[l.id].runEarned = BN.from(src.runEarned);
-        fresh.layers[l.id].totalEarned = BN.from(src.totalEarned);
-        fresh.layers[l.id].collapseCount = Math.max(0, Number(src.collapseCount) || 0);
-      }
-    }
-    fresh.layers[1].unlocked = true;
+  function isNonnegative(value) {
+    return Number.isFinite(value) && value >= 0;
+  }
 
-    for (const b of HB.BLOCK_LIST) {
-      const src = parsed.blocks && parsed.blocks[b.id];
-      if (src) {
-        const prog = Number(src.progress);
-        fresh.blocks[b.id] = {
-          unlocked: !!src.unlocked,
-          count: Math.max(0, Math.floor(Number(src.count) || 0)),
-          level: Math.max(0, Math.floor(Number(src.level) || 0)),
-          progress: Number.isFinite(prog) ? Math.max(0, prog) : 0
-        };
-      }
-    }
-    fresh.blocks.b001.unlocked = true;
-    fresh.blocks.b001.count = Math.max(1, fresh.blocks.b001.count);
-
-    for (const cid of Object.keys(HB.CIV_BLOCKS)) {
-      const src = parsed.civBlocks && parsed.civBlocks[cid];
-      if (src) {
-        const stacks = Math.max(0, Math.floor(Number(src.stacks) || 0));
-        const tl = src.techLevel != null ? Math.min(10, Math.max(0, Number(src.techLevel) || 0)) : Math.min(10, stacks);
-        const autos = Object.assign({}, fresh.civBlocks[cid].automations, src.automations || {});
-        // Sync granted automations from convergence techs
-        const tList = getConvergenceTechList(cid);
-        for (let ti = 0; ti < tl; ti++) {
-          if (tList[ti] && tList[ti].grantAuto) autos[tList[ti].grantAuto] = true;
+  function readSavedAmount(value) {
+    const validParts = isRecord(value) && Number.isFinite(value.m) && Number.isInteger(value.e) &&
+      ((value.m === 0 && value.e === 0) ||
+       (value.m >= 1 && value.m < 10 && value.e >= -300 && value.e <= 1e9));
+    if (validParts) {
+      if (Object.hasOwn(value, 'd') || Object.hasOwn(value, 's')) {
+        if (Object.hasOwn(value, 'i') || Object.hasOwn(value, 'x') || Object.hasOwn(value, 'n')) {
+          throw new Error('Conflicting exact save amount');
         }
-        const cProg = Number(src.progress);
-        const cLoop = Number(src.loopTimer);
-        fresh.civBlocks[cid] = {
-          unlocked: !!src.unlocked,
-          stacks,
-          techLevel: tl,
-          level: Math.max(0, Math.floor(Number(src.level) || 0)),
-          progress: Number.isFinite(cProg) ? Math.max(0, cProg) : 0,
-          automations: autos,
-          loopTimer: Number.isFinite(cLoop) ? Math.max(0, cLoop) : 0
-        };
+        const amount = BN.from(value);
+        if (amount.d !== undefined && amount.d === value.d && amount.s === value.s) return amount;
+        throw new Error('Invalid exact save amount');
+      }
+      const amount = BN.from(value);
+      if (Object.hasOwn(value, 'x') || Object.hasOwn(value, 'n')) {
+        if (!Object.hasOwn(value, 'i') && amount.x === value.x && amount.n === value.n &&
+            (amount.x !== undefined || amount.n !== undefined)) return amount;
+        throw new Error('Invalid exact save amount');
+      }
+      if (!Object.hasOwn(value, 'i')) return amount;
+      const exact = isCounter(value.i) ? BN.from(value.i) : null;
+      if (exact && exact.m === value.m && exact.e === value.e) return exact;
+      throw new Error('Invalid exact save amount');
+    }
+    if (isNonnegative(value)) {
+      const amount = BN.from(value);
+      if (value === 0 || !BN.isZero(amount)) return amount;
+    }
+    if (typeof value === 'string' && /^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value)) {
+      const [mantissa, exponent = '0'] = value.toLowerCase().split('e');
+      const m = Number(mantissa);
+      const e = Number(exponent);
+      if (Number.isFinite(m) && Number.isInteger(e) && e >= -300 && e <= 1e9) {
+        const amount = BN.from(value);
+        const normalizedExponent = e + Math.floor(Math.log10(m));
+        if (m === 0 || (normalizedExponent >= -300 && normalizedExponent <= 1e9 && !BN.isZero(amount))) {
+          return amount;
+        }
       }
     }
+    throw new Error('Invalid save amount');
+  }
 
-    const reqLayer = Number(parsed.activeLayer);
-    fresh.activeLayer = (reqLayer >= 1 && reqLayer <= 4 && fresh.layers[reqLayer] && fresh.layers[reqLayer].unlocked)
-      ? reqLayer
-      : 1;
-
-    const reqSel = parsed.selectedId;
-    fresh.selectedId = (reqSel && (HB.BLOCKS[reqSel] || HB.CIV_BLOCKS[reqSel]))
-      ? reqSel
-      : getOriginIdOfLayer(fresh.activeLayer);
-
-    const reqBuy = parsed.buyAmount;
-    fresh.buyAmount = (reqBuy === 1 || reqBuy === 10 || reqBuy === 'max') ? reqBuy : 1;
-
-    state = fresh;
-    autoTimer = 0;
-    historySampleTimer = 0;
-    invalidateMods();
+  function readSavedSurge(def, block, layer, saved) {
+    if (def.trait?.type !== 'surge' || !block.unlocked || !isRecord(saved) ||
+        !Number.isFinite(saved.cyc) || saved.cyc < 0.25 || saved.cyc > def.cycle ||
+        !isNonnegative(saved.progress) || !isNonnegative(saved.time) || !isCounter(saved.clicks) ||
+        !isNonnegative(saved.carry) || saved.carry >= 1 || saved.carry > block.progress) return false;
+    const baseY = readSavedAmount(saved.baseY);
+    if (BN.isZero(baseY)) return false;
+    const { cyc, progress, time, clicks, carry } = saved;
+    const tracked = { def, layerId: def.layer, cyc, baseY, progress, time, clicks, carry: 0 };
+    const work = surgeProgress(tracked, 0, 0);
+    if (!isCounter(Math.floor(work * 100))) return false;
+    const expected = getSurgeExpectation(def.trait, work);
+    if (expected.progress + carry !== block.progress) return false;
+    tracked.carry = carry;
+    tracked.expected = expected;
+    tracked.paid = expected.completions;
+    if (Object.hasOwn(saved, 'credit')) {
+      const credit = saved.credit;
+      if (!isRecord(credit) || !isNonnegative(credit.completed) || credit.completed > tracked.paid) return false;
+      const gained = surgeIncome(def.trait, baseY, tracked.paid - credit.completed);
+      const restored = { completed: credit.completed, base: {} };
+      for (const field of surgeLedgerFields) {
+        const base = readSavedAmount(credit[field]);
+        if (BN.cmp(BN.add(base, gained), layer[field]) !== 0) return false;
+        restored[field] = layer[field];
+        restored.base[field] = base;
+      }
+      tracked.credit = restored;
+    }
+    trackedSurges.set(block, tracked);
     return true;
   }
 
-  function importSave(str) {
-    if (!str || typeof str !== 'string') return false;
-    const trimmed = str.trim();
-    let json = trimmed;
-    if (!trimmed.startsWith('{')) {
-      try {
-        json = decodeURIComponent(escape(atob(trimmed)));
-      } catch (e) {
-        return false;
-      }
+  function readSave(parsed) {
+    if (!isRecord(parsed) || parsed.version !== 1 ||
+        !isCounter(parsed.lastSaveTime) || parsed.lastSaveTime === 0 ||
+        (Object.hasOwn(parsed, 'saveRev') && !isCounter(parsed.saveRev)) ||
+        !isRecord(parsed.discovered) || parsed.discovered.b001 !== true || !isRecord(parsed.stats) ||
+        !isRecord(parsed.layers) || !isRecord(parsed.blocks) || !isRecord(parsed.civBlocks)) return null;
+    if (!isCounter(parsed.stats.totalClicks) || !isCounter(parsed.stats.totalCollapses) ||
+        !isNonnegative(parsed.stats.playTimeSec)) return null;
+
+    const fresh = createInitialState();
+    fresh.saveRev = parsed.saveRev ?? 0;
+    if (Object.hasOwn(parsed, 'autoTimer')) {
+      if (!isNonnegative(parsed.autoTimer) || parsed.autoTimer >= AUTO_INTERVAL) return null;
+      fresh.autoTimer = parsed.autoTimer;
     }
+    fresh.lastSaveTime = parsed.lastSaveTime;
+    fresh.stats.totalClicks = parsed.stats.totalClicks;
+    fresh.stats.totalCollapses = parsed.stats.totalCollapses;
+    fresh.stats.playTimeSec = parsed.stats.playTimeSec;
+    for (const [id, discovered] of Object.entries(parsed.discovered)) {
+      if (!Object.hasOwn(HB.BLOCKS, id) || typeof discovered !== 'boolean') return null;
+      fresh.discovered[id] = discovered;
+    }
+    for (const l of HB.LAYERS) {
+      const src = parsed.layers[l.id];
+      if (!isRecord(src) || typeof src.unlocked !== 'boolean' || !isCounter(src.collapseCount) ||
+          (l.id === 1 && !src.unlocked)) return null;
+      fresh.layers[l.id].unlocked = src.unlocked;
+      fresh.layers[l.id].currency = readSavedAmount(src.currency);
+      fresh.layers[l.id].runEarned = readSavedAmount(src.runEarned);
+      fresh.layers[l.id].totalEarned = readSavedAmount(src.totalEarned);
+      fresh.layers[l.id].collapseCount = src.collapseCount;
+      if (Object.hasOwn(src, 'ratePerSec')) readSavedAmount(src.ratePerSec);
+    }
+
+    for (const b of HB.BLOCK_LIST) {
+      const src = parsed.blocks[b.id];
+      if (!isRecord(src) || typeof src.unlocked !== 'boolean' || !isCounter(src.count) ||
+          !isCounter(src.level) || !isNonnegative(src.progress) || src.progress > 50 ||
+          src.unlocked !== (src.count > 0) || (b.id === 'b001' && !src.unlocked)) return null;
+      const block = fresh.blocks[b.id] = { unlocked: src.unlocked, count: src.count, level: src.level, progress: src.progress };
+      if (Object.hasOwn(src, 'surge') && !readSavedSurge(b, block, fresh.layers[b.layer], src.surge)) return null;
+    }
+
+    for (const cid of Object.keys(HB.CIV_BLOCKS)) {
+      const src = parsed.civBlocks[cid];
+      if (!isRecord(src) || typeof src.unlocked !== 'boolean' || !isCounter(src.stacks) ||
+          !isCounter(src.level) || !isNonnegative(src.progress) || src.progress >= 1) return null;
+      // Early version 1 saves derived convergence tech from their stack count.
+      const techLevel = Object.hasOwn(src, 'techLevel') ? src.techLevel : Math.min(10, src.stacks);
+      const loopTimer = Object.hasOwn(src, 'loopTimer') ? src.loopTimer : 0;
+      if (!isCounter(techLevel) || techLevel > 10 || !isNonnegative(loopTimer) || loopTimer >= LOOP_INTERVAL) return null;
+      const automations = fresh.civBlocks[cid].automations;
+      if (Object.hasOwn(src, 'automations')) {
+        if (!isRecord(src.automations)) return null;
+        for (const [key, enabled] of Object.entries(src.automations)) {
+          if (!Object.hasOwn(automations, key) || typeof enabled !== 'boolean') return null;
+          automations[key] = enabled;
+        }
+      }
+      for (const tech of getConvergenceTechList(cid).slice(0, techLevel)) {
+        if (tech.grantAuto) automations[tech.grantAuto] = true;
+      }
+      fresh.civBlocks[cid] = { unlocked: src.unlocked, stacks: src.stacks, techLevel,
+        level: src.level, progress: src.progress, automations, loopTimer };
+    }
+
+    const { activeLayer, selectedId, buyAmount } = parsed;
+    if (!isCounter(activeLayer) || !fresh.layers[activeLayer]?.unlocked ||
+        typeof selectedId !== 'string' ||
+        (!Object.hasOwn(HB.BLOCKS, selectedId) && !Object.hasOwn(HB.CIV_BLOCKS, selectedId)) ||
+        (buyAmount !== 1 && buyAmount !== 10 && buyAmount !== 'max' && buyAmount !== 'milestone')) return null;
+    fresh.activeLayer = activeLayer;
+    fresh.selectedId = selectedId;
+    fresh.buyAmount = isBuyAmountUnlocked(buyAmount, fresh) ? buyAmount : 1;
+    return fresh;
+  }
+
+  function enqueuePersistence(action) {
+    const result = persistQueue.then(action);
+    persistQueue = result.catch(() => {});
+    return result;
+  }
+
+  function checkForSaveConflict() {
+    return enqueuePersistence(readSaveConflict);
+  }
+
+  async function readSaveConflict() {
+    const expected = corruptSnapshot || storageSnapshot;
+    if (!expected || saveStatus === 'memory' || saveStatus === 'conflict') return saveStatus;
     try {
-      const parsed = JSON.parse(json);
-      const ok = applyLoadedData(parsed);
-      if (ok) saveToStorage();
-      return ok;
-    } catch (e) {
-      return false;
+      const actual = await withSaveTransaction('readonly', snapshot => snapshot);
+      if (actual.backupUnreadable && expected.raw !== null) return saveStatus;
+      if (expected === (corruptSnapshot || storageSnapshot) && (!sameSnapshot(actual, expected) ||
+          (actual.legacyPending && checkPendingBackup(actual)?.conflict))) saveStatus = 'conflict';
+    } catch { /* The next save will report any write failure. */ }
+    return saveStatus;
+  }
+
+  function serializeSave(candidate, now) {
+    const blocks = { ...candidate.blocks };
+    for (const def of HB.BLOCK_LIST) {
+      if (def.trait?.type !== 'surge') continue;
+      const block = blocks[def.id];
+      const tracked = block.unlocked && getTrackedSurge(block);
+      if (!tracked || tracked.paid !== tracked.expected.completions) continue;
+      if (candidate === state && !sameSurgeProduction(tracked, { cyc: getBlockCycle(def.id), baseY: getBlockYield(def.id) })) {
+        trackedSurges.delete(block);
+        continue;
+      }
+      const { cyc, baseY, progress, time, clicks, carry } = tracked;
+      const surge = { cyc, baseY, progress, time, clicks, carry };
+      const credit = tracked.credit;
+      if (matchesSurgeCredit(credit, candidate.layers[def.layer])) {
+        surge.credit = { completed: credit.completed, ...credit.base };
+      }
+      blocks[def.id] = { ...block, surge };
+    }
+    return JSON.stringify({ ...candidate, blocks, lastSaveTime: now });
+  }
+
+  function freezeSave(candidate, now) {
+    return JSON.parse(serializeSave(candidate, now));
+  }
+
+  function persistState(candidate, { now = Date.now(), reset = false, newGeneration = false, signal } = {}) {
+    if (benchmarkMode || signal?.aborted) return Promise.resolve('cancelled');
+    const frozen = freezeSave(candidate, now);
+    return enqueuePersistence(async () => {
+      const status = await commitState(candidate, frozen, { now, reset, newGeneration, signal });
+      if (reset && (status === 'ok' || status === 'memory') && !benchmarkMode && !signal?.aborted) {
+        candidate.lastSaveTime = now;
+        corruptSnapshot = null;
+        replaceState(candidate);
+      }
+      return status;
+    });
+  }
+
+  async function commitState(candidate, frozen, { now, reset, newGeneration, signal }) {
+    if (benchmarkMode || signal?.aborted || (!reset && candidate !== state)) return 'cancelled';
+    if (saveStatus === 'memory' || saveStatus === 'conflict') return saveStatus;
+    if (corruptSnapshot && !reset) return 'corrupt';
+    const expected = (reset && corruptSnapshot) || storageSnapshot;
+    if (!expected) return 'failed';
+    let written;
+    try {
+      const result = await withSaveTransaction('readwrite', (actual, store) => {
+        if (benchmarkMode) return 'cancelled';
+        if (actual.backupUnreadable && expected.raw !== null) return 'failed';
+        if (!sameSnapshot(actual, expected)) return 'conflict';
+        const pending = actual.legacyPending ? checkPendingBackup(actual) : null;
+        if (pending?.conflict) return 'conflict';
+        const legacyPending = !!(actual.backupUnreadable || (actual.legacyPending && !pending?.matched));
+        const localRev = actual.rev ?? expected.localRev ?? 0;
+        const renew = newGeneration || (reset && (corruptSnapshot || localRev === Number.MAX_SAFE_INTEGER));
+        let epoch = actual.epoch ?? '0';
+        if (renew) {
+          let latest = BigInt(epoch);
+          try {
+            const backupEpoch = BigInt(readBackup().epoch);
+            if (backupEpoch > latest) latest = backupEpoch;
+          } catch { /* The database generation still protects the reset. */ }
+          epoch = (latest + 1n).toString();
+        }
+        const rev = renew ? 1 : (isCounter(localRev) ? localRev : 0) + 1;
+        if (!isCounter(rev)) return 'revision';
+        const raw = JSON.stringify({ ...frozen, saveRev: rev });
+        store.put({ raw, rev, epoch, legacyPending }, SAVE_KEY);
+        written = { raw, rev, epoch, legacy: false, legacyPending };
+        return 'ok';
+      }, signal);
+      if (result !== 'ok') {
+        if (result !== 'cancelled' && (!corruptSnapshot || result === 'conflict')) saveStatus = result;
+        return result;
+      }
+      storageSnapshot = written;
+      corruptSnapshot = null;
+      saveStatus = 'ok';
+      candidate.lastSaveTime = now;
+      candidate.saveRev = written.rev;
+      // Serialize the mirror with IndexedDB writers across pages, even without Web Locks.
+      const mirror = await withSaveTransaction('readwrite', (actual, store) => {
+        if (actual.rev === null || !isEpoch(actual.epoch)) return;
+        if (actual.legacyPending) {
+          const pending = checkPendingBackup(actual);
+          if (!pending) return;
+          if (pending.conflict) return 'conflict';
+          updateBackup(actual, pending.backup);
+          store.put({ raw: actual.raw, rev: actual.rev, epoch: actual.epoch, legacyPending: false }, SAVE_KEY);
+        } else {
+          updateBackup(actual);
+        }
+      }).catch(() => {
+        if (!written.legacyPending) updateBackup(written);
+      });
+      if (mirror === 'conflict') return saveStatus = 'conflict';
+      return 'ok';
+    } catch (err) {
+      if (signal?.aborted) return 'cancelled';
+      const result = err?.name === 'QuotaExceededError' ? 'quota' : 'failed';
+      if (!corruptSnapshot) saveStatus = result;
+      return result;
     }
   }
 
-  function saveToStorage() {
-    if (typeof localStorage === 'undefined') return;
-    try {
-      state.lastSaveTime = Date.now();
-      localStorage.setItem(SAVE_KEY, JSON.stringify(state));
-    } catch (e) {
-      // Ignore quota errors
-    }
+  function saveToStorage(signal) {
+    return persistState(state, { signal });
   }
 
   function simulateElapsed(elapsedSec) {
-    const clamped = Math.min(604800, Math.max(0, Number(elapsedSec) || 0));
+    return advanceElapsed(elapsedSec, { offline: true });
+  }
+
+  function advanceElapsed(elapsedSec, opts) {
+    const clamped = Math.min(MAX_OFFLINE_SEC, Math.max(0, Number(elapsedSec) || 0));
     if (clamped <= 0) return 0;
-    const steps = Math.min(360, Math.max(1, Math.ceil(clamped / 10)));
-    const stepDt = clamped / steps;
-    for (let i = 0; i < steps; i++) {
-      tick(stepDt, { offline: true });
+    if (opts.offline) {
+      tick(clamped, { ...opts, bulk: {} });
+      return clamped;
     }
-    autoTimer = 0;
+    const steps = Math.min(360, Math.max(1, Math.ceil(clamped / OFFLINE_STEP_SEC)));
+    const stepDt = clamped / steps;
+    const options = { ...opts, bulk: clamped > OFFLINE_STEP_SEC ? {} : null };
+    for (let i = 0; i < steps; i++) tick(stepDt, options);
     return clamped;
   }
 
-  function loadFromStorage() {
-    if (typeof localStorage === 'undefined') return null;
+  function settleLoadedSave(fresh, now) {
+    const previousState = state;
+    state = fresh;
+    invalidateMods();
     try {
-      const raw = localStorage.getItem(SAVE_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      if (!applyLoadedData(parsed)) return null;
-
-      // Offline simulation up to 7 days (604800s) to support 3-day L3 runs
-      const now = Date.now();
-      const elapsedSec = Math.min(604800, Math.max(0, (now - state.lastSaveTime) / 1000));
-      if (elapsedSec >= 5) {
-        const before = {};
-        for (const l of HB.LAYERS) {
-          before[l.id] = BN.clone(state.layers[l.id].totalEarned);
-        }
+      const elapsedSec = Math.min(MAX_OFFLINE_SEC, Math.max(0, (now - fresh.lastSaveTime) / 1000));
+      if (elapsedSec === 0) return null;
+      if (elapsedSec < 5) {
         simulateElapsed(elapsedSec);
-        const gained = {};
-        for (const l of HB.LAYERS) {
-          gained[l.id] = BN.sub(state.layers[l.id].totalEarned, before[l.id]);
-        }
-        return { elapsedSec, gained };
+        return null;
       }
-      return null;
-    } catch (e) {
-      return null;
+      const before = HB.LAYERS.map(l => fresh.layers[l.id].totalEarned);
+      simulateElapsed(elapsedSec);
+      const gained = {};
+      HB.LAYERS.forEach((l, i) => {
+        gained[l.id] = BN.sub(fresh.layers[l.id].totalEarned, before[i]);
+      });
+      return { elapsedSec, gained };
+    } finally {
+      state = previousState;
+      invalidateMods();
     }
   }
 
-  function hardReset() {
-    state = createInitialState();
+  function replaceState(fresh) {
+    state = fresh;
     incomeHistory = { 1: [], 2: [], 3: [], 4: [] };
-    autoTimer = 0;
     historySampleTimer = 0;
     invalidateMods();
-    saveToStorage();
+  }
+
+  function beginBenchmark() {
+    benchmarkMode = true;
+    const blocks = HB.BLOCK_LIST.map((block, index) => ({
+      ...block, layer: 1, gx: index % 12, gy: Math.floor(index / 12) - 4
+    }));
+    benchmarkBlocks = Object.fromEntries(blocks.map(block => [block.id, block]));
+    benchmarkLayerBlocks = { 1: blocks, 2: [], 3: [], 4: [] };
+    replaceState(createInitialState());
+    return state;
+  }
+
+  async function importSave(str, signal) {
+    if (signal?.aborted) return { status: 'cancelled' };
+    if (typeof str !== 'string' || !str.trim()) return { status: 'invalid' };
+    let fresh;
+    try {
+      const trimmed = str.trim();
+      const json = trimmed.startsWith('{') ? trimmed : decodeURIComponent(escape(atob(trimmed)));
+      fresh = readSave(JSON.parse(json));
+    } catch { /* Invalid import. */ }
+    if (!fresh) return { status: 'invalid' };
+    const now = Date.now();
+    const report = settleLoadedSave(fresh, now);
+    fresh.saveRev = 0;
+    const status = await persistState(fresh, { now, reset: true, signal });
+    return { status, report };
+  }
+
+  function loadFromStorage(options = {}) {
+    return enqueuePersistence(() => loadSave(options));
+  }
+
+  async function loadSave({ memoryOnly = false, signal }) {
+    if (benchmarkMode || signal?.aborted) return null;
+    let snapshot;
+    try {
+      snapshot = await withSaveTransaction('readonly', current => current, signal);
+    } catch {
+      if (benchmarkMode || signal?.aborted) return null;
+      memoryOnly = true;
+      try {
+        snapshot = readBackup();
+      } catch {
+        saveStatus = 'memory';
+        return null;
+      }
+    }
+    if (benchmarkMode || signal?.aborted) return null;
+    storageSnapshot = null;
+    corruptSnapshot = null;
+    if (snapshot.legacy && snapshot.raw === null) {
+      storageSnapshot = snapshot;
+      saveStatus = memoryOnly ? 'memory' : 'empty';
+      return null;
+    }
+
+    let fresh, report;
+    const now = Date.now();
+    try {
+      fresh = readSave(JSON.parse(snapshot.raw));
+      if (fresh && ((!snapshot.legacy && !isCounter(snapshot.rev)) || !isEpoch(snapshot.epoch) ||
+          (snapshot.rev !== null && fresh.saveRev !== snapshot.rev))) fresh = null;
+      if (fresh) report = settleLoadedSave(fresh, now);
+    } catch {
+      fresh = null;
+    }
+    if (!fresh) {
+      corruptSnapshot = snapshot;
+      saveStatus = memoryOnly ? 'memory' : 'corrupt';
+      return null;
+    }
+    snapshot.localRev = fresh.saveRev;
+    storageSnapshot = snapshot;
+    saveStatus = memoryOnly ? 'memory' : 'ok';
+    replaceState(fresh);
+    if (report && !memoryOnly) await commitState(fresh, freezeSave(fresh, now), { now, signal });
+    return report;
+  }
+
+  function hardReset(signal) {
+    return persistState(createInitialState(), { reset: true, newGeneration: true, signal });
   }
 
   HB.Engine = {
+    saveKey: SAVE_KEY,
     getState,
+    beginBenchmark,
+    getBlockDef,
+    getLayerBlocks,
     getLayerDef,
     getCivBlockForLayer,
     getOriginIdOfLayer,
@@ -4058,6 +5324,9 @@ html, body {
     getBlockUnlockCost,
     getExpandCost,
     getUpgradeCost,
+    isBuyAmountUnlocked,
+    getNextLevelMilestone,
+    LEVEL_MILESTONES,
     getBlockMilestoneCount,
     getMilestoneMultiplier,
     getParentChainBonus,
@@ -4067,6 +5336,10 @@ html, body {
     getLayerModifiers,
     getCachedMods,
     getBlockYield,
+    getBlockIncomeRate: id => {
+      const def = HB.CIV_BLOCKS[id] || getBlockDef(id);
+      return def ? getLayerRates(def.layer).rateById[id] || BN.from(0) : BN.from(0);
+    },
     getBlockCycle,
     getDiscoveredCount,
     getLayerIncomeBreakdown,
@@ -4086,6 +5359,9 @@ html, body {
     exportSave,
     importSave,
     saveToStorage,
+    getSaveStatus,
+    getCorruptSave,
+    checkForSaveConflict,
     loadFromStorage,
     hardReset
   };
@@ -4186,7 +5462,7 @@ html, body {
     const archetype = ID_TO_ARCHETYPE[id] || 'clicker';
     const h = hashId(id);
     const seed = (h % 10000) / 10000;
-    const blockDef = HB.BLOCKS && HB.BLOCKS[id];
+    const blockDef = HB.Engine?.getBlockDef?.(id) || HB.BLOCKS?.[id];
     const eraPal = blockDef && ERA_PALETTES[blockDef.era];
     const pair = eraPal || ARCHETYPE_FALLBACK[archetype] || ARCHETYPE_FALLBACK.clicker;
 
@@ -4257,7 +5533,7 @@ html, body {
   function isKeyBlock(id) {
     if (!id) return false;
     if (HB.CIV_BLOCKS && HB.CIV_BLOCKS[id]) return true;
-    const def = HB.BLOCKS && HB.BLOCKS[id];
+    const def = HB.Engine?.getBlockDef?.(id) || HB.BLOCKS?.[id];
     const t = def && def.trait ? def.trait.type : '';
     return t === 'clicker' || t === 'hub' || t === 'capstone' || t === 'final_capstone' ||
            id === 'b042' || id === 'b066' || id === 'b088' || id === 'b108';
@@ -4273,6 +5549,8 @@ html, body {
   let viewH = 0;
   let dpr = 1;
   let resizeObserver = null;
+  let resizeFallback = null;
+  let dprQuery = null;
 
   const PULSE_COLORS = {
     click: [0, 240, 255],
@@ -4330,18 +5608,44 @@ html, body {
     }
   }
 
+  function watchDpr() {
+    dprQuery?.removeEventListener('change', onDprChange);
+    dprQuery = global.matchMedia?.(`(resolution: ${global.devicePixelRatio || 1}dppx)`);
+    dprQuery?.addEventListener('change', onDprChange);
+  }
+
+  function onDprChange() {
+    watchDpr();
+    resize();
+  }
+
   function init(canvas, bgCanvas) {
+    resizeObserver?.disconnect();
+    resizeObserver = null;
+    resizeFallback?.disconnect();
+    resizeFallback = null;
+    global.removeEventListener('resize', resize);
+    dprQuery?.removeEventListener('change', onDprChange);
+    dprQuery = null;
     canvasEl = canvas;
     bgCanvasEl = bgCanvas || null;
+    viewW = 0;
+    viewH = 0;
+    dpr = 0;
+    graphDirty = true;
     if (!canvasEl) return;
     ctx = canvasEl.getContext('2d', { alpha: true });
     bgCtx = bgCanvasEl ? bgCanvasEl.getContext('2d', { alpha: true }) : null;
     resize();
+    watchDpr();
+    global.addEventListener('resize', resize);
 
     if (typeof ResizeObserver === 'function' && canvasEl.parentElement) {
-      if (resizeObserver) resizeObserver.disconnect();
-      resizeObserver = new ResizeObserver(() => resize());
+      resizeObserver = new ResizeObserver(resize);
       resizeObserver.observe(canvasEl.parentElement);
+    } else if (typeof MutationObserver === 'function' && canvasEl.parentElement) {
+      resizeFallback = new MutationObserver(resize);
+      resizeFallback.observe(canvasEl.parentElement, { attributes: true });
     }
   }
 
@@ -5899,8 +7203,7 @@ html, body {
         });
       }
 
-      if (!blocks) continue;
-      const def = blocks[id];
+      const def = HB.Engine?.getBlockDef?.(id) || blocks?.[id];
       if (!def) continue;
 
       // Parent -> child progression edges
@@ -5909,7 +7212,7 @@ html, body {
           const pid = def.parents[i];
           const pRec = tileDomMap.get(pid);
           if (!pRec) continue;
-          const pDef = (civBlocks && civBlocks[pid]) || blocks[pid];
+          const pDef = HB.Engine?.getBlockDef?.(pid) || blocks?.[pid] || civBlocks?.[pid];
           if (!pDef) continue;
 
           const manhattan = Math.abs(def.gx - pDef.gx) + Math.abs(def.gy - pDef.gy);
@@ -6090,6 +7393,41 @@ html, body {
     c.restore();
   }
 
+  function prepareConnectionPath(c, edge, key) {
+    if (edge[key]) return edge[key];
+    const path = typeof global.Path2D === 'function' ? new global.Path2D() : null;
+    const target = path || c;
+    const { x1, y1, x2, y2, mx, my, isElbow, cpx, cpy } = edge;
+    if (!path) c.beginPath();
+
+    if (key === 'ties' || key === 'tiesLod') {
+      const step = key === 'tiesLod' ? 0.25 : 0.16;
+      for (let s = 0.12; s <= 0.9; s += step) {
+        const [sx, sy, ang] = pointAlongPath(x1, y1, x2, y2, mx, my, isElbow, s);
+        const nx = -Math.sin(ang) * 3.5;
+        const ny = Math.cos(ang) * 3.5;
+        target.moveTo(sx - nx, sy - ny);
+        target.lineTo(sx + nx, sy + ny);
+      }
+    } else {
+      target.moveTo(x1, y1);
+      if (key === 'curve') {
+        target.quadraticCurveTo(cpx, cpy, x2, y2);
+      } else {
+        if (isElbow) target.lineTo(mx, my);
+        target.lineTo(x2, y2);
+      }
+    }
+
+    if (path) edge[key] = path;
+    return path;
+  }
+
+  function strokeConnectionPath(c, path) {
+    if (path) c.stroke(path);
+    else c.stroke();
+  }
+
   function drawConnections(c, tSec, minWX, minWY, maxWX, maxWY, lowDetail, pulseById) {
     for (let idx = 0; idx < cachedConnEdges.length; idx++) {
       const e = cachedConnEdges[idx];
@@ -6108,11 +7446,7 @@ html, body {
         if (cAfford) c.lineDashOffset = -tSec * 16;
         c.strokeStyle = cAfford ? 'rgba(16, 185, 129, 0.72)' : 'rgba(148, 163, 184, 0.28)';
         c.lineWidth = cAfford ? 1.8 : 1.4;
-        c.beginPath();
-        c.moveTo(x1, y1);
-        if (isElbow) c.lineTo(mx, my);
-        c.lineTo(x2, y2);
-        c.stroke();
+        strokeConnectionPath(c, prepareConnectionPath(c, e, 'line'));
         c.setLineDash([]);
         c.lineDashOffset = 0;
 
@@ -6143,11 +7477,7 @@ html, body {
         c.lineWidth = hasPulse ? 12 : 10;
         c.lineCap = 'round';
         c.lineJoin = 'round';
-        c.beginPath();
-        c.moveTo(x1, y1);
-        if (isElbow) c.lineTo(mx, my);
-        c.lineTo(x2, y2);
-        c.stroke();
+        strokeConnectionPath(c, prepareConnectionPath(c, e, 'line'));
         c.lineCap = 'butt';
         c.lineJoin = 'miter';
       }
@@ -6156,14 +7486,12 @@ html, body {
         const cpx = e.cpx, cpy = e.cpy;
         c.strokeStyle = meta.p14;
         c.lineWidth = 6.5;
-        c.beginPath();
-        c.moveTo(x1, y1);
-        c.quadraticCurveTo(cpx, cpy, x2, y2);
-        c.stroke();
+        const path = prepareConnectionPath(c, e, 'curve');
+        strokeConnectionPath(c, path);
 
         c.strokeStyle = meta.p55;
         c.lineWidth = 2.2;
-        c.stroke();
+        strokeConnectionPath(c, path);
 
         for (let k = 0; k < carrierCount; k++) {
           const ph = (phase + k * 0.5) % 1;
@@ -6181,17 +7509,16 @@ html, body {
       } else if (style === 'stone_canal') {
         c.strokeStyle = 'rgba(148, 163, 184, 0.36)';
         c.lineWidth = 9;
-        c.beginPath();
-        c.moveTo(x1, y1); if (isElbow) c.lineTo(mx, my); c.lineTo(x2, y2);
-        c.stroke();
+        const path = prepareConnectionPath(c, e, 'line');
+        strokeConnectionPath(c, path);
         c.strokeStyle = '#081224';
         c.lineWidth = 5.5;
-        c.stroke();
+        strokeConnectionPath(c, path);
         c.strokeStyle = meta.p55;
         c.lineWidth = 2.2;
         c.setLineDash([6, 6]);
         c.lineDashOffset = -tSec * 24;
-        c.stroke();
+        strokeConnectionPath(c, path);
         c.setLineDash([]);
         c.lineDashOffset = 0;
 
@@ -6208,25 +7535,14 @@ html, body {
       } else if (style === 'steam_rail') {
         c.strokeStyle = 'rgba(251, 146, 60, 0.6)';
         c.lineWidth = 8;
-        c.beginPath();
-        c.moveTo(x1, y1); if (isElbow) c.lineTo(mx, my); c.lineTo(x2, y2);
-        c.stroke();
+        const path = prepareConnectionPath(c, e, 'line');
+        strokeConnectionPath(c, path);
         c.strokeStyle = '#0a0d18';
         c.lineWidth = 4.5;
-        c.stroke();
+        strokeConnectionPath(c, path);
         c.strokeStyle = 'rgba(253, 224, 71, 0.48)';
         c.lineWidth = 1.4;
-        const step = lowDetail ? 0.25 : 0.16;
-        c.beginPath();
-        for (let s = 0.12; s <= 0.9; s += step) {
-          const pt = pointAlongPath(x1, y1, x2, y2, mx, my, isElbow, s);
-          const sx = pt[0], sy = pt[1], ang = pt[2];
-          const nx = -Math.sin(ang) * 3.5;
-          const ny = Math.cos(ang) * 3.5;
-          c.moveTo(sx - nx, sy - ny);
-          c.lineTo(sx + nx, sy + ny);
-        }
-        c.stroke();
+        strokeConnectionPath(c, prepareConnectionPath(c, e, lowDetail ? 'tiesLod' : 'ties'));
         for (let k = 0; k < carrierCount; k++) {
           const ph = (phase + k * 0.5) % 1;
           const pt = pointAlongPath(x1, y1, x2, y2, mx, my, isElbow, ph);
@@ -6240,17 +7556,16 @@ html, body {
       } else if (style === 'cyber_bus') {
         c.strokeStyle = meta.p20;
         c.lineWidth = 8;
-        c.beginPath();
-        c.moveTo(x1, y1); if (isElbow) c.lineTo(mx, my); c.lineTo(x2, y2);
-        c.stroke();
+        const path = prepareConnectionPath(c, e, 'line');
+        strokeConnectionPath(c, path);
         c.strokeStyle = meta.primary;
         c.lineWidth = 2;
-        c.stroke();
+        strokeConnectionPath(c, path);
         c.strokeStyle = meta.secondary;
         c.lineWidth = 1.4;
         c.setLineDash([7, 11]);
         c.lineDashOffset = -tSec * 42;
-        c.stroke();
+        strokeConnectionPath(c, path);
         c.setLineDash([]);
         c.lineDashOffset = 0;
 
@@ -6267,18 +7582,17 @@ html, body {
       } else if (style === 'stellar_warp') {
         c.strokeStyle = meta.p16;
         c.lineWidth = 8;
-        c.beginPath();
-        c.moveTo(x1, y1); if (isElbow) c.lineTo(mx, my); c.lineTo(x2, y2);
-        c.stroke();
+        const path = prepareConnectionPath(c, e, 'line');
+        strokeConnectionPath(c, path);
         c.strokeStyle = meta.p55;
         c.lineWidth = 2.2;
-        c.stroke();
+        strokeConnectionPath(c, path);
         if (!lowDetail) {
           c.strokeStyle = meta.s45;
           c.lineWidth = 1.2;
           c.setLineDash([3, 9]);
           c.lineDashOffset = -tSec * 34;
-          c.stroke();
+          strokeConnectionPath(c, path);
           c.setLineDash([]);
           c.lineDashOffset = 0;
         }
@@ -6471,7 +7785,7 @@ html, body {
     if (rec.isCiv) {
       progress = st && st.civBlocks && st.civBlocks[id] ? st.civBlocks[id].progress : 0;
     } else if (st && st.blocks && st.blocks[id]) {
-      const def = HB.BLOCKS && HB.BLOCKS[id];
+      const def = HB.Engine?.getBlockDef?.(id) || HB.BLOCKS?.[id];
       progress = def && def.cycle === 0 ? 1 : st.blocks[id].progress;
     }
     const clamped = progress <= 0 ? 0 : (progress >= 1 ? 1 : progress);
@@ -6519,7 +7833,6 @@ html, body {
   // ==================== MAIN RENDER PASS ====================
   function render(now, tileDomMap, getNodePos, cam, st, tileSize) {
     if (!canvasEl || !ctx || !cam || !tileDomMap) return;
-    resize();
     if (viewW <= 0 || viewH <= 0) return;
 
     ensureGraphCache(tileDomMap, getNodePos, tileSize);
@@ -6736,8 +8049,13 @@ html, body {
     if (!viewportRect) viewportRect = viewport.getBoundingClientRect();
     return viewportRect;
   }
+  function invalidateViewportLayout() {
+    viewportRect = null;
+    positionQuickbar();
+    if (hoveredId) moveTooltip();
+    if (HB.TileVFX && typeof ResizeObserver !== 'function') HB.TileVFX.resize();
+  }
   window.addEventListener('resize', () => {
-    viewportRect = viewport.getBoundingClientRect();
     const nowMobile = isMobileLayout();
     if (nowMobile !== lastWasMobile) {
       lastWasMobile = nowMobile;
@@ -6748,10 +8066,7 @@ html, body {
         if (inspectorPanel) inspectorPanel.classList.remove('mobile-closed');
       }
     }
-    if (quickbarId && !quickbarEl.classList.contains('hidden')) {
-      positionQuickbar();
-    }
-    if (HB.TileVFX) HB.TileVFX.resize();
+    invalidateViewportLayout();
   });
 
   const modalBackdrop = document.getElementById('modal-backdrop');
@@ -6768,10 +8083,12 @@ html, body {
   };
 
   let renderedLayer = 0;
+  let sceneDirty = false;
   const tileDomMap = new Map();
   let lastInspectorSig = '';
   let inspRefs = null; // Targeted refs for in-place dynamic updates
   let hoveredId = null;
+  let tooltipX = 0, tooltipY = 0;
 
   // Floating text pool (zero DOM create/destroy churn, zero forced reflow)
   const FLOAT_POOL_SIZE = 14;
@@ -6791,7 +8108,7 @@ html, body {
   }
 
   function spawnFloatingText(id, text, kind, bypassThrottle) {
-    const def = HB.CIV_BLOCKS[id] || HB.BLOCKS[id];
+    const def = HB.CIV_BLOCKS[id] || Engine.getBlockDef(id);
     if (!def || def.layer !== Engine.getState().activeLayer) return;
 
     const now = performance.now();
@@ -6833,7 +8150,7 @@ html, body {
   function getNodePos(id) {
     let pos = nodePosCache[id];
     if (pos) return pos;
-    const def = HB.CIV_BLOCKS[id] || HB.BLOCKS[id];
+    const def = HB.CIV_BLOCKS[id] || Engine.getBlockDef(id);
     const cx = ORIGIN_X + def.gx * GRID_X;
     const cy = ORIGIN_Y + def.gy * GRID_Y;
     pos = {
@@ -6867,7 +8184,7 @@ html, body {
   }
 
   function centerOnNode(id) {
-    const def = HB.CIV_BLOCKS[id] || HB.BLOCKS[id];
+    const def = HB.CIV_BLOCKS[id] || Engine.getBlockDef(id);
     if (!def) return;
     const pos = getNodePos(id);
     const rect = getViewportRect();
@@ -6887,6 +8204,7 @@ html, body {
 
   // ==================== SCENE & URBAN CLUSTER ====================
   function rebuildLayerScene(force) {
+    sceneDirty = false;
     const st = Engine.getState();
     const layerId = st.activeLayer;
 
@@ -6894,6 +8212,8 @@ html, body {
 
     if (force || renderedLayer !== layerId) {
       renderedLayer = layerId;
+      hoveredId = null;
+      tooltipEl.classList.add('hidden');
       nodePosCache = Object.create(null);
       blocksLayer.innerHTML = '';
       zonesLayer.innerHTML = '';
@@ -6908,7 +8228,7 @@ html, body {
         visibleIds.push(cid);
       }
     }
-    const layerBlocks = HB.BLOCKS_BY_LAYER[layerId] || [];
+    const layerBlocks = Engine.getLayerBlocks(layerId);
     for (let i = 0; i < layerBlocks.length; i++) {
       const b = layerBlocks[i];
       if (Engine.isBlockVisible(b.id)) {
@@ -6977,7 +8297,7 @@ html, body {
     const padY = 14;
     const occupiedCells = new Set();
     for (const id of visibleIds) {
-      const d = HB.CIV_BLOCKS[id] || HB.BLOCKS[id];
+      const d = HB.CIV_BLOCKS[id] || Engine.getBlockDef(id);
       if (d) occupiedCells.add(`${d.gx},${d.gy}`);
     }
 
@@ -6985,7 +8305,7 @@ html, body {
     const zoneList = [];
     for (const era of eras) {
       const eraBlocks = visibleIds.filter(id => {
-        const b = HB.BLOCKS[id];
+        const b = Engine.getBlockDef(id);
         return b && b.era === era.id && st.blocks[id] && st.blocks[id].unlocked;
       });
       if (era.id === eras[0].id) {
@@ -6998,7 +8318,7 @@ html, body {
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       let minGx = Infinity, minGy = Infinity;
       for (const id of eraBlocks) {
-        const d = HB.CIV_BLOCKS[id] || HB.BLOCKS[id];
+        const d = HB.CIV_BLOCKS[id] || Engine.getBlockDef(id);
         const p = getNodePos(id);
         if (p.left < minX) minX = p.left;
         if (p.top < minY) minY = p.top;
@@ -7042,7 +8362,7 @@ html, body {
 
   function createTileElement(id) {
     const isCiv = !!HB.CIV_BLOCKS[id];
-    const def = isCiv ? HB.CIV_BLOCKS[id] : HB.BLOCKS[id];
+    const def = isCiv ? HB.CIV_BLOCKS[id] : Engine.getBlockDef(id);
     const pos = getNodePos(id);
 
     const el = document.createElement('div');
@@ -7086,7 +8406,6 @@ html, body {
           if (Engine.canUnlockBlock(id) && quickbarId === id) {
             if (Engine.unlockOrExpandBlock(id)) {
               bounceTile(el);
-              rebuildLayerScene(false);
               renderStatsPanel();
             }
           }
@@ -7105,7 +8424,6 @@ html, body {
         } else if (Engine.buyConvergenceTech(id)) {
           bounceTile(el);
           spawnFloatingText(id, '收敛 +1!', 'surge', true);
-          rebuildLayerScene(false);
           renderLayerTabs();
           renderStatsPanel();
         }
@@ -7115,7 +8433,6 @@ html, body {
       } else if (!st.blocks[id].unlocked) {
         if (Engine.unlockOrExpandBlock(id)) {
           bounceTile(el);
-          rebuildLayerScene(false);
           renderStatsPanel();
         }
       } else {
@@ -7146,7 +8463,6 @@ html, body {
       if (!isCiv && !st.blocks[id].unlocked) {
         if (Engine.unlockOrExpandBlock(id)) {
           bounceTile(el);
-          rebuildLayerScene(false);
           renderStatsPanel();
         }
       } else if (!isCiv && id !== 'b001' && st.blocks[id].unlocked) {
@@ -7219,7 +8535,7 @@ html, body {
     if (!hoveredId || isTouchDevice()) return;
     const st = Engine.getState();
     const isCiv = !!HB.CIV_BLOCKS[hoveredId];
-    const def = isCiv ? HB.CIV_BLOCKS[hoveredId] : HB.BLOCKS[hoveredId];
+    const def = isCiv ? HB.CIV_BLOCKS[hoveredId] : Engine.getBlockDef(hoveredId);
     if (!def) return;
 
     const lDef = Engine.getLayerDef(st.activeLayer);
@@ -7257,12 +8573,16 @@ html, body {
 
   function moveTooltip(e) {
     if (!hoveredId || isTouchDevice()) return;
+    if (e) {
+      tooltipX = e.clientX;
+      tooltipY = e.clientY;
+    }
     const vRect = getViewportRect();
-    let tx = e.clientX - vRect.left + 14;
-    let ty = e.clientY - vRect.top - 64;
-    if (tx + 220 > vRect.width) tx = e.clientX - vRect.left - 210;
+    let tx = tooltipX - vRect.left + 14;
+    let ty = tooltipY - vRect.top - 64;
+    if (tx + 220 > vRect.width) tx = tooltipX - vRect.left - 210;
     if (tx < 8) tx = 8;
-    if (ty < 8) ty = e.clientY - vRect.top + 16;
+    if (ty < 8) ty = tooltipY - vRect.top + 16;
     tooltipEl.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
   }
 
@@ -7292,7 +8612,7 @@ html, body {
 
   function showQuickbar(id, force) {
     if (!quickbarEl) return;
-    const def = HB.CIV_BLOCKS[id] || HB.BLOCKS[id];
+    const def = HB.CIV_BLOCKS[id] || Engine.getBlockDef(id);
     if (!def || def.layer !== Engine.getState().activeLayer) {
       hideQuickbar();
       return;
@@ -7310,7 +8630,7 @@ html, body {
       quickbarEl.style.transform = '';
       return;
     }
-    const def = HB.CIV_BLOCKS[quickbarId] || HB.BLOCKS[quickbarId];
+    const def = HB.CIV_BLOCKS[quickbarId] || Engine.getBlockDef(quickbarId);
     const st = Engine.getState();
     if (!def || def.layer !== st.activeLayer) {
       hideQuickbar();
@@ -7341,31 +8661,43 @@ html, body {
     quickbarEl.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
   }
 
+  function quickbarSubtitle(id, st) {
+    if (HB.CIV_BLOCKS[id]) {
+      const civ = st.civBlocks[id];
+      return civ.techLevel >= 10 ? `×${civ.stacks} · Lv.${civ.level}` : `收敛 ${civ.techLevel}/10`;
+    }
+    const block = st.blocks[id];
+    if (!block.unlocked) return '规划地基';
+    return id === 'b001' ? `Lv.${block.level}` : `×${block.count} · Lv.${block.level}`;
+  }
+
+  function formatQuickbarUpgradeLabel(upInfo) {
+    if (upInfo && upInfo.targetLevel != null) {
+      return `⬆️ Lv.${upInfo.targetLevel} (+${upInfo.count})`;
+    }
+    return `⬆️ 升级 +${upInfo.count}`;
+  }
+
+  function formatInspectorUpgradeLabel(isCiv, upInfo) {
+    if (upInfo && upInfo.targetLevel != null) {
+      return `⬆️ 升至 Lv.${upInfo.targetLevel} (+${upInfo.count})`;
+    }
+    return isCiv ? `⬆️ 升级核心 (+${upInfo.count})` : `⬆️ 升级所有同类 (+${upInfo.count})`;
+  }
+
   function renderQuickbar(force) {
     if (!quickbarEl || !quickbarId) return;
     const st = Engine.getState();
     const id = quickbarId;
     const isCiv = !!HB.CIV_BLOCKS[id];
-    const def = isCiv ? HB.CIV_BLOCKS[id] : HB.BLOCKS[id];
+    const def = isCiv ? HB.CIV_BLOCKS[id] : Engine.getBlockDef(id);
     if (!def || def.layer !== st.activeLayer) {
       hideQuickbar();
       return;
     }
 
     const lDef = Engine.getLayerDef(st.activeLayer);
-    let subText = '';
-    let sig = '';
-
-    if (isCiv) {
-      const cState = st.civBlocks[id];
-      const converged = cState.techLevel >= 10;
-      subText = converged ? `×${cState.stacks} · Lv.${cState.level}` : `收敛 ${cState.techLevel}/10`;
-      sig = ['civ', id, cState.stacks, cState.techLevel, cState.level, st.buyAmount].join('|');
-    } else {
-      const bState = st.blocks[id];
-      subText = !bState.unlocked ? '规划地基' : (id === 'b001' ? `Lv.${bState.level}` : `×${bState.count} · Lv.${bState.level}`);
-      sig = ['blk', id, bState.unlocked, bState.count, bState.level, st.buyAmount].join('|');
-    }
+    const sig = `${id}|${isCiv ? st.civBlocks[id].techLevel : st.blocks[id].unlocked}`;
 
     if (!force && sig === quickbarSig && qbRefs) {
       updateQuickbarDynamic();
@@ -7391,7 +8723,7 @@ html, body {
         const upInfo = Engine.getUpgradeCost(id, st.buyAmount);
         actionsHtml = `
           <button class="qb-btn qb-btn--up" id="qb-btn-up" ${upInfo.affordable ? '' : 'disabled'}>
-            <span id="qb-up-lbl">⬆️ 升级 +${upInfo.count}</span>
+            <span id="qb-up-lbl">${formatQuickbarUpgradeLabel(upInfo)}</span>
             <span class="qb-cost" id="qb-up-cost">${BN.format(upInfo.cost)}</span>
           </button>
           <button class="qb-btn qb-btn--exp" id="qb-btn-exp">
@@ -7416,7 +8748,7 @@ html, body {
         const canExp = expCost ? BN.gte(st.layers[def.layer].currency, expCost) : false;
         actionsHtml = `
           <button class="qb-btn qb-btn--up" id="qb-btn-up" ${upInfo.affordable ? '' : 'disabled'}>
-            <span id="qb-up-lbl">⬆️ 升级 +${upInfo.count}</span>
+            <span id="qb-up-lbl">${formatQuickbarUpgradeLabel(upInfo)}</span>
             <span class="qb-cost" id="qb-up-cost">${BN.format(upInfo.cost)}</span>
           </button>
           ${id !== 'b001' ? `
@@ -7433,7 +8765,7 @@ html, body {
       <div class="qb-header">
         <div class="qb-title">
           <span>${def.icon} ${def.name}</span>
-          <span class="qb-sub">${subText}</span>
+          <span class="qb-sub">${quickbarSubtitle(id, st)}</span>
         </div>
         <div class="qb-header-actions">
           <button class="qb-mini-btn" id="qb-btn-detail">详情</button>
@@ -7446,6 +8778,7 @@ html, body {
     qbRefs = {
       id,
       isCiv,
+      sub: quickbarEl.querySelector('.qb-sub'),
       upBtn: document.getElementById('qb-btn-up'),
       upLbl: document.getElementById('qb-up-lbl'),
       upCost: document.getElementById('qb-up-cost'),
@@ -7482,7 +8815,7 @@ html, body {
           if (Engine.buyConvergenceTech(id)) {
             if (rec) bounceTile(rec.el);
             spawnFloatingText(id, '收敛 +1!', 'surge', true);
-            rebuildLayerScene(false);
+            updateTilesMeta();
             renderLayerTabs();
             renderStatsPanel();
             renderInspector(true);
@@ -7521,7 +8854,7 @@ html, body {
           if (wasUnlocked) {
             spawnFloatingText(id, `扩建 ×${curState.blocks[id].count}!`, 'stack', true);
           }
-          rebuildLayerScene(false);
+          updateTilesMeta();
           renderStatsPanel();
           renderInspector(true);
           renderQuickbar(true);
@@ -7535,11 +8868,18 @@ html, body {
     if (!qbRefs || !quickbarId || quickbarEl.classList.contains('hidden')) return;
     const st = Engine.getState();
     const id = qbRefs.id;
-    const def = qbRefs.isCiv ? HB.CIV_BLOCKS[id] : HB.BLOCKS[id];
+    const def = qbRefs.isCiv ? HB.CIV_BLOCKS[id] : Engine.getBlockDef(id);
     if (!def || def.layer !== st.activeLayer) {
       hideQuickbar();
       return;
     }
+    const sig = `${id}|${qbRefs.isCiv ? st.civBlocks[id].techLevel : st.blocks[id].unlocked}`;
+    if (sig !== quickbarSig) {
+      renderQuickbar(false);
+      return;
+    }
+    const subtitle = quickbarSubtitle(id, st);
+    if (qbRefs.sub.textContent !== subtitle) qbRefs.sub.textContent = subtitle;
 
     if (qbRefs.isCiv) {
       const cState = st.civBlocks[id];
@@ -7548,7 +8888,7 @@ html, body {
       } else if (qbRefs.upBtn) {
         const upInfo = Engine.getUpgradeCost(id, st.buyAmount);
         qbRefs.upBtn.disabled = !upInfo.affordable;
-        if (qbRefs.upLbl) qbRefs.upLbl.textContent = `⬆️ 升级 +${upInfo.count}`;
+        if (qbRefs.upLbl) qbRefs.upLbl.textContent = formatQuickbarUpgradeLabel(upInfo);
         if (qbRefs.upCost) qbRefs.upCost.textContent = BN.format(upInfo.cost);
       }
       return;
@@ -7562,13 +8902,14 @@ html, body {
     if (qbRefs.upBtn) {
       const upInfo = Engine.getUpgradeCost(id, st.buyAmount);
       qbRefs.upBtn.disabled = !upInfo.affordable;
-      if (qbRefs.upLbl) qbRefs.upLbl.textContent = `⬆️ 升级 +${upInfo.count}`;
+      if (qbRefs.upLbl) qbRefs.upLbl.textContent = formatQuickbarUpgradeLabel(upInfo);
       if (qbRefs.upCost) qbRefs.upCost.textContent = BN.format(upInfo.cost);
     }
     if (qbRefs.expBtn && id !== 'b001') {
       const expCost = Engine.getExpandCost(id);
       qbRefs.expBtn.disabled = !BN.gte(st.layers[def.layer].currency, expCost);
       if (qbRefs.expCost) qbRefs.expCost.textContent = BN.format(expCost);
+      if (qbRefs.expLbl) qbRefs.expLbl.textContent = `🏢 扩建 ×${Engine.getEffectiveBlockStats(id).effCount + 1}`;
     }
   }
 
@@ -7596,7 +8937,7 @@ html, body {
   function flashTile(id) {
     const rec = tileDomMap.get(id);
     if (!rec || rec.cache.hyper) return;
-    const def = HB.CIV_BLOCKS[id] || HB.BLOCKS[id];
+    const def = HB.CIV_BLOCKS[id] || Engine.getBlockDef(id);
     if (!def) return;
     const mods = Engine.getCachedMods(def.layer);
     if (Engine.getBlockCycle(id, mods) < 0.8) return;
@@ -7634,7 +8975,7 @@ html, body {
       } else {
         const bState = st.blocks[id];
         if (!bState.unlocked) continue;
-        const def = HB.BLOCKS[id];
+        const def = Engine.getBlockDef(id);
         progress = def.cycle === 0 ? 1 : bState.progress;
       }
 
@@ -7651,6 +8992,7 @@ html, body {
   function updateTilesMeta() {
     const st = Engine.getState();
     const mods = Engine.getCachedMods(st.activeLayer);
+    const indicatorAmount = st.buyAmount === 'max' ? 1 : st.buyAmount;
 
     for (const [id, rec] of tileDomMap.entries()) {
       const c = rec.cache;
@@ -7668,7 +9010,7 @@ html, body {
         const badge = converged ? `×${cState.stacks}` : `收敛${cState.techLevel}/10`;
         const costText = converged ? `+${BN.format(Engine.getBlockYield(id, mods).auto)}` : '收敛中';
         const canUp = converged
-          ? Engine.getUpgradeCost(id, st.buyAmount).affordable
+          ? Engine.getUpgradeCost(id, indicatorAmount).affordable
           : Engine.canBuyConvergenceTech(id).ok;
         const canExp = false;
 
@@ -7688,7 +9030,7 @@ html, body {
         continue;
       }
 
-      const def = HB.BLOCKS[id];
+      const def = Engine.getBlockDef(id);
       const bState = st.blocks[id];
 
       if (bState.unlocked) {
@@ -7697,7 +9039,7 @@ html, body {
         const hyper = def.cycle > 0 && Engine.getBlockCycle(id, mods) < 0.45;
         const badge = id === 'b001' ? '核心' : `×${eff.effCount}`;
         const costText = `+${BN.format(Engine.getBlockYield(id, mods))}`;
-        const canUp = Engine.getUpgradeCost(id, st.buyAmount).affordable;
+        const canUp = Engine.getUpgradeCost(id, indicatorAmount).affordable;
         const canExp = id !== 'b001' && BN.gte(st.layers[def.layer].currency, Engine.getExpandCost(id));
 
         if (c.unlocked !== true) {
@@ -8039,25 +9381,17 @@ html, body {
   }
 
   // ==================== RIGHT INSPECTOR (Structural Rebuild + In-Place Dynamic Update) ====================
+  function getCivIncomeRateText(id) {
+    const rate = BN.format(Engine.getBlockIncomeRate(id)).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
+    return `+${rate}/s`;
+  }
+
   function getBlockSharePctStr(id) {
     const st = Engine.getState();
     const layerId = st.activeLayer;
     const totalRate = st.layers[layerId].ratePerSec;
     if (BN.isZero(totalRate)) return '0%';
-    const mods = Engine.getCachedMods(layerId);
-
-    let rate = BN.from(0);
-    if (HB.CIV_BLOCKS[id]) {
-      const cState = st.civBlocks[id];
-      if (!cState.unlocked) return '0%';
-      rate = BN.div(Engine.getBlockYield(id, mods).auto, BN.from(Engine.getBlockCycle(id, mods)));
-    } else {
-      const def = HB.BLOCKS[id];
-      const bState = st.blocks[id];
-      if (!def || !bState || !bState.unlocked || def.cycle <= 0) return '0%';
-      const expectedMult = Engine.getExpectedTraitMult(def.trait);
-      rate = BN.div(BN.mul(Engine.getBlockYield(id, mods), BN.from(expectedMult)), BN.from(Engine.getBlockCycle(id, mods)));
-    }
+    const rate = Engine.getBlockIncomeRate(id);
     const ratio = BN.toNumber(BN.div(rate, totalRate));
     if (!Number.isFinite(ratio)) return '0%';
     return `${Math.max(0, Math.min(100, ratio * 100)).toFixed(1)}%`;
@@ -8075,9 +9409,10 @@ html, body {
       const converged = cState.techLevel >= 10;
       const mods = Engine.getCachedMods(cDef.layer);
       const lowerBoost = Engine.getCompressedBoost(cDef.sourceLayer);
+      const incomeRateText = getCivIncomeRateText(id);
       const sig = [
         id, cState.stacks, cState.techLevel, cState.level, st.buyAmount, converged,
-        BN.format(mods.prodMult), mods.speedMult.toFixed(2), BN.format(lowerBoost)
+        BN.format(mods.prodMult), mods.speedMult.toFixed(2), BN.format(lowerBoost), incomeRateText
       ].join('|');
       if (!force && sig === lastInspectorSig) return;
       lastInspectorSig = sig;
@@ -8125,6 +9460,10 @@ html, body {
                 <div class="stat-val" id="insp-civ-cur" style="color:var(--accent)">${BN.format(curHeld)} ${lDef.currencyUnit}</div>
               </div>
               <div class="stat-box">
+                <div class="stat-label">每秒等效产出</div>
+                <div class="stat-val" id="insp-civ-rate">${incomeRateText}</div>
+              </div>
+              <div class="stat-box">
                 <div class="stat-label">L${cDef.sourceLayer} 结构化反哺</div>
                 <div class="stat-val" style="font-size:12px">Lv.+${techInfo.bonuses.freeLevel} · 扩建+${techInfo.bonuses.freeCount}</div>
               </div>
@@ -8165,12 +9504,13 @@ html, body {
           isCiv: true,
           converged: false,
           curEl: document.getElementById('insp-civ-cur'),
+          rateEl: document.getElementById('insp-civ-rate'),
           techBtn: document.getElementById('insp-buy-tech')
         };
 
         inspRefs.techBtn.onclick = () => {
           if (Engine.buyConvergenceTech(id)) {
-            rebuildLayerScene(false);
+            updateTilesMeta();
             renderLayerTabs();
             renderStatsPanel();
             renderInspector(true);
@@ -8197,6 +9537,10 @@ html, body {
               <div class="stat-val">+${BN.format(y.auto)} ${lDef.currencyUnit}</div>
             </div>
             <div class="stat-box">
+              <div class="stat-label">每秒等效产出</div>
+              <div class="stat-val" id="insp-civ-rate">${incomeRateText}</div>
+            </div>
+            <div class="stat-box">
               <div class="stat-label">收入占比 · Lv.${cState.level}</div>
               <div class="stat-val" id="insp-share-pct">${sharePctStr}</div>
             </div>
@@ -8215,7 +9559,7 @@ html, body {
               <span class="cost-tag">+${BN.format(y.click)} ${lDef.currencyUnit}</span>
             </button>
             <button class="btn-primary" id="insp-upgrade" ${upInfo.affordable ? '' : 'disabled'}>
-              <span id="insp-upgrade-label">⬆️ 升级核心 (+${upInfo.count})</span>
+              <span id="insp-upgrade-label">${formatInspectorUpgradeLabel(true, upInfo)}</span>
               <span class="cost-tag" id="insp-upgrade-cost">${BN.format(upInfo.cost)} ${lDef.currencyUnit}</span>
             </button>
             <button class="btn-secondary" id="insp-enter-lower">
@@ -8235,6 +9579,7 @@ html, body {
         id,
         isCiv: true,
         converged: true,
+        rateEl: document.getElementById('insp-civ-rate'),
         shareEl: document.getElementById('insp-share-pct'),
         upBtn: document.getElementById('insp-upgrade'),
         upLabel: document.getElementById('insp-upgrade-label'),
@@ -8257,7 +9602,7 @@ html, body {
       return;
     }
 
-    const def = HB.BLOCKS[id];
+    const def = Engine.getBlockDef(id);
     if (!def) return;
     const bState = st.blocks[id];
     const era = HB.ERAS[def.era - 1];
@@ -8269,6 +9614,7 @@ html, body {
       : 0;
     const parentBonus = Engine.getParentChainBonus(id);
     const parentPct = Math.round(parentBonus * 100);
+    const incomeRate = Engine.getBlockIncomeRate(id);
     const sig = [
       id, bState.unlocked, bState.count, bState.level, st.buyAmount,
       eff.freeCount, eff.freeLevel, conv.chainMult, conv.blockCostMult, conv.upgradeCostMult,
@@ -8276,14 +9622,14 @@ html, body {
       bState.unlocked ? mods.speedMult.toFixed(2) : '',
       synCount,
       parentPct,
-      mods.totalMilestones
+      mods.totalMilestones, BN.format(incomeRate)
     ].join('|');
     if (!force && sig === lastInspectorSig) return;
     lastInspectorSig = sig;
 
     if (!bState.unlocked) {
       const can = Engine.canUnlockBlock(id);
-      const parentsNames = def.parents.map(pid => (HB.CIV_BLOCKS[pid] || HB.BLOCKS[pid]).name).join(' + ');
+      const parentsNames = def.parents.map(pid => (HB.CIV_BLOCKS[pid] || Engine.getBlockDef(pid)).name).join(' + ');
       const blockedByCiv = def.parents.some(pid => HB.CIV_BLOCKS[pid] && st.civBlocks[pid].techLevel < 10);
       inspectorEl.innerHTML = `
         <div class="insp-card">
@@ -8313,7 +9659,6 @@ html, body {
       };
       inspRefs.unlockBtn.onclick = () => {
         if (Engine.unlockOrExpandBlock(id)) {
-          rebuildLayerScene(false);
           renderStatsPanel();
           renderInspector(true);
         }
@@ -8328,14 +9673,14 @@ html, body {
     const upInfo = Engine.getUpgradeCost(id, st.buyAmount);
     const msMult = Engine.getMilestoneMultiplier(bState, eff.effCount, eff.effLevel);
     const sharePctStr = getBlockSharePctStr(id);
-    const childIds = (HB.CHILDREN[id] || []).filter(cid => HB.BLOCKS[cid]);
+    const childIds = (HB.CHILDREN[id] || []).filter(cid => Engine.getBlockDef(cid));
     const outChainPct = Math.round((Math.max(0, eff.effCount - 1) * 0.12 + Math.floor(eff.effLevel / 5) * 0.04) * conv.chainMult * 100);
     const chainLines = [];
     if (parentPct > 0) {
       chainLines.push(`<strong>🔗 产业链传导：</strong>+${parentPct}% 产出（来自上游前置方块扩建与等级）`);
     }
     if (childIds.length > 0) {
-      const childNames = childIds.map(cid => HB.BLOCKS[cid].name).join(' / ');
+      const childNames = childIds.map(cid => Engine.getBlockDef(cid).name).join(' / ');
       const stepNote = conv.chainMult > 1 ? `×${conv.chainMult} 传导倍率` : '每加盖 +12%，每 5 级 +4%';
       chainLines.push(`<strong>📡 下游供给：</strong>向【${childNames}】提供 +${outChainPct}% 产出（${stepNote}）`);
     }
@@ -8379,7 +9724,7 @@ html, body {
           </div>
           <div class="stat-box">
             <div class="stat-label">每秒等效产出</div>
-            <div class="stat-val">${def.cycle === 0 ? '手动' : '+' + BN.format(BN.div(y, BN.from(cyc))) + '/s'}</div>
+            <div class="stat-val">${def.cycle === 0 && BN.isZero(incomeRate) ? '手动' : '+' + BN.format(incomeRate) + '/s'}</div>
           </div>
         </div>
 
@@ -8399,7 +9744,7 @@ html, body {
             </button>
           `}
           <button class="btn-primary" id="insp-upgrade" ${upInfo.affordable ? '' : 'disabled'}>
-            <span id="insp-upgrade-label">⬆️ 升级所有同类 (+${upInfo.count})</span>
+            <span id="insp-upgrade-label">${formatInspectorUpgradeLabel(false, upInfo)}</span>
             <span class="cost-tag" id="insp-upgrade-cost">${BN.format(upInfo.cost)} ${lDef.currencyUnit}</span>
           </button>
         </div>
@@ -8473,6 +9818,7 @@ html, body {
     if (inspRefs.isCiv) {
       const cDef = HB.CIV_BLOCKS[id];
       const cState = st.civBlocks[id];
+      inspRefs.rateEl.textContent = getCivIncomeRateText(id);
       if (!inspRefs.converged) {
         if (cState.techLevel >= 10) {
           renderInspector(true);
@@ -8489,13 +9835,13 @@ html, body {
 
       const upInfo = Engine.getUpgradeCost(id, st.buyAmount);
       if (inspRefs.upBtn) inspRefs.upBtn.disabled = !upInfo.affordable;
-      if (inspRefs.upLabel) inspRefs.upLabel.textContent = `⬆️ 升级核心 (+${upInfo.count})`;
+      if (inspRefs.upLabel) inspRefs.upLabel.textContent = formatInspectorUpgradeLabel(true, upInfo);
       if (inspRefs.upCost) inspRefs.upCost.textContent = `${BN.format(upInfo.cost)} ${lDef.currencyUnit}`;
       if (inspRefs.shareEl) inspRefs.shareEl.textContent = getBlockSharePctStr(id);
       return;
     }
 
-    const def = HB.BLOCKS[id];
+    const def = Engine.getBlockDef(id);
     if (!def) return;
     if (inspRefs.expBtn) {
       const expCost = Engine.getExpandCost(id);
@@ -8504,7 +9850,7 @@ html, body {
     if (inspRefs.upBtn) {
       const upInfo = Engine.getUpgradeCost(id, st.buyAmount);
       inspRefs.upBtn.disabled = !upInfo.affordable;
-      if (inspRefs.upLabel) inspRefs.upLabel.textContent = `⬆️ 升级所有同类 (+${upInfo.count})`;
+      if (inspRefs.upLabel) inspRefs.upLabel.textContent = formatInspectorUpgradeLabel(false, upInfo);
       if (inspRefs.upCost) inspRefs.upCost.textContent = `${BN.format(upInfo.cost)} ${lDef.currencyUnit}`;
     }
     if (inspRefs.shareEl) {
@@ -8568,6 +9914,7 @@ html, body {
   }
 
   function showSaveModal() {
+    if (!startupComplete) return;
     if (isBenchMode) {
       openModal(
         '🚀 当前处于 108 方块压测模式',
@@ -8582,11 +9929,16 @@ html, body {
     }
 
     const code = Engine.exportSave();
+    const issue = saveMessages[Engine.getSaveStatus()];
+    const corrupt = Engine.getCorruptSave();
     openModal(
-      '💾 存档管理（自动每 10 秒本地保存）',
+      '💾 存档管理',
       `
         <p>复制下方存档码可跨设备备份，或粘贴存档码点击导入：</p>
+        ${issue ? `<p>${issue}</p>` : '<p>游戏每 10 秒自动保存到本地。</p>'}
         <textarea id="save-code-box" class="save-textarea">${code}</textarea>
+        ${corrupt === null ? '' : `<p>下方保留了无法读取的原始存档，可选中后复制备份。</p>
+          <textarea id="corrupt-save-box" class="save-textarea" aria-label="原始坏档备份" readonly></textarea>`}
       `,
       `
         <button class="btn" id="m-bench" style="border-color:rgba(var(--accent-rgb),0.55)">🚀 108方块满载压测</button>
@@ -8595,6 +9947,7 @@ html, body {
         <button class="btn btn-primary" style="width:auto" id="m-import">导入存档</button>
       `
     );
+    if (corrupt !== null) document.getElementById('corrupt-save-box').value = corrupt;
     document.getElementById('m-bench').onclick = () => {
       closeModal();
       startBench108Mode();
@@ -8606,28 +9959,11 @@ html, body {
     };
     document.getElementById('m-import').onclick = () => {
       const val = document.getElementById('save-code-box').value;
-      if (Engine.importSave(val)) {
-        closeModal();
-        syncBuyAmountButtons();
-        rebuildLayerScene(true);
-        renderLayerTabs();
-        renderStatsPanel();
-        renderInspector(true);
-        centerOnNode(Engine.getState().selectedId);
-      } else {
-        alert('存档码无效，请检查是否完整。');
-      }
+      runSaveOperation(signal => Engine.importSave(val, signal));
     };
     document.getElementById('m-reset').onclick = () => {
       if (confirm('确定要清空所有维度、叠层与 108 方块进度重新开始吗？')) {
-        Engine.hardReset();
-        closeModal();
-        syncBuyAmountButtons();
-        rebuildLayerScene(true);
-        renderLayerTabs();
-        renderStatsPanel();
-        renderInspector(true);
-        centerOnNode('b001');
+        runSaveOperation(async signal => ({ status: await Engine.hardReset(signal) }));
       }
     };
   }
@@ -8847,24 +10183,73 @@ html, body {
       }
       renderStatsPanel(true);
     }
-    if (HB.TileVFX) HB.TileVFX.resize();
+    invalidateViewportLayout();
   });
 
   if (btnCloseInspector) {
     btnCloseInspector.addEventListener('click', closeMobileInspector);
   }
 
-  function syncBuyAmountButtons() {
-    const curAmt = String(Engine.getState().buyAmount);
+  const BUY_AMOUNT_META = {
+    '1': {
+      label: '×1',
+      unlockTitle: '每次升级 1 级',
+      lockTitle: ''
+    },
+    '10': {
+      label: '×10',
+      unlockTitle: '每次升级 10 级',
+      lockTitle: '🔒 首次开启【城邦街区】后解锁'
+    },
+    max: {
+      label: 'MAX',
+      unlockTitle: '升级至当前货币可负担的最高等级',
+      lockTitle: '🔒 开启【工业重区】后解锁'
+    },
+    milestone: {
+      label: '成就',
+      unlockTitle: '自动识别下一个等级里程碑（Lv.10/25/50/100）并直达升级',
+      lockTitle: '🔒 开启【赛博核心】后解锁'
+    }
+  };
+  let prevBuyUnlocked = null;
+
+  function parseBuyAmount(raw) {
+    return (raw === 'max' || raw === 'milestone') ? raw : Number(raw);
+  }
+
+  function syncBuyAmountButtons(notifyNodeId) {
+    const st = Engine.getState();
+    if (!Engine.isBuyAmountUnlocked(st.buyAmount)) {
+      st.buyAmount = 1;
+    }
+    const curAmt = String(st.buyAmount);
+    const nextUnlocked = {};
     document.getElementById('buy-amount-group').querySelectorAll('.seg-btn').forEach(b => {
-      b.classList.toggle('active', b.dataset.amt === curAmt);
+      const key = b.dataset.amt;
+      const amt = parseBuyAmount(key);
+      const unlocked = Engine.isBuyAmountUnlocked(amt);
+      const meta = BUY_AMOUNT_META[key] || { label: key, unlockTitle: '', lockTitle: '' };
+      nextUnlocked[key] = unlocked;
+
+      b.disabled = !unlocked;
+      b.classList.toggle('locked', !unlocked);
+      b.classList.toggle('active', unlocked && key === curAmt);
+      b.textContent = unlocked ? meta.label : `🔒${meta.label}`;
+      b.title = unlocked ? meta.unlockTitle : meta.lockTitle;
+
+      if (notifyNodeId && prevBuyUnlocked && !prevBuyUnlocked[key] && unlocked) {
+        spawnFloatingText(notifyNodeId, `解锁 ${meta.label} 升级!`, 'stack', true);
+      }
     });
+    prevBuyUnlocked = nextUnlocked;
   }
 
   document.getElementById('buy-amount-group').querySelectorAll('.seg-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      const v = btn.dataset.amt;
-      Engine.getState().buyAmount = v === 'max' ? 'max' : Number(v);
+      const amt = parseBuyAmount(btn.dataset.amt);
+      if (!Engine.isBuyAmountUnlocked(amt)) return;
+      Engine.getState().buyAmount = amt;
       syncBuyAmountButtons();
       updateTilesMeta();
       renderInspector(true);
@@ -8891,8 +10276,88 @@ html, body {
   };
 
   btnCollapse.onclick = showCollapseModal;
-  document.getElementById('btn-save').onclick = showSaveModal;
+  const btnSave = document.getElementById('btn-save');
+  btnSave.disabled = true;
+  btnSave.onclick = showSaveModal;
   document.getElementById('btn-codex').onclick = showCodexModal;
+
+  const saveMessages = {
+    corrupt: '本地存档无法读取，自动保存已暂停。请先复制原始存档备份，再导入有效存档或重置。',
+    conflict: '本地存档已由另一个标签页更新。请先导出当前进度，或刷新页面以继续保存。',
+    memory: '本地存储不可用，游戏已在内存模式运行。请导出存档码备份当前进度。',
+    quota: '本地存储空间不足，保存失败。请导出存档码备份当前进度。',
+    failed: '本地保存失败。请导出存档码备份当前进度。',
+    revision: '存档修订号已达上限，无法保存。请导出存档码备份当前进度。',
+    invalid: '存档码无效，请检查复制的内容。'
+  };
+  let saveLockQueue = Promise.resolve();
+  let saveInProgress = false;
+  let saveOperationGeneration = 0;
+  const saveSession = new AbortController();
+  let startupComplete = false;
+
+  function refreshSaveStatus() {
+    const status = Engine.getSaveStatus();
+    btnSave.title = saveMessages[status] || '导出 / 导入 / 重置存档';
+    const labels = { corrupt: '保存已暂停', conflict: '存档冲突', memory: '内存模式',
+      quota: '保存失败', failed: '保存失败', revision: '保存失败' };
+    btnSave.textContent = labels[status] || '存档';
+  }
+
+  function withSaveLock(action, onLockFailure = action) {
+    saveLockQueue = saveLockQueue.then(async () => {
+      let started = false;
+      const run = () => {
+        started = true;
+        return action();
+      };
+      try {
+        const locks = navigator.locks;
+        return await (locks?.request ? locks.request(Engine.saveKey, run) : run());
+      } catch (err) {
+        if (started) throw err;
+        return onLockFailure();
+      }
+    }).catch(err => console.error('[HYPER-BLOCK save error]', err));
+    return saveLockQueue;
+  }
+
+  function runSaveOperation(action) {
+    const generation = ++saveOperationGeneration;
+    const isCurrent = () => !isBenchMode && generation === saveOperationGeneration;
+    withSaveLock(async () => {
+      if (!isCurrent()) return;
+      const { status, report } = await action(saveSession.signal);
+      if (!isCurrent()) return;
+      refreshSaveStatus();
+      if (status !== 'ok' && status !== 'memory') {
+        if (status !== 'cancelled') alert(saveMessages[status]);
+        return;
+      }
+      hideQuickbar();
+      closeModal();
+      syncBuyAmountButtons();
+      rebuildLayerScene(true);
+      renderLayerTabs();
+      renderStatsPanel();
+      renderInspector(true);
+      centerOnNode(Engine.getState().selectedId);
+      lastWallTime = Date.now();
+      lastFrameTime = lastSaveTime = performance.now();
+      if (report) showOfflineModal(report);
+    });
+  }
+
+  async function checkSaveStatus() {
+    if (isBenchMode) return;
+    await Engine.checkForSaveConflict();
+    if (!isBenchMode) refreshSaveStatus();
+  }
+
+  window.addEventListener('storage', event => {
+    if (event.key === Engine.saveKey || event.key === null) checkSaveStatus();
+  });
+  window.addEventListener('focus', checkSaveStatus);
 
   // Engine events
   Engine.on('produce', (ev) => {
@@ -8920,9 +10385,9 @@ html, body {
   });
 
   Engine.on('unlock', (ev) => {
+    syncBuyAmountButtons(ev.layer === Engine.getState().activeLayer ? ev.id : null);
     if (ev.layer === Engine.getState().activeLayer) {
-      rebuildLayerScene(false);
-      renderStatsPanel();
+      sceneDirty = true;
     }
   });
 
@@ -8931,10 +10396,20 @@ html, body {
   const benchFrameDeltas = [];
   const benchJsDeltas = [];
   let lastPerfHudAt = 0;
+  let skipBenchFrame = false;
+  let benchPeakMs = 0;
+  document.addEventListener('visibilitychange', () => { skipBenchFrame = true; });
 
   function startBench108Mode() {
+    if (!startupComplete || isBenchMode) return;
     isBenchMode = true;
-    const st = Engine.getState();
+    saveOperationGeneration++;
+    saveSession.abort();
+    benchFrameDeltas.length = 0;
+    benchJsDeltas.length = 0;
+    benchPeakMs = 0;
+    lastPerfHudAt = 0;
+    const st = Engine.beginBenchmark();
 
     // Unlock all 4 layers, all 108 blocks, all 3 civ origins, and all automations (in-memory only!)
     for (let lid = 1; lid <= 4; lid++) {
@@ -8952,13 +10427,7 @@ html, body {
     }
 
     // Arrange all 108 blocks into a compact 12x9 miniature grid on Layer 1
-    HB.BLOCKS_BY_LAYER[1] = [];
-    for (let i = 0; i < HB.BLOCK_LIST.length; i++) {
-      const b = HB.BLOCK_LIST[i];
-      b.layer = 1;
-      b.gx = i % 12;
-      b.gy = Math.floor(i / 12) - 4;
-      HB.BLOCKS_BY_LAYER[1].push(b);
+    for (const b of Engine.getLayerBlocks(1)) {
       st.blocks[b.id].unlocked = true;
       st.blocks[b.id].count = 3;
       st.blocks[b.id].level = 20;
@@ -8973,6 +10442,7 @@ html, body {
     st.selectedId = 'b001';
 
     cameras[1].scale = 0.52;
+    syncBuyAmountButtons();
     rebuildLayerScene(true);
     renderLayerTabs();
     renderStatsPanel(true);
@@ -8991,7 +10461,13 @@ html, body {
   }
 
   function recordBenchFrame(frameMs, jsMs, now) {
-    if (!isBenchMode || frameMs <= 0 || frameMs > 250) return;
+    if (!isBenchMode || document.visibilityState === 'hidden') return;
+    if (skipBenchFrame) {
+      skipBenchFrame = false;
+      return;
+    }
+    if (frameMs <= 0) return;
+    benchPeakMs = Math.max(benchPeakMs, frameMs);
     benchFrameDeltas.push(frameMs);
     if (benchFrameDeltas.length > 120) benchFrameDeltas.shift();
     benchJsDeltas.push(jsMs);
@@ -9046,7 +10522,6 @@ html, body {
     const sorted = benchFrameDeltas.slice().sort((a, b) => a - b);
     const avg = sorted.reduce((s, v) => s + v, 0) / sorted.length;
     const p95 = sorted[Math.floor(sorted.length * 0.95)];
-    const max = sorted[sorted.length - 1];
     const fps = avg > 0 ? Math.min(240, 1000 / avg) : 60;
     const sortedJs = benchJsDeltas.slice().sort((a, b) => a - b);
     const avgJs = sortedJs.length ? sortedJs.reduce((s, v) => s + v, 0) / sortedJs.length : 0;
@@ -9059,7 +10534,7 @@ html, body {
     perfRefs.fps.className = fps >= 50 ? 'perf-good' : 'perf-warn';
     perfRefs.fps.textContent = `${fps.toFixed(1)} FPS`;
     perfRefs.avg.textContent = `${avg.toFixed(2)} ms`;
-    perfRefs.p95.textContent = `${p95.toFixed(2)} / ${max.toFixed(2)} ms`;
+    perfRefs.p95.textContent = `${p95.toFixed(2)} / ${benchPeakMs.toFixed(2)} ms`;
     perfRefs.js.textContent = `${avgJs.toFixed(2)} / ${p95Js.toFixed(2)} ms`;
     perfRefs.tiles.textContent = `${tileDomMap.size} (高速 ${hyperCount})`;
     perfRefs.fx.textContent = `${fxLayer.childElementCount} / ${FLOAT_POOL_SIZE}`;
@@ -9072,25 +10547,8 @@ html, body {
     statsPanel.classList.add('collapsed');
     if (inspectorPanel) inspectorPanel.classList.add('mobile-closed');
   }
-  const offlineReport = Engine.loadFromStorage();
-  syncBuyAmountButtons();
-  renderLayerTabs();
-  rebuildLayerScene(true);
-  renderStatsPanel(true);
-  renderInspector(true);
-  centerOnNode(Engine.getState().selectedId);
-
-  if (typeof location !== 'undefined' && location.search.indexOf('bench=1') !== -1) {
-    startBench108Mode();
-  } else if (offlineReport) {
-    showOfflineModal(offlineReport);
-  }
-
-  let lastMetaTime = performance.now();
-  let lastSaveTime = performance.now();
-  let lastStatsTime = performance.now();
-  let lastFrameTime = performance.now();
-  let lastWallTime = Date.now();
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(invalidateViewportLayout).observe(viewport);
+  let lastMetaTime, lastSaveTime, lastStatsTime, lastFrameTime, lastWallTime;
 
   function loop(now) {
     try {
@@ -9102,16 +10560,27 @@ html, body {
       const wallElapsed = (nowWall - lastWallTime) / 1000;
       lastWallTime = nowWall;
 
-      if (wallElapsed > 2.0) {
+      const catchUp = wallElapsed > 2;
+      if (catchUp) {
         Engine.simulateElapsed(wallElapsed);
+        sceneDirty = true;
+      } else {
+        let remaining = wallElapsed > 0.5 ? wallElapsed : Math.min(0.5, Math.max(0, frameMs / 1000));
+        while (remaining > 0) {
+          const dt = Math.min(0.5, remaining);
+          Engine.tick(dt);
+          remaining -= dt;
+        }
+      }
+
+      const sceneUpdated = sceneDirty;
+      if (sceneUpdated) {
         rebuildLayerScene(false);
-        updateTilesMeta();
+        if (quickbarId) renderQuickbar(false);
         updateHud();
         renderStatsPanel(false);
         renderInspector(true);
-      } else {
-        const dt = Math.min(0.5, Math.max(0, frameMs / 1000));
-        Engine.tick(dt);
+        lastStatsTime = now;
       }
 
       if (HB.TileVFX) {
@@ -9120,8 +10589,10 @@ html, body {
       }
 
       if (now - lastMetaTime > 250) {
-        updateTilesMeta();
-        updateHud();
+        if (!sceneUpdated) {
+          updateTilesMeta();
+          updateHud();
+        }
         if (hoveredId) renderTooltipContent();
         renderInspector(false);
         updateInspectorDynamic();
@@ -9136,8 +10607,15 @@ html, body {
         lastStatsTime = now;
       }
 
-      if (!isBenchMode && now - lastSaveTime > 10000) {
-        Engine.saveToStorage();
+      const saveStatus = Engine.getSaveStatus();
+      if (!isBenchMode && !saveInProgress && (saveStatus === 'ok' || saveStatus === 'empty' ||
+          saveStatus === 'quota' || saveStatus === 'failed') && now - lastSaveTime > 10000) {
+        saveInProgress = true;
+        withSaveLock(async () => {
+          if (isBenchMode) return;
+          await Engine.saveToStorage(saveSession.signal);
+          if (!isBenchMode) refreshSaveStatus();
+        }).finally(() => { saveInProgress = false; });
         lastSaveTime = now;
       }
 
@@ -9150,7 +10628,32 @@ html, body {
     }
   }
 
-  requestAnimationFrame(loop);
+  async function startGame(bench, memoryOnly = false) {
+    const offlineReport = bench ? null : await Engine.loadFromStorage({ memoryOnly, signal: saveSession.signal });
+    startupComplete = true;
+    btnSave.disabled = false;
+    syncBuyAmountButtons();
+    if (bench) {
+      startBench108Mode();
+    } else {
+      refreshSaveStatus();
+      renderLayerTabs();
+      rebuildLayerScene(true);
+      renderStatsPanel(true);
+      renderInspector(true);
+      centerOnNode(Engine.getState().selectedId);
+      if (offlineReport) showOfflineModal(offlineReport);
+    }
+    lastMetaTime = lastSaveTime = lastStatsTime = lastFrameTime = performance.now();
+    lastWallTime = Date.now();
+    requestAnimationFrame(loop);
+  }
+
+  if (typeof location !== 'undefined' && location.search.indexOf('bench=1') !== -1) {
+    startGame(true);
+  } else {
+    withSaveLock(() => startGame(false), () => startGame(false, true));
+  }
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
