@@ -719,6 +719,7 @@
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     for (const edge of connections) {
+      if (!edge.onBoard) continue;
       const upstream = edge.to.id === selected;
       if (!upstream && edge.from.id !== selected) continue;
       const route = edge.route;

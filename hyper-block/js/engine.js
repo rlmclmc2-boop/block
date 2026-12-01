@@ -12,6 +12,7 @@
   const MAX_EXACT_UPGRADE_LEVEL = Math.ceil(18 / UPGRADE_LOG10);
   const MAX_UPGRADES = 200;
   const upgradePowers = [{ numerator: 1n, denominator: 1n }];
+  const autoUpgradePowers = [];
   const upgradePrices = new Map();
   const EXPAND_RATIO = 8;
   const MS_LAYER_BONUS_PERCENT = 4;
@@ -272,7 +273,13 @@
       const exact = (BigInt(base) * numerator + denominator - 1n) / denominator;
       if (exact <= 999999999999999999n) return prices[level] = Object.freeze(BN.from(exact));
     }
-    return BN.ceil(BN.mul(BN.from(base), BN.pow(UPGRADE_RATIO, level)));
+    const power = level < 100
+      ? (autoUpgradePowers[level] ??= BN.pow(UPGRADE_RATIO, level))
+      : BN.pow(UPGRADE_RATIO, level);
+    const rounded = BN.ceil(BN.mul(BN.from(base), power));
+    if (level >= 100) return rounded;
+    if (!prices) upgradePrices.set(base, prices = []);
+    return prices[level] = Object.freeze(rounded);
   }
 
   function getGeometricUpgradeCost(base, level, limit, budget) {
@@ -573,6 +580,8 @@
     return cachedMods[layerId] || getLayerModifiers(layerId);
   }
 
+  const blockYieldInputs = new WeakMap();
+
   function getBlockYield(id, mods) {
     if (HB.CIV_BLOCKS[id]) {
       const cDef = HB.CIV_BLOCKS[id];
@@ -608,17 +617,34 @@
         cached.parentBonus === parentBonus && cached.synergy === synergy) return cached.total;
 
     const milestone = getMilestoneMultiplier(bState, eff.effCount, eff.effLevel);
-    const nativeBase = (def.baseYield + def.upgradeDelta * eff.effLevel) * eff.effCount * milestone;
-    const exactBase = Number.isSafeInteger(nativeBase) && Number.isSafeInteger(def.baseYield) &&
-      Number.isSafeInteger(def.upgradeDelta) && Number.isSafeInteger(milestone);
+    const nativeCountYield = (def.baseYield + def.upgradeDelta * eff.effLevel) * eff.effCount;
+    const nativeBase = nativeCountYield * milestone;
+    const exactCountYield = Number.isSafeInteger(nativeCountYield) && Number.isSafeInteger(def.baseYield) &&
+      Number.isSafeInteger(def.upgradeDelta);
+    const exactBase = exactCountYield && Number.isSafeInteger(nativeBase) && Number.isSafeInteger(milestone);
     let total;
-    if (exactBase) {
-      total = BN.from(nativeBase);
+    if (exactCountYield) {
+      const value = exactBase ? nativeBase : nativeCountYield;
+      // An integral parent bonus in hundredths can stay native when the full
+      // product is safe and the division is exact.
+      const parentUnits = value * (100 + parentBonus);
+      if (parentBonus > 0 && parentBonus < 1e6 && Number.isInteger(parentBonus) &&
+          Number.isSafeInteger(parentUnits) && parentUnits % 100 === 0) {
+        total = BN.from(parentUnits / 100);
+      } else {
+        total = BN.from(value);
+        if (parentBonus > 0) total = BN.mul(total, BN.from((100 + parentBonus) / 100));
+      }
     } else {
-      const perUnit = BN.add(BN.from(def.baseYield), BN.mul(BN.from(def.upgradeDelta), BN.from(eff.effLevel)));
+      let inputs = blockYieldInputs.get(def);
+      if (!inputs) {
+        inputs = { base: BN.from(def.baseYield), delta: BN.from(def.upgradeDelta) };
+        blockYieldInputs.set(def, inputs);
+      }
+      const perUnit = BN.add(inputs.base, BN.mul(inputs.delta, BN.from(eff.effLevel)));
       total = BN.mul(perUnit, BN.from(eff.effCount));
+      if (parentBonus > 0) total = BN.mul(total, BN.from((100 + parentBonus) / 100));
     }
-    if (parentBonus > 0) total = BN.mul(total, BN.from((100 + parentBonus) / 100));
     if (synergy > 0) total = BN.mul(total, BN.from(1 + synergy));
     if (!exactBase) total = BN.mul(total, BN.from(milestone));
     total = BN.mul(total, lMods.prodMult);
@@ -877,28 +903,34 @@
   const EXPAND_BUDGET = BN.from(0.35);
   const UPGRADE_BUDGET = BN.from(0.15);
   const TIME_EPSILON = 1e-9;
-  function runAutomations(dt, opts, scanPurchases, batchClicks = false) {
-    const offline = !!(opts && opts.offline);
-    let purchased = false;
-    let looped = false;
+  const civDefs = Object.values(HB.CIV_BLOCKS);
+  const layerIds = HB.LAYERS.map(layer => layer.id);
+  function advanceAutomationClock(dt) {
     state.autoTimer += dt;
     const batchCount = Math.floor((state.autoTimer + TIME_EPSILON) / AUTO_INTERVAL);
     if (batchCount > 0) state.autoTimer = Math.max(0, state.autoTimer - batchCount * AUTO_INTERVAL);
+    return batchCount;
+  }
 
-    for (const cid of Object.keys(HB.CIV_BLOCKS)) {
-      const cDef = HB.CIV_BLOCKS[cid];
+  function runAutomations(dt, opts, batchCount, scanPurchases, bulk = null, flushAll = false) {
+    const offline = !!opts.offline;
+    let purchased = false;
+    let looped = false;
+
+    for (const cDef of civDefs) {
+      const cid = cDef.id;
       const cState = state.civBlocks[cid];
       if (!cState.unlocked) continue;
       const srcLayer = cDef.sourceLayer;
       const autos = cState.automations;
       const srcBlocks = getLayerBlocks(srcLayer);
       const scanLayer = scanPurchases === true || (scanPurchases && scanPurchases.has(srcLayer));
-      const quotes = batchClicks ? opts.bulk.minimumsByLayer[srcLayer] : null;
+      const quotes = bulk?.minimumsByLayer[srcLayer];
       let boughtInLayer = false;
 
       if (batchCount > 0) {
         // 1. Auto clicker: 4 clicks/sec on lower origin
-        if (autos.auto_click && !batchClicks) {
+        if (autos.auto_click && !bulk) {
           const originId = getOriginIdOfLayer(srcLayer);
           clickBlock(originId, true, batchCount, opts);
         }
@@ -939,6 +971,7 @@
             const cost = quotes?.upgradeCosts[b.id] || getUpgradeCost(b.id, 1).cost;
             if (BN.lte(cost, upBudget)) {
               applyBlockUpgrade(b, cost, 1);
+              if (quotes) delete quotes.upgradeCosts[b.id];
               boughtInLayer = true;
               upBudget = BN.sub(upBudget, cost);
               if (BN.isZero(upBudget)) break;
@@ -948,12 +981,17 @@
       }
       if (boughtInLayer) {
         purchased = true;
-        if (batchClicks) opts.bulk.minimumsByLayer[srcLayer] = null;
+        if (quotes) quotes.dirty = true;
       }
 
       // 5. Auto-loop protocol: continuously evolve and add +1 stack + 1 currency every 6s without switching back!
-      if (autos.auto_loop) {
-        cState.loopTimer += dt;
+      // A loop's currency and core yield belong to the upper layer. Settle its
+      // clock after production and before the next civ scans that layer.
+      const loopDt = bulk
+        ? (flushAll || scanPurchases.has(cDef.layer) ? bulk.pending[cDef.layer].dt : 0)
+        : dt;
+      if (autos.auto_loop && loopDt > 0) {
+        cState.loopTimer += loopDt;
         const gains = Math.floor((cState.loopTimer + TIME_EPSILON) / LOOP_INTERVAL);
         if (gains > 0) {
           cState.loopTimer = Math.max(0, cState.loopTimer - gains * LOOP_INTERVAL);
@@ -970,12 +1008,12 @@
         }
       }
     }
-    return { purchased, looped };
+    if (!bulk) return { purchased, looped };
   }
 
-  function getAutomationMinimums(layerId, autos) {
+  function getAutomationMinimums(layerId, autos, previous) {
     if (!autos.auto_unlock && !autos.auto_expand && !autos.auto_upgrade) return {};
-    const upgradeCosts = Object.create(null);
+    const upgradeCosts = previous?.upgradeCosts ?? Object.create(null);
     const { upgradeCostMult } = getConvergenceBonuses(layerId);
     let unlock, expand, upgrade;
     for (const def of getLayerBlocks(layerId)) {
@@ -992,20 +1030,27 @@
         expand = expand ? BN.min(expand, cost) : cost;
       }
       if (autos.auto_upgrade && block.level < 100) {
-        const base = Math.max(1, Math.round(def.upgradeBase * upgradeCostMult));
-        const cost = getSingleUpgradeCost(base, block.level);
-        upgradeCosts[def.id] = cost;
+        const cost = upgradeCosts[def.id] ??= getSingleUpgradeCost(
+          Math.max(1, Math.round(def.upgradeBase * upgradeCostMult)), block.level);
         upgrade = upgrade ? BN.min(upgrade, cost) : cost;
       }
     }
     let target = unlock;
-    for (const [cost, budget] of [[expand, EXPAND_BUDGET], [upgrade, UPGRADE_BUDGET]]) {
-      if (cost) {
-        const required = BN.div(cost, budget);
-        target = target ? BN.min(target, required) : required;
-      }
+    if (expand) {
+      const required = BN.div(expand, EXPAND_BUDGET);
+      target = target ? BN.min(target, required) : required;
     }
-    return { unlock, expand, upgrade, target, upgradeCosts };
+    if (upgrade) {
+      const required = BN.div(upgrade, UPGRADE_BUDGET);
+      target = target ? BN.min(target, required) : required;
+    }
+    const quotes = previous ?? { upgradeCosts };
+    quotes.unlock = unlock;
+    quotes.expand = expand;
+    quotes.upgrade = upgrade;
+    quotes.target = target;
+    quotes.dirty = false;
+    return quotes;
   }
 
   function canSpend(balance, { unlock, expand, upgrade }) {
@@ -1020,7 +1065,8 @@
     const clickCount = plan.autoClick ? clicks : 0;
     const origin = getOriginIdOfLayer(layerId);
     if (clickCount) production = getAutoClickIncome(origin, clickCount, firstClick, plan);
-    for (const { cState, cyc, autoY } of plan.civEntries) {
+    if (plan.civEntry) {
+      const { cState, cyc, autoY } = plan.civEntry;
       const completions = Math.floor(cState.progress + dt / cyc + TIME_EPSILON);
       if (completions > 0) {
         const factors = totalStackFactors(cState, completions, (1 - cState.progress) * cyc, cyc, false);
@@ -1046,25 +1092,30 @@
     return BN.add(balance, BN.from(countLoops(state.civBlocks[origin], dt)));
   }
 
-  function findPurchaseTick(layerId, quotes, firstClick, last, entries) {
-    if (canSpend(state.layers[layerId].currency, quotes)) return 0;
-    const plan = getLayerTickPlan(layerId);
+  function findPurchaseTick(layerId, quotes, firstClick, first, last, entries) {
+    const currency = state.layers[layerId].currency;
+    const target = quotes.target.m;
     const exponent = quotes.target.e;
-    const scaled = amount => amount.m * 10 ** (amount.e - exponent);
-    const origin = getOriginIdOfLayer(layerId);
+    const margin = target * 1e-12;
+    let initial = currency.m * 10 ** (currency.e - exponent);
+    if (initial >= target - margin && canSpend(currency, quotes)) return first;
+    const plan = getLayerTickPlan(layerId);
+    const { origin, civEntry } = plan;
     const core = state.civBlocks[origin];
-    const originClick = origin === 'b001' ? plan.yieldById.b001 : plan.civEntries[0]?.clickY;
-    const clickYield = plan.autoClick && originClick ? scaled(originClick) : 0;
-    const civEntry = plan.civEntries[0];
+    const originClick = origin === 'b001' ? plan.yieldById.b001 : civEntry?.clickY;
+    const clickYield = plan.autoClick && originClick ? originClick.m * 10 ** (originClick.e - exponent) : 0;
     const civFactor = civEntry ? civStackFactor(civEntry.cState.stacks) : 0;
-    const civYield = civEntry ? scaled(civEntry.autoY) : 0;
-    let initial = scaled(state.layers[layerId].currency);
+    const civYield = civEntry ? civEntry.autoY.m * 10 ** (civEntry.autoY.e - exponent) : 0;
+    const clickFactor = core && clickYield > 0 ? civStackFactor(core.stacks) : 1;
     const count = plan.entries.length;
     for (let i = 0; i < count; i++) {
       const entry = plan.entries[i];
       const tracked = entry.surge && getTrackedSurge(entry.bState);
       const active = sameSurgeProduction(tracked, entry);
-      if (tracked && !active) initial += scaled(pendingSurgeIncome(tracked));
+      if (tracked && !active) {
+        const income = pendingSurgeIncome(tracked);
+        initial += income.m * 10 ** (income.e - exponent);
+      }
       const probe = entries[i] ??= {};
       probe.cyc = entry.cyc;
       probe.surge = entry.surge;
@@ -1073,16 +1124,17 @@
       probe.time = active ? tracked.time : 0;
       probe.clicks = active ? tracked.clicks : 0;
       probe.progress = active ? tracked.progress + tracked.carry : entry.bState.progress;
-      probe.yield = scaled(entry.baseY) * entry.purchaseMult;
+      probe.yield = entry.baseY.m * 10 ** (entry.baseY.e - exponent) * entry.purchaseMult;
     }
-    const target = quotes.target.m;
     const loopYield = 10 ** -exponent;
-    const sample = index => {
+    let sampledBalance;
+    const sample = (index, exactSurges = false) => {
       const dt = firstClick + index * AUTO_INTERVAL;
       const clicks = index + 1;
       let balance = initial;
+      let surgeUncertainty = 0;
       if (clickYield > 0) {
-        const factors = core ? totalStackFactors(core, clicks, firstClick, AUTO_INTERVAL, true) / civStackFactor(core.stacks) : clicks;
+        const factors = core ? totalStackFactors(core, clicks, firstClick, AUTO_INTERVAL, true) / clickFactor : clicks;
         balance += clickYield * factors;
       }
       if (civEntry) {
@@ -1096,18 +1148,34 @@
       for (let i = 0; i < count; i++) {
         const entry = entries[i];
         const progress = entry.progress + (entry.time + dt + entry.accel * (entry.clicks + clicks)) / entry.cyc;
-        const completed = entry.surge ? getSurgeCompletions(entry.surge, progress) - entry.paid
-          : Math.floor(progress + TIME_EPSILON);
+        let completed;
+        const model = entry.surge;
+        if (model) {
+          if (progress < 1 - TIME_EPSILON) continue;
+          const work = Math.floor((progress + TIME_EPSILON) * model.unit);
+          if (!exactSurges && model.known && work >= model.size && work < model.limitAt) {
+            // The recurrence is a weighted average of the starting offsets.
+            // Its upper bound is zero and its lower bound is the smallest seed.
+            completed = work / model.mean - entry.paid;
+            surgeUncertainty += entry.yield * (model.unit - 1) / model.mean;
+          } else {
+            completed = work / model.mean + getSurgeOffset(model, work) - entry.paid;
+          }
+        } else {
+          completed = Math.floor(progress + TIME_EPSILON);
+        }
         if (completed > 0) balance += entry.yield * completed;
       }
       balance += countLoops(core, dt) * loopYield;
-      const affordable = Math.abs(balance - target) > target * 1e-12 ? balance > target
+      sampledBalance = balance;
+      if (balance < target - margin) return false;
+      if (balance - surgeUncertainty > target + margin) return true;
+      return surgeUncertainty ? sample(index, true)
         : canSpend(projectedBalance(layerId, plan, dt, clicks, firstClick), quotes);
-      return { balance, affordable };
     };
-    let low = 0;
-    let lower = sample(low);
-    if (lower.affordable) return low;
+    let low = first;
+    if (sample(low)) return low;
+    let lowerBalance = sampledBalance;
     if (last === low) return Infinity;
     let blockIncome = 0;
     for (let i = 0; i < count; i++) {
@@ -1118,51 +1186,53 @@
       blockIncome + (civEntry ? civYield / civEntry.cyc : 0) +
       (core?.unlocked && core.automations.auto_loop ? loopYield / LOOP_INTERVAL : 0)
     ));
-    const estimate = incomePerTick > 0 ? Math.ceil((target - lower.balance) / incomePerTick) : last;
-    let high = Math.min(last, Math.max(1, estimate));
-    let upper = sample(high);
-    while (!upper.affordable && high < last) {
+    const estimate = incomePerTick > 0 ? Math.ceil((target - lowerBalance) / incomePerTick) : last;
+    let high = Math.min(last, low + Math.max(1, estimate));
+    let affordable = sample(high);
+    while (!affordable && high < last) {
       low = high;
-      lower = upper;
-      high = Math.min(last, high * 2);
-      upper = sample(high);
+      lowerBalance = sampledBalance;
+      high = Math.min(last, first + (high - first) * 2);
+      affordable = sample(high);
     }
-    if (!upper.affordable) return Infinity;
+    if (!affordable) return Infinity;
+    let upperBalance = sampledBalance;
 
     // Interpolate the affordability crossing, then bracket it on the automation clock.
     // Periodic income is a staircase, so limit each probe away from a bracket endpoint.
     while (high - low > 1) {
       const width = high - low;
-      const fraction = (target - lower.balance) / (upper.balance - lower.balance);
+      const fraction = (target - lowerBalance) / (upperBalance - lowerBalance);
       const guard = Math.max(1, Math.floor(width / 8));
       const offset = Math.min(width - guard, Math.max(guard, Math.ceil(width * fraction)));
       const probe = low + offset;
-      const projected = sample(probe);
-      if (projected.affordable) {
+      if (sample(probe)) {
         high = probe;
-        upper = projected;
+        upperBalance = sampledBalance;
       } else {
         low = probe;
-        lower = projected;
+        lowerBalance = sampledBalance;
       }
     }
     return high;
   }
 
-  function getLayerTickPlan(layerId) {
+  function refreshPlanYield(plan, id) {
+    const yieldAmount = getBlockYield(id, plan.mods);
+    plan.yieldById[id] = yieldAmount;
+    const entry = plan.entryById[id];
+    if (entry) entry.baseY = yieldAmount;
+    plan.dirtyYields.delete(id);
+  }
+
+  function getLayerTickPlan(layerId, refreshYields = true) {
     const autoClick = hasAutoClick(layerId);
-    const cid = getOriginIdOfLayer(layerId);
-    const core = state.civBlocks[cid];
     const cached = cachedTickPlan[layerId];
     if (cached?.autoClick === autoClick) {
-      for (const id of cached.dirtyYields) {
-        const yieldAmount = getBlockYield(id, cached.mods);
-        cached.yieldById[id] = yieldAmount;
-        const entry = cached.entryById[id];
-        if (entry) entry.baseY = yieldAmount;
+      if (refreshYields) {
+        for (const id of cached.dirtyYields) refreshPlanYield(cached, id);
       }
-      cached.dirtyYields.clear();
-      refreshCorePlan(cached, cid, core);
+      refreshCorePlan(cached);
       return cached;
     }
 
@@ -1189,13 +1259,16 @@
       entryById[def.id] = entry;
     }
 
-    const plan = { mods, civEntries: [], entries, yieldById, entryById, dirtyYields: new Set(), autoClick };
-    refreshCorePlan(plan, cid, core);
+    const origin = getOriginIdOfLayer(layerId);
+    const plan = { mods, origin, civEntry: null, entries, yieldById, entryById, dirtyYields: new Set(), autoClick };
+    refreshCorePlan(plan);
     cachedTickPlan[layerId] = plan;
     return plan;
   }
 
-  function refreshCorePlan(plan, cid, core) {
+  function refreshCorePlan(plan) {
+    const { origin } = plan;
+    const core = state.civBlocks[origin];
     if (!core) return;
     const active = core.unlocked && core.techLevel >= 10;
     const loop = core.unlocked && core.automations.auto_loop;
@@ -1206,11 +1279,15 @@
     plan.coreStacks = core.stacks;
     plan.coreLevel = core.level;
     plan.totalRate = null;
-    plan.civEntries.length = 0;
     if (active) {
-      const cyc = getBlockCycle(cid, plan.mods);
-      const { auto: autoY, click: clickY } = getBlockYield(cid, plan.mods);
-      plan.civEntries.push({ cid, cState: core, cyc, autoY, clickY });
+      const entry = plan.civEntry ??= {};
+      entry.cState = core;
+      entry.cyc = getBlockCycle(origin, plan.mods);
+      const { auto: autoY, click: clickY } = getBlockYield(origin, plan.mods);
+      entry.autoY = autoY;
+      entry.clickY = clickY;
+    } else {
+      plan.civEntry = null;
     }
   }
 
@@ -1231,9 +1308,9 @@
       plan.blockRate = blockRate;
     }
     if (!plan.totalRate) {
-      const coreId = getOriginIdOfLayer(layerId);
+      const coreId = plan.origin;
       let rate = BN.from(plan.coreLoop ? 1 / LOOP_INTERVAL : 0);
-      const core = plan.civEntries[0];
+      const core = plan.civEntry;
       if (core) {
         rate = BN.add(rate, BN.div(core.autoY, BN.from(core.cyc)));
         if (plan.autoClick) rate = BN.add(rate, BN.mul(core.clickY, BN.from(1 / AUTO_INTERVAL)));
@@ -1314,7 +1391,7 @@
   function getAutoClickIncome(origin, clicks, firstClick, plan) {
     if (origin === 'b001') return BN.mul(plan ? plan.yieldById.b001 : getBlockYield(origin), clicks);
     const civ = state.civBlocks[origin];
-    const clickYield = plan ? plan.civEntries[0]?.clickY : getBlockYield(origin).click;
+    const clickYield = plan ? plan.civEntry?.clickY : getBlockYield(origin).click;
     if (!clickYield) return BN.from(0);
     const factors = totalStackFactors(civ, clicks, firstClick, AUTO_INTERVAL, true);
     return BN.mul(clickYield, factors / civStackFactor(civ.stacks));
@@ -1328,89 +1405,145 @@
       return;
     }
 
+    const duration = Math.min(dt, MAX_OFFLINE_SEC);
+    if (opts.offline && opts.bulk) {
+      tickBulk(duration, opts);
+      return;
+    }
+
     const activeAutos = Object.values(state.civBlocks).filter(c => c.unlocked &&
       Object.keys(c.automations).some(key => key !== 'hyper_boost' && c.automations[key]));
-    const duration = Math.min(dt, MAX_OFFLINE_SEC);
     let remaining = duration;
-    const bulk = opts.offline && opts.bulk;
-    const initialPlayTime = state.stats.playTimeSec;
-    const purchaseLayers = bulk ? new Set() : null;
-    if (bulk) Object.assign(bulk, { ticks: 0, surges: new Map(), minimumsByLayer: {}, nextPurchases: {}, purchaseEntries: [], gains: [] });
     let productionChanged = false;
     while (remaining > 0) {
       let step = remaining;
-      let scanPurchases = activeAutos.length > 0;
-      let clicks = 0;
-      let boostBoundary = Infinity;
+      const scanPurchases = activeAutos.length > 0;
       if (scanPurchases) {
         let untilLoop = Infinity;
-        let untilBoost = Infinity;
         for (const c of activeAutos) {
           if (c.automations.auto_loop) {
-            const nextLoop = Math.max(TIME_EPSILON, LOOP_INTERVAL - c.loopTimer);
-            untilLoop = Math.min(untilLoop, nextLoop);
-            if (c.stacks === 0 && c.level > 0) untilBoost = Math.min(untilBoost, nextLoop);
+            untilLoop = Math.min(untilLoop, Math.max(TIME_EPSILON, LOOP_INTERVAL - c.loopTimer));
           }
         }
-        if (bulk) {
-          step = Math.min(step, untilBoost);
-          boostBoundary = untilBoost;
-          const firstClick = Math.max(TIME_EPSILON, AUTO_INTERVAL - state.autoTimer);
-          const last = Math.floor((state.autoTimer + step + TIME_EPSILON) / AUTO_INTERVAL) - 1;
-          purchaseLayers.clear();
-          scanPurchases = purchaseLayers;
-          if (last >= 0) {
-            let next = Infinity;
-            for (const cDef of Object.values(HB.CIV_BLOCKS)) {
-              const civ = state.civBlocks[cDef.id];
-              if (!civ.unlocked) continue;
-              const layerId = cDef.sourceLayer;
-              const quotes = bulk.minimumsByLayer[layerId] ??= getAutomationMinimums(layerId, civ.automations);
-              if (!quotes.target) continue;
-              const absolute = bulk.nextPurchases[layerId] ??= bulk.ticks +
-                findPurchaseTick(layerId, quotes, firstClick, last, bulk.purchaseEntries);
-              const index = absolute - bulk.ticks;
-              if (index > last) continue;
-              if (index < next) {
-                next = index;
-                scanPurchases.clear();
-                scanPurchases.add(layerId);
-              } else if (index === next) {
-                scanPurchases.add(layerId);
-              }
-            }
-            if (scanPurchases.size) step = Math.min(step, firstClick + next * AUTO_INTERVAL);
-          }
-          clicks = Math.floor((state.autoTimer + step + TIME_EPSILON) / AUTO_INTERVAL);
-        } else {
-          step = Math.min(step, untilLoop, Math.max(TIME_EPSILON, AUTO_INTERVAL - state.autoTimer));
-        }
+        step = Math.min(step, untilLoop, Math.max(TIME_EPSILON, AUTO_INTERVAL - state.autoTimer));
       }
-      advanceProduction(step, opts, clicks);
-      if (bulk && scanPurchases?.size) {
-        for (const tracked of bulk.surges.values()) {
-          if (scanPurchases.has(tracked.layerId)) paySurge(tracked);
-        }
-      }
-      const changes = runAutomations(step, opts, scanPurchases, !!bulk);
-      if (bulk) {
-        bulk.ticks += clicks;
-        for (const layerId of scanPurchases || []) delete bulk.nextPurchases[layerId];
-        if (step >= boostBoundary) bulk.nextPurchases = {};
-      }
+      advanceProduction(step, opts);
+      const changes = runAutomations(step, opts, advanceAutomationClock(step), scanPurchases);
       if (changes.purchased || changes.looped) productionChanged = true;
       remaining -= step;
     }
 
-    if (bulk) {
-      for (const tracked of bulk.surges.values()) paySurge(tracked);
-      state.stats.playTimeSec = initialPlayTime + duration;
-    }
+    if (productionChanged) refreshLayerRates();
+  }
 
-    if (bulk || productionChanged) {
-      for (const l of HB.LAYERS) {
-        if (state.layers[l.id].unlocked) state.layers[l.id].ratePerSec = getLayerRates(l.id).totalRate;
+  function tickBulk(duration, opts) {
+    const bulk = opts.bulk;
+    const finalPlayTime = state.stats.playTimeSec + duration;
+    const pending = [];
+    for (const id of layerIds) {
+      pending[id] = { elapsed: 0, ticks: 0, dt: 0, firstClick: AUTO_INTERVAL - state.autoTimer };
+    }
+    const buyers = [];
+    const boosts = [];
+    for (const { id, layer, sourceLayer } of civDefs) {
+      const civ = state.civBlocks[id];
+      if (!civ.unlocked) continue;
+      const autos = civ.automations;
+      if (autos.auto_unlock || autos.auto_expand || autos.auto_upgrade) buyers.push(sourceLayer, autos);
+      if (civ.stacks === 0 && autos.auto_loop) boosts.push(layer, civ);
+    }
+    const minimumsByLayer = [];
+    const nextPurchases = [];
+    const purchaseEntries = [];
+    const surges = [];
+    bulk.pending = pending;
+    bulk.minimumsByLayer = minimumsByLayer;
+    bulk.surges = surges;
+    bulk.gains = [];
+    const scanPurchases = new Set();
+    // A supplied Set can retain batches for observation after the tick.
+    const reuseScan = Object.getPrototypeOf(Set.prototype) === Object.prototype;
+
+    let elapsed = 0;
+    let remaining = duration;
+    let ticks = 0;
+    while (remaining > 0) {
+      const purchaseBatch = reuseScan ? scanPurchases : new Set();
+      purchaseBatch.clear();
+      let boostBoundary = Infinity;
+      for (let i = 0; i < boosts.length; i += 2) {
+        const layer = boosts[i], civ = boosts[i + 1];
+        if (civ.stacks === 0) {
+          const untilLoop = LOOP_INTERVAL - civ.loopTimer - (elapsed - pending[layer].elapsed);
+          boostBoundary = Math.min(boostBoundary, Math.max(TIME_EPSILON, untilLoop));
+        }
       }
+
+      let step = Math.min(remaining, boostBoundary);
+      const firstClick = Math.max(TIME_EPSILON, AUTO_INTERVAL - state.autoTimer);
+      const last = Math.floor((state.autoTimer + step + TIME_EPSILON) / AUTO_INTERVAL) - 1;
+      if (last >= 0) {
+        let next = Infinity;
+        for (let i = 0; i < buyers.length; i += 2) {
+          const sourceLayer = buyers[i], autos = buyers[i + 1];
+          let absolute = nextPurchases[sourceLayer];
+          if (absolute === undefined) {
+            let quotes = minimumsByLayer[sourceLayer];
+            if (!quotes || quotes.dirty) {
+              quotes = minimumsByLayer[sourceLayer] = getAutomationMinimums(sourceLayer, autos, quotes);
+            }
+            const clock = pending[sourceLayer];
+            const pendingClicks = ticks - clock.ticks;
+            // Forecast from this layer's last flush and cache on the shared click clock.
+            absolute = nextPurchases[sourceLayer] = quotes.target ? clock.ticks +
+              findPurchaseTick(sourceLayer, quotes, clock.firstClick, pendingClicks,
+                pendingClicks + last, purchaseEntries) : Infinity;
+          }
+          const index = absolute - ticks;
+          if (index > last) continue;
+          if (index < next) {
+            next = index;
+            purchaseBatch.clear();
+          }
+          if (index === next) purchaseBatch.add(sourceLayer);
+        }
+        if (purchaseBatch.size) step = Math.min(step, firstClick + next * AUTO_INTERVAL);
+      }
+
+      const clicks = advanceAutomationClock(step);
+      const startsBoost = step + TIME_EPSILON >= boostBoundary;
+      const flushAll = startsBoost || step === remaining;
+      const flushLayers = flushAll ? layerIds : purchaseBatch;
+
+      // Offline purchases act on their own layer. Civ upgrades, convergence and
+      // collapse are synchronous player actions, so all layers are settled before them.
+      for (const id of flushLayers) {
+        const clock = pending[id];
+        clock.dt = (elapsed - clock.elapsed) + step;
+        surges.length = 0;
+        advanceLayerProduction(id, clock.dt, true, bulk, ticks - clock.ticks + clicks, clock.firstClick);
+        for (const tracked of surges) paySurge(tracked);
+      }
+
+      runAutomations(step, opts, clicks, purchaseBatch, bulk, flushAll);
+      elapsed += step;
+      ticks += clicks;
+      for (const id of flushLayers) {
+        const clock = pending[id];
+        clock.elapsed = elapsed;
+        clock.ticks = ticks;
+        clock.firstClick = AUTO_INTERVAL - state.autoTimer;
+        nextPurchases[id] = undefined;
+      }
+      remaining -= step;
+    }
+    state.stats.playTimeSec = finalPlayTime;
+    refreshLayerRates();
+  }
+
+  function refreshLayerRates() {
+    for (const { id } of HB.LAYERS) {
+      if (state.layers[id].unlocked) state.layers[id].ratePerSec = getLayerRates(id).totalRate;
     }
   }
 
@@ -1455,25 +1588,54 @@
     return model;
   }
 
+  const SURGE_WINDOW = 1024;
+
   function getSurgeOffset(model, work) {
-    if (work >= model.limitAt) return model.limit;
+    if (model.limit !== null && work >= model.limitAt) return model.limit;
     if (!model.known) return extendSurgeUntilConverged(model, work);
     const { unit, assisted, chance } = model;
-    let { offsets, size } = model;
-    if (offsets && work < size) return offsets[work];
-    if (!offsets || work >= offsets.length) {
-      const capacity = Math.min(model.limitAt, Math.max(64, offsets ? offsets.length * 2 : 0, work + 1));
-      const larger = new Float64Array(capacity);
-      if (offsets) larger.set(offsets);
-      else for (let i = 0; i < unit; i++) larger[i] = -i / model.mean;
-      model.offsets = offsets = larger;
+    if (work < unit) return -work / model.mean;
+
+    // A checkpoint holds only the last unit offsets, which are all the recurrence
+    // needs to replay a window. Large, converged requests bypass both buffers.
+    const offsets = model.offsets ??= new Float64Array(SURGE_WINDOW + unit);
+    const target = Math.floor(work / SURGE_WINDOW) * SURGE_WINDOW;
+    let base = Math.min(target, Math.floor(model.size / SURGE_WINDOW) * SURGE_WINDOW);
+    let size = model.windowSize;
+    if (base !== model.windowBase) {
+      if (base === 0) {
+        for (let i = 0; i < unit; i++) offsets[unit + i] = -i / model.mean;
+        size = unit;
+      } else {
+        const checkpoint = (base / SURGE_WINDOW - 1) * unit;
+        for (let i = 0; i < unit; i++) offsets[i] = model.checkpoints[checkpoint + i];
+        size = base;
+      }
     }
     const noRefund = 1 - chance;
-    for (; size <= work; size++) {
-      offsets[size] = noRefund * offsets[size - unit] + chance * offsets[size - assisted];
+    while (true) {
+      const start = base - unit;
+      const end = Math.min(work + 1, base + SURGE_WINDOW);
+      for (let i = size - start; i < end - start; i++) {
+        offsets[i] = noRefund * offsets[i - unit] + chance * offsets[i - assisted];
+      }
+      if (end > model.size) {
+        if (end === base + SURGE_WINDOW) {
+          const checkpoints = model.checkpoints ??= new Float64Array(Math.floor(model.limitAt / SURGE_WINDOW) * unit);
+          const checkpoint = base / SURGE_WINDOW * unit;
+          for (let i = 0; i < unit; i++) checkpoints[checkpoint + i] = offsets[SURGE_WINDOW + i];
+        }
+        model.size = end;
+      }
+      if (base === target) {
+        model.windowBase = base;
+        model.windowSize = Math.max(size, end);
+        return offsets[work - start];
+      }
+      offsets.copyWithin(0, SURGE_WINDOW);
+      base += SURGE_WINDOW;
+      size = base;
     }
-    model.size = size;
-    return offsets[work];
   }
 
   function extendSurgeUntilConverged(model, work) {
@@ -1512,21 +1674,18 @@
     return work < size ? offsets[work] : model.limit;
   }
 
-  function getSurgeCompletions(model, progress) {
-    if (progress < 1 - TIME_EPSILON) return 0;
-    const work = Math.floor((progress + TIME_EPSILON) * model.unit);
-    return work / model.mean + getSurgeOffset(model, work);
-  }
-
-  function getSurgeExpectation(model, progress) {
-    if (progress < 1 - TIME_EPSILON) return { completions: 0, progress };
-    const { unit, mean } = model;
-    const work = Math.floor((progress + TIME_EPSILON) * unit);
-    const offset = getSurgeOffset(model, work);
-    return {
-      completions: work / mean + offset,
-      progress: Math.max(0, progress - work / unit - offset * mean / unit)
-    };
+  function getSurgeExpectation(model, progress, expected = {}) {
+    if (progress < 1 - TIME_EPSILON) {
+      expected.completions = 0;
+      expected.progress = progress;
+    } else {
+      const { unit, mean } = model;
+      const work = Math.floor((progress + TIME_EPSILON) * unit);
+      const offset = getSurgeOffset(model, work);
+      expected.completions = work / mean + offset;
+      expected.progress = Math.max(0, progress - work / unit - offset * mean / unit);
+    }
+    return expected;
   }
 
   function sameSurgeProduction(tracked, { cyc, baseY }) {
@@ -1557,7 +1716,8 @@
   const surgeLedgerFields = ['currency', 'runEarned', 'totalEarned'];
 
   function matchesSurgeCredit(credit, layer) {
-    return credit && surgeLedgerFields.every(field => credit[field] === layer[field]);
+    return credit && credit.currency === layer.currency &&
+      credit.runEarned === layer.runEarned && credit.totalEarned === layer.totalEarned;
   }
 
   function paySurge(tracked) {
@@ -1567,8 +1727,11 @@
     if (!matchesSurgeCredit(credit, layer)) {
       // Reuse the ledger baseline while this surge is its only writer, so posting
       // the same work in many ticks rounds exactly like posting it once.
-      credit = tracked.credit = { completed: tracked.paid,
-        base: { currency: layer.currency, runEarned: layer.runEarned, totalEarned: layer.totalEarned } };
+      credit = tracked.credit ??= { base: {} };
+      credit.completed = tracked.paid;
+      credit.base.currency = layer.currency;
+      credit.base.runEarned = layer.runEarned;
+      credit.base.totalEarned = layer.totalEarned;
     }
     const gained = surgeIncome(tracked.def.trait, tracked.baseY, tracked.expected.completions - credit.completed);
     const { currency, runEarned, totalEarned } = credit.base;
@@ -1586,13 +1749,13 @@
       tracked = { def, layerId: def.layer, cyc, baseY, progress: bState.progress, time: 0, clicks: 0, carry: 0, paid: 0 };
       trackedSurges.set(bState, tracked);
     }
-    tracked.expected = getSurgeExpectation(entry.surge, surgeProgress(tracked, dt, clicks));
+    tracked.expected = getSurgeExpectation(entry.surge, surgeProgress(tracked, dt, clicks), tracked.expected);
     tracked.progress += tracked.carry;
     tracked.carry = 0;
     tracked.time += dt;
     tracked.clicks += clicks;
     bState.progress = tracked.expected.progress;
-    if (bulk) bulk.surges.set(def.id, tracked);
+    if (bulk) bulk.surges.push(tracked);
     else paySurge(tracked);
   }
 
@@ -1641,85 +1804,77 @@
     if (!offline) emit('produce', { id: def.id, layer: def.layer, amount: gained, kind: fxKind });
   }
 
-  function advanceProduction(clampedDt, opts, clicks = 0) {
-    state.stats.playTimeSec += clampedDt;
-    const firstClick = AUTO_INTERVAL - state.autoTimer;
-    const bulk = opts.offline && opts.bulk;
+  function advanceProduction(dt, opts) {
+    state.stats.playTimeSec += dt;
+    const rates = {};
+    for (const { id } of HB.LAYERS) rates[id] = advanceLayerProduction(id, dt, opts.offline);
+    for (const { id } of HB.LAYERS) state.layers[id].ratePerSec = rates[id];
+    if (!opts.offline) sampleIncomeHistory(dt, rates);
+  }
 
-    // Track per-second theoretical rate for HUD
-    const rates = bulk ? null : {
-      1: BN.from(0),
-      2: BN.from(0),
-      3: BN.from(0),
-      4: BN.from(0)
-    };
+  function advanceLayerProduction(layerId, clampedDt, offline, bulk = null, clicks = 0, firstClick = 0) {
+    let production = BN.from(0);
+    const plan = state.layers[layerId].unlocked ? getLayerTickPlan(layerId, !bulk) : null;
+    const dirty = plan?.dirtyYields.size ? plan.dirtyYields : null;
+    const autoClick = clicks > 0 && (plan?.autoClick ?? hasAutoClick(layerId));
+    const autoClicks = autoClick ? clicks : 0;
+    if (autoClick) {
+      const origin = plan?.origin ?? getOriginIdOfLayer(layerId);
+      if (dirty?.has(origin)) refreshPlanYield(plan, origin);
+      production = getAutoClickIncome(origin, clicks, firstClick, plan);
+    }
+    if (!plan) {
+      if (autoClick) addCurrency(layerId, production);
+      return BN.from(0);
+    }
+    const rate = bulk ? null : getLayerRates(layerId, plan).totalRate;
 
-    // Advance compressed & era blocks using cached per-layer production plan
-    for (const l of HB.LAYERS) {
-      let production = BN.from(0);
-      const plan = state.layers[l.id].unlocked ? getLayerTickPlan(l.id) : null;
-      const autoClick = clicks > 0 && (plan?.autoClick ?? hasAutoClick(l.id));
-      if (autoClick) {
-        const origin = getOriginIdOfLayer(l.id);
-        production = getAutoClickIncome(origin, clicks, firstClick, plan);
-      }
-      if (!plan) {
-        if (autoClick) addCurrency(l.id, production);
-        continue;
-      }
-      if (!bulk) rates[l.id] = getLayerRates(l.id, plan).totalRate;
-
-      const gains = bulk ? bulk.gains : null;
-      if (gains) gains.length = 0;
-      const civEntries = plan.civEntries;
-      for (let i = 0; i < civEntries.length; i++) {
-        const ce = civEntries[i];
-        const cState = ce.cState;
-        const firstAt = (1 - cState.progress) * ce.cyc;
-        cState.progress += clampedDt / ce.cyc;
-        const completions = Math.floor(cState.progress + TIME_EPSILON);
-        if (completions > 0) {
-          cState.progress = Math.max(0, cState.progress - completions);
-          const factors = bulk
-            ? totalStackFactors(cState, completions, firstAt, ce.cyc, false) / civStackFactor(cState.stacks) : completions;
-          const gained = factors === 1 ? ce.autoY : BN.mul(ce.autoY, BN.from(factors));
-          if (bulk) gains.push(gained, 1);
-          else addCurrency(l.id, gained);
-          if (!opts.offline) {
-            emit('produce', { id: ce.cid, layer: l.id, amount: gained, kind: 'auto' });
-          }
-        }
-      }
-
-      const entries = plan.entries;
-      for (let i = 0; i < entries.length; i++) {
-        const en = entries[i];
-        if (opts.offline && en.surge) {
-          advanceSurge(en, clampedDt, autoClick ? clicks : 0, bulk);
+    const gains = bulk ? bulk.gains : null;
+    if (gains) gains.length = 0;
+    const ce = plan.civEntry;
+    if (ce) {
+      const cState = ce.cState;
+      const firstAt = (1 - cState.progress) * ce.cyc;
+      cState.progress += clampedDt / ce.cyc;
+      const completions = Math.floor(cState.progress + TIME_EPSILON);
+      if (completions > 0) {
+        cState.progress = Math.max(0, cState.progress - completions);
+        const factors = bulk
+          ? totalStackFactors(cState, completions, firstAt, ce.cyc, false) / civStackFactor(cState.stacks) : completions;
+        if (bulk) {
+          gains.push(ce.autoY, factors);
         } else {
-          const work = clampedDt + en.clickAccel * (autoClick ? clicks : 0);
-          const progress = work / en.cyc;
-          if (bulk) {
-            const elapsed = en.bState.progress + progress;
-            const completed = Math.floor(elapsed + TIME_EPSILON);
-            en.bState.progress = completed ? Math.max(0, elapsed - completed) : elapsed;
-            if (completed) gains.push(en.baseY, completed * en.expectedMult);
-          } else {
-            advanceBlockProduction(en, progress, opts.offline);
-          }
+          const gained = factors === 1 ? ce.autoY : BN.mul(ce.autoY, factors);
+          addCurrency(layerId, gained);
+          if (!offline) emit('produce', { id: plan.origin, layer: layerId, amount: gained, kind: 'auto' });
         }
       }
-      if (bulk) addCurrency(l.id, BN.sumProducts(production, gains));
     }
 
-    if (!bulk) {
-      for (const l of HB.LAYERS) state.layers[l.id].ratePerSec = rates[l.id];
+    const entries = plan.entries;
+    for (let i = 0; i < entries.length; i++) {
+      const en = entries[i];
+      if (offline && en.surge) {
+        if (dirty?.has(en.def.id)) refreshPlanYield(plan, en.def.id);
+        advanceSurge(en, clampedDt, autoClicks, bulk);
+      } else {
+        const work = clampedDt + en.clickAccel * autoClicks;
+        const progress = work / en.cyc;
+        if (bulk) {
+          const elapsed = en.bState.progress + progress;
+          const completed = Math.floor(elapsed + TIME_EPSILON);
+          en.bState.progress = completed ? Math.max(0, elapsed - completed) : elapsed;
+          if (completed) {
+            if (dirty?.has(en.def.id)) refreshPlanYield(plan, en.def.id);
+            gains.push(en.baseY, completed * en.expectedMult);
+          }
+        } else {
+          advanceBlockProduction(en, progress, offline);
+        }
+      }
     }
-
-    if (!opts.offline) {
-      sampleIncomeHistory(clampedDt, rates);
-    }
-
+    if (bulk) addCurrency(layerId, BN.sumProducts(production, gains));
+    return rate;
   }
 
   // 60-second ring buffer for live waveform chart
@@ -2396,7 +2551,10 @@
     invalidateMods();
     try {
       const elapsedSec = Math.min(MAX_OFFLINE_SEC, Math.max(0, (now - fresh.lastSaveTime) / 1000));
-      if (elapsedSec === 0) return null;
+      if (elapsedSec === 0) {
+        refreshLayerRates();
+        return null;
+      }
       if (elapsedSec < 5) {
         simulateElapsed(elapsedSec);
         return null;

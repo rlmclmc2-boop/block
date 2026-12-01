@@ -18,17 +18,23 @@
   const POWERS_OF_TEN = Array.from({ length: 41 }, (_, i) => Math.pow(10, i - 20));
   const MANTISSA_EXPONENTS = Array.from({ length: MAX_DECIMAL_DIGITS }, (_, i) => 'e-' + i);
   const nativeDecimalParts = new Map();
+  const smallIntegerParts = [];
+  const extendedIntegerPartsByDigits = new Map();
   const DECIMAL_UNITS = Symbol('decimal units');
   const NATIVE_VALUE = Symbol('native input');
   const ZERO = Object.freeze({ m: 0, e: 0 });
   const ONE = Object.freeze({ m: 1, e: 0, i: 1 });
+
+  function mantissaLog(m) {
+    return m >= 1 && m < 10 ? 0 : m >= 10 && m < 99 ? 1 : Math.floor(Math.log10(m));
+  }
 
   function normalize(m, e) {
     if (!Number.isFinite(m) || !Number.isFinite(e) || m <= 0) {
       return ZERO;
     }
     const integer = e === 0 && Number.isSafeInteger(m) ? m : null;
-    const log = m >= 1 && m < 10 ? 0 : m >= 10 && m < 99 ? 1 : Math.floor(Math.log10(m));
+    const log = mantissaLog(m);
     if (log !== 0) {
       m = m / (POWERS_OF_TEN[log + 20] ?? Math.pow(10, log));
       e += log;
@@ -112,11 +118,13 @@
         if (places <= 0 && digits.length - places <= 18) {
           return fromInteger(scaleDecimal(BigInt(digits), -places));
         }
-      }
-      const integer = Number(s);
-      if (Number.isFinite(integer) && integer >= 0 && integer < 1e16 &&
-          /^\+?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(s)) {
-        return from(integer);
+        const exponent = digits.length - 1 - places;
+        if (exponent < 16) {
+          const native = Number(s);
+          if (native < 1e16) return from(native);
+        }
+        const mantissa = Number(digits[0] + '.' + digits.slice(1));
+        return normalize(mantissa, exponent);
       }
       const idx = s.toLowerCase().indexOf('e');
       if (idx !== -1) {
@@ -184,7 +192,7 @@
   }
 
   function asExactInteger(a) {
-    if (a.x !== undefined) return BigInt(a.x);
+    if (a.x !== undefined) return extendedIntegerParts(a)[0];
     const n = asSafeInteger(a);
     return Number.isSafeInteger(n) ? BigInt(n) : null;
   }
@@ -195,14 +203,29 @@
     return amount;
   }
 
+  function extendedIntegerParts(a) {
+    const digits = a.x;
+    let parts = extendedIntegerPartsByDigits.get(digits);
+    if (!parts) {
+      parts = [BigInt(digits), 0];
+      if (extendedIntegerPartsByDigits.size >= 512) extendedIntegerPartsByDigits.clear();
+      extendedIntegerPartsByDigits.set(digits, parts);
+    }
+    return parts;
+  }
+
   function exactDecimal(a) {
     if (a.d !== undefined) {
       const cached = a[DECIMAL_UNITS];
       if (cached?.[2] === a.d && cached[1] === a.s) return cached;
       return [BigInt(a.d), a.s];
     }
-    if (a.i !== undefined) return [BigInt(a.i), 0];
-    if (a.x !== undefined) return [BigInt(a.x), 0];
+    const integer = a.i;
+    if (integer !== undefined) {
+      if (integer >= 0 && integer < 256) return smallIntegerParts[integer] ??= [BigInt(integer), 0];
+      return [BigInt(integer), 0];
+    }
+    if (a.x !== undefined) return extendedIntegerParts(a);
     if (a.n !== undefined) {
       // Legacy native fractions are at least 1e12, so they have at most 13 binary fraction bits.
       return [BigInt(a.n * 2 ** 13) * 5n ** 13n, 13];
@@ -309,9 +332,13 @@
     return normalize(a.m + b.m * (POWERS_OF_TEN[20 - diff] ?? Math.pow(10, -diff)), a.e);
   }
 
+  function isApproximate(amount) {
+    return amount.e >= 16 && amount.m !== 0 && amount.d === undefined &&
+      amount.x === undefined && amount.n === undefined && amount.i === undefined;
+  }
+
   function isLargeMantissa(amount) {
-    return amount.e >= 16 && amount.e < MAX_EXP - 32 && amount.m >= 1 && amount.m < 10 &&
-      amount.d === undefined && amount.x === undefined && amount.i === undefined;
+    return isApproximate(amount) && amount.e < MAX_EXP - 32 && amount.m >= 1 && amount.m < 10;
   }
 
   function canDeferDecimal(units, places) {
@@ -326,10 +353,77 @@
     let total = initial;
     let units = 0n, places = 0;
     for (let i = 0; i < terms.length; i += 2) {
+      if (!places && (total.m === 0 || isLargeMantissa(total))) {
+        // Round in the same order as mul() and add(), keeping the intermediate
+        // mantissas and exponents in locals while neither operation needs exact fields.
+        let { m, e } = total;
+        for (; i < terms.length; i += 2) {
+          const amount = terms[i];
+          if (amount.m === 0) continue;
+          const factor = terms[i + 1];
+          let termM = amount.m;
+          let termE = amount.e;
+          if (factor === 1) {
+            if ((!m || termE - e > 17) && !isLargeMantissa(amount)) break;
+          } else {
+            if (typeof factor !== 'number' || !(factor >= 1e-20 && factor <= Number.MAX_SAFE_INTEGER)) break;
+            if (m !== 0 && Number.isSafeInteger(amount.i) && Number.isSafeInteger(factor)) {
+              termM = amount.i * factor;
+              if (!Number.isSafeInteger(termM)) break;
+              termE = 0;
+            } else {
+              // This exponent headroom keeps numeric factor products below MAX_EXP.
+              if (!isLargeMantissa(amount)) break;
+              let exponent = mantissaLog(factor);
+              let mantissa = exponent === 0 ? factor : factor / POWERS_OF_TEN[20 + exponent];
+              if (mantissa >= 10) { mantissa /= 10; exponent++; }
+              else if (mantissa < 1) { mantissa *= 10; exponent--; }
+              termM *= mantissa;
+              termE += exponent;
+            }
+            if (termM >= 10) {
+              const log = mantissaLog(termM);
+              termM /= POWERS_OF_TEN[20 + log];
+              termE += log;
+              if (termM < 1) { termM *= 10; termE--; }
+              else if (termM >= 10) { termM /= 10; termE++; }
+            }
+            if (termE < 16 && m === 0) break;
+          }
+
+          if (m === 0) { m = termM; e = termE; continue; }
+          if (e < termE) {
+            const smallerM = m, smallerE = e;
+            m = termM; e = termE;
+            termM = smallerM; termE = smallerE;
+          }
+          const diff = e - termE;
+          if (diff > 17) continue;
+          m += termM * (POWERS_OF_TEN[20 - diff] ?? Math.pow(10, -diff));
+          if (m >= 10) {
+            m /= 10;
+            e++;
+            if (e > MAX_EXP) ({ m, e } = normalize(m, e));
+          }
+        }
+        if (m !== total.m || e !== total.e) total = { m, e };
+        if (i === terms.length) break;
+      }
+
       let amount = terms[i];
       if (amount.m === 0) continue;
       let productUnits, productPlaces;
       const multiplier = terms[i + 1];
+      if (!places && isApproximate(total)) {
+        // If even the upper decade of the exact product is outside add()'s
+        // mantissa window, its decimal units and rounded projection are immaterial.
+        if (amount.d !== undefined && amount.i === undefined &&
+            Number.isSafeInteger(multiplier) && multiplier > 1 &&
+            amount.d.length - amount.s + mantissaLog(multiplier) + 2 < total.e - 17) continue;
+        const gained = multiplier === 1 ? amount : mul(amount, multiplier);
+        if (gained.m !== 0) total = addMantissas(total, gained);
+        continue;
+      }
       const integerFactor = Number.isSafeInteger(multiplier) && multiplier > 1;
       if (multiplier !== 1) {
         if (integerFactor && amount.d !== undefined && amount.i === undefined) {
@@ -337,8 +431,8 @@
           productUnits = decimal[0] * BigInt(multiplier);
           productPlaces = decimal[1];
         } else {
-          const factor = from(multiplier);
-          const operands = factor.m && amount.i !== 1 && decimalOperands(amount, factor, true);
+          const factor = asBN(multiplier);
+          const operands = factor.m && factor.i !== 1 && amount.i !== 1 && decimalOperands(amount, factor, true);
           if (operands) {
             const [left, right, scaleA, scaleB] = operands;
             productUnits = left * right;
@@ -352,6 +446,7 @@
           productPlaces = undefined;
         }
       }
+      if (productPlaces === undefined && amount.m === 0) continue;
       if (productPlaces !== undefined && !places && total.m === 0) {
         units = productUnits;
         places = productPlaces;
@@ -381,10 +476,6 @@
       }
       if (productPlaces !== undefined) {
         total = add(total, fromDecimal(productUnits, productPlaces));
-        continue;
-      }
-      if (total.e >= 16 && total.d === undefined && total.x === undefined && total.i === undefined && amount.m > 0) {
-        total = addMantissas(total, amount);
         continue;
       }
       const exact = total.m && decimalOperands(total, amount, true);
@@ -430,10 +521,19 @@
 
   function mul(a, b) {
     a = asBN(a);
+    if (a.e >= 16 && typeof b === 'number' && b >= 1e-20 && b <= Number.MAX_SAFE_INTEGER && isApproximate(a)) {
+      if (b === 1) return a;
+      let e = mantissaLog(b);
+      let m = e === 0 ? b : b / POWERS_OF_TEN[20 + e];
+      if (m >= 10) { m /= 10; e++; }
+      else if (m < 1) { m *= 10; e--; }
+      return normalize(a.m * m, a.e + e);
+    }
     b = asBN(b);
     if (a.m === 0 || b.m === 0) return ZERO;
     if (a.i === 1) return b;
     if (b.i === 1) return a;
+    if (isApproximate(a) || isApproximate(b)) return normalize(a.m * b.m, a.e + b.e);
     const product = a.i * b.i;
     if (Number.isSafeInteger(product)) return normalize(product, 0);
     const exact = decimalOperands(a, b, true);

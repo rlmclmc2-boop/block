@@ -440,6 +440,7 @@
     }
     else changed = Engine.unlockOrExpandBlock(id);
     if (!changed) return;
+    if (action === 'upgrade') HB.TileVFX?.triggerPulse?.(id, 'stack');
     const tile = tileDomMap.get(id);
     if (tile) bounceTile(tile.el);
     if (action === 'tech') renderLayerTabs();

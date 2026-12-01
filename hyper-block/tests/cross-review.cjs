@@ -283,6 +283,34 @@ function engineChecks() {
   }
   console.log('P2.3 PASS | fused production arithmetic matches ordered BigNum operations');
 
+  {
+    const { BN } = fixture();
+    const base = BN.from('1e999999967');
+    const zero = BN.from(0);
+    const carryTerms = [BN.from('1e999999984'), 1, BN.from('9e1000000000'), 1, BN.from('9e1000000000'), 1];
+    const smallTerm = BN.from('5e999999993');
+    const maxExp = 1000000000;
+    const saturated = { m: 9.999999, e: maxExp };
+    const afterSmallTerm = { m: 9.999999500000001, e: maxExp };
+    for (const [label, initial, terms, expected] of [
+      ['sum carry over MAX_EXP', base, carryTerms, saturated],
+      ['term after saturated sum', base, [...carryTerms, smallTerm, 1], afterSmallTerm],
+      ['product carry to MAX_EXP', zero, [BN.from('9e999999999'), 2], { m: 1.8, e: maxExp }],
+      ['product carry over MAX_EXP', zero, [BN.from('9e999999999'), 20], saturated],
+      ['product exponent over MAX_EXP', zero, [BN.from('2e999999999'), 100], saturated],
+      ['term after saturated product', base, [BN.from('2e999999999'), 100, smallTerm, 1], afterSmallTerm],
+      ['BigNum factor over MAX_EXP', base, [BN.from('2e999999985'), BN.from('1e16')], saturated]
+    ]) {
+      let ordered = initial;
+      for (let i = 0; i < terms.length; i += 2) {
+        ordered = BN.add(ordered, BN.mul(terms[i], terms[i + 1]));
+      }
+      assert.deepEqual({ ...ordered }, expected, label + ' (ordered)');
+      assert.deepEqual({ ...BN.sumProducts(initial, terms) }, expected, label);
+    }
+  }
+  console.log('P2.3 PASS | sumProducts MAX_EXP carry and product saturation match ordered BigNum operations');
+
   for (const level of [100, 99, 90]) {
     const bulk = fullAutomation(level), stepped = fullAutomation(level);
     bulk.Engine.simulateElapsed(72);
@@ -576,7 +604,7 @@ async function serve() {
       return;
     }
     const file = url.pathname.slice(1);
-    if (!/^(styles\.css|js\/[a-z-]+\.js)$/.test(file) || !existsSync(path.join(root, file))) {
+    if (!/^(styles\.css|js\/(?:vfx\/)?[a-z0-9-]+\.js)$/.test(file) || !existsSync(path.join(root, file))) {
       response.writeHead(404).end();
       return;
     }
@@ -647,6 +675,57 @@ async function browserChecks(cdp) {
     })()`), ['ok', false, 229, 0]);
   });
   console.log('P2.1 PASS | scientific-string save loads and rejects the Lv.229 upgrade');
+
+  await withOrigin(cdp, async page => {
+    const game = await page('/engine');
+    const importedAmounts = await game.run(`(async () => {
+      const { Engine } = HB;
+      await Engine.loadFromStorage();
+      const save = JSON.parse(atob(Engine.exportSave()));
+      const amounts = [];
+      for (const value of ['1e20', '1' + '0'.repeat(310) + 'e-290', '0.' + '0'.repeat(310) + '1e331']) {
+        save.layers[1].currency = value;
+        const { status } = await Engine.importSave(JSON.stringify(save));
+        amounts.push([status, Engine.getState().layers[1].currency,
+          JSON.parse(atob(Engine.exportSave())).layers[1].currency]);
+      }
+      return amounts;
+    })()`);
+    const expected = { m: 1, e: 20 };
+    assert.deepEqual(importedAmounts, Array.from({ length: 3 }, () => ['ok', expected, expected]));
+  });
+  console.log('P2-A PASS | long trailing and leading zeros import and re-export exactly like 1e20');
+
+  await withOrigin(cdp, async page => {
+    const game = await page('/engine');
+    const result = await game.run(`(async () => {
+      const { Engine, BN } = HB;
+      await Engine.loadFromStorage();
+      Engine.doCollapse(1, { force: true, silent: true });
+      const save = JSON.parse(atob(Engine.exportSave()));
+      Object.assign(save.blocks.b002, { unlocked: true, count: 1 });
+      save.civBlocks.civ_l1.automations.auto_loop = true;
+      save.layers[1].ratePerSec = 123;
+      const { status, report } = await Engine.importSave(JSON.stringify(save));
+      const state = Engine.getState();
+      const exported = JSON.parse(atob(Engine.exportSave()));
+      const rates = [1, 2].map(id => {
+        const expected = Engine.getLayerIncomeRate(id);
+        return [BN.toNumber(expected), state.layers[id].ratePerSec, exported.layers[id].ratePerSec, expected];
+      });
+      return { status, report, sameTimestamp: save.lastSaveTime === Date.now(), rates };
+    })()`);
+    assert.equal(result.status, 'ok');
+    assert.equal(result.report, null);
+    assert.equal(result.sameTimestamp, true);
+    assert.equal(result.rates[0][0], 1);
+    for (const [perSec, live, exported, expected] of result.rates) {
+      assert.ok(perSec > 0);
+      assert.deepEqual(live, expected);
+      assert.deepEqual(exported, expected);
+    }
+  });
+  console.log('P2-B PASS | same-timestamp import and immediate export match both unlocked layer income rates');
 
   await withOrigin(cdp, async page => {
     const game = await page('/engine');
@@ -798,14 +877,13 @@ async function browserChecks(cdp) {
       const civ = HB.Engine.getState().civBlocks.civ_l1;
       civ.unlocked = civ.automations.auto_click = true;
     }`);
-    await waitFor(() => game.run('document.querySelector("#layer-tabs [data-layer=\'1\'] .layer-tab-rate").textContent === "+4/s"'), 'HUD shows initial block auto-clicks');
+    await waitFor(() => game.run('document.querySelector("#wallet-rate").textContent === "4/s"'), 'HUD shows initial block auto-clicks');
     await game.run('HB.Engine.getState().civBlocks.civ_l1.automations.auto_click = false');
-    assert.match(await game.run('document.querySelector("#blocks-layer [data-id=b002]").click(); document.querySelector("#qb-btn-exp").textContent'), /建造/);
+    assert.match(await game.run('document.querySelector("#blocks-layer [data-id=b002]").click(); document.querySelector("#insp-unlock").textContent'), /建造/);
     await game.run('const st = HB.Engine.getState(); st.layers[1].currency = HB.BN.from(90); st.civBlocks.civ_l1.unlocked = true; st.civBlocks.civ_l1.automations.auto_unlock = true; HB.Engine.tick(0.25)');
-    await waitFor(() => game.run('document.querySelector("#qb-btn-exp")?.textContent.includes("扩建")'), 'quickbar rebuild');
-    assert.equal(await game.run('document.querySelector("#qb-btn-exp").click(); HB.Engine.getState().blocks.b002.count'), 2);
+    await waitFor(() => game.run('document.querySelector("#insp-expand")?.textContent.includes("扩建")'), 'inspector rebuild after unlock');
+    assert.equal(await game.run('document.querySelector("#insp-expand").click(); HB.Engine.getState().blocks.b002.count'), 2);
     await game.run(`{
-      window.blockSubtitle = document.querySelector('.qb-sub');
       const st = HB.Engine.getState();
       st.layers[1].currency = HB.BN.from(1e5);
       const autos = st.civBlocks.civ_l1.automations;
@@ -813,9 +891,9 @@ async function browserChecks(cdp) {
       HB.Engine.tick(0.25);
       autos.auto_expand = autos.auto_upgrade = false;
     }`);
-    await waitFor(() => game.run('document.querySelector(".qb-sub") === blockSubtitle && blockSubtitle.textContent === "×3 · Lv.1"'), 'quickbar updates in place');
-    assert.match(await game.run('document.querySelector("#qb-exp-lbl").textContent'), /×4/);
-    console.log('7 PASS | open b002 quickbar switches from 建造 to 扩建 after automatic unlock');
+    await waitFor(() => game.run('document.querySelector(".insp-sub")?.textContent.includes("×3 · Lv.1")'), 'inspector subtitle updates');
+    assert.match(await game.run('document.querySelector("#insp-expand [data-action-label]").textContent'), /×4/);
+    console.log('7 PASS | open b002 inspector switches from 建造 to 扩建 after automatic unlock');
 
     const malformed = await game.run('Promise.all(["blocks", "civBlocks"].map((key, i) => { const save = JSON.parse(atob(HB.Engine.exportSave())); save[key][i ? "civ_l1" : "b002"].progress = 1e100; return HB.Engine.importSave(JSON.stringify(save)).then(result => result.status); }))');
     assert.deepEqual(malformed, ['invalid', 'invalid']);
@@ -830,14 +908,13 @@ async function browserChecks(cdp) {
       st.layers[2].currency = HB.BN.from(100);
       document.querySelector('#layer-tabs [data-layer="2"]').click();
       document.querySelector('#blocks-layer [data-id=civ_l1]').click();
-      window.civSubtitle = document.querySelector('.qb-sub');
       HB.Engine.upgradeBlock('civ_l1', 1);
       civ.loopTimer = 5.9;
       civ.automations.auto_loop = true;
       HB.Engine.tick(0.25, { offline: true });
       civ.automations.auto_loop = false;
     }`);
-    await waitFor(() => game.run('document.querySelector(".qb-sub") === civSubtitle && civSubtitle.textContent === "×2 · Lv.1"'), 'civilization quickbar stack and level update in place');
+    await waitFor(() => game.run('document.querySelector(".insp-sub")?.textContent === "收敛 10/10 · 叠层 ×2 · Lv.1"'), 'civilization inspector stack and level update');
 
     await game.run('IDBObjectStore.prototype.put = () => { throw new DOMException("Full", "QuotaExceededError"); }; clockOffset = 12000');
     await waitFor(() => game.run('HB.Engine.getSaveStatus() === "quota" && document.querySelector("#btn-save").title.includes("空间不足")'), 'quota warning');
@@ -1034,40 +1111,64 @@ async function browserChecks(cdp) {
         HB.BN.gt(HB.Engine.getBlockIncomeRate('b108'), 0)
       ];
     })()`), [true, true, 4, 1, 11, 4, 108, 0, 108, true]);
-    assert.deepEqual(await game.run(`(() => {
+    const links = await game.run(`(() => {
       const { Engine, TileVFX } = HB;
       const canvas = document.querySelector('#tile-vfx-canvas');
       const background = document.querySelector('#tile-bg-canvas');
       const context = background.getContext('2d');
+      const foreground = canvas.getContext('2d');
       TileVFX.init(canvas, background);
       const stroke = context.stroke;
+      const foregroundStroke = foreground.stroke;
+      const fillText = foreground.fillText;
       let connections = 0;
+      let routes, badges;
       context.stroke = function (...args) {
-        if (this.getLineDash().join() === '5,5') connections++;
+        if (this.getLineDash().length > 0) connections++;
         return stroke.apply(this, args);
       };
-      const edge = (parent, child) => {
+      foreground.stroke = function (...args) {
+        if (Math.abs(this.lineWidth - 1.65) < 0.001) routes.push(this.strokeStyle);
+        return foregroundStroke.apply(this, args);
+      };
+      foreground.fillText = function (label, ...args) {
+        if (label.startsWith('+') && label.endsWith('%')) badges.push(label);
+        return fillText.call(this, label, ...args);
+      };
+      const edge = (parent, child, selectedId) => {
         connections = 0;
+        routes = [];
+        badges = [];
         TileVFX.invalidateGraph();
         const tiles = new Map([[parent, { cache: { unlocked: true } }], [child, { cache: { unlocked: false } }]]);
         const getPos = id => {
           const def = Engine.getBlockDef(id);
-          const cx = (def.gx + 1) * 60, cy = (def.gy + 5) * 60;
+          const cx = (def.gx + 1) * 80, cy = (def.gy + 5) * 80;
           return { cx, cy, left: cx - 30, top: cy - 30 };
         };
-        TileVFX.render(0, tiles, getPos, { x: 0, y: 0, scale: 0.5 }, Engine.getState(), 60);
+        TileVFX.render(0, tiles, getPos, { x: 0, y: 0, scale: 0.5 }, { selectedId }, 60);
         const a = Engine.getBlockDef(parent), b = Engine.getBlockDef(child);
-        return [Math.abs(a.gx - b.gx) + Math.abs(a.gy - b.gy), connections];
+        return [Math.abs(a.gx - b.gx) + Math.abs(a.gy - b.gy), connections, routes, badges];
       };
       try {
-        return [edge('b012', 'b013'), edge('b020', 'b021')];
+        return ['b012', 'b013'].map(id => edge('b012', 'b013', id))
+          .concat(['b020', 'b021'].map(id => edge('b020', 'b021', id)));
       } finally {
         context.stroke = stroke;
+        foreground.stroke = foregroundStroke;
+        foreground.fillText = fillText;
       }
-    })()`), [[12, 0], [1, 1]]);
+    })()`);
+    assert.deepEqual(links.slice(0, 2), [[12, 0, [], []], [12, 0, [], []]]);
+    for (const [index, color] of ['#4ea87e', '#5b8fd9'].entries()) {
+      const [distance, backgroundStrokes, routes, badges] = links[index + 2];
+      assert.deepEqual([distance, backgroundStrokes, routes], [1, 1, [color]]);
+      assert.equal(badges.length, 1);
+      assert.match(badges[0], /^\+\d+(?:\.\d+)?%$/);
+    }
   });
   console.log('R3.7 PASS | the 108-tile benchmark renders and produces from an isolated layer view');
-  console.log('Final P2.6 PASS | benchmark canvas excludes the 12-tile link and draws the 1-tile link');
+  console.log('P2-C PASS | both benchmark canvases omit the 12-cell link for either selection and draw the 1-cell link');
 
   await withOrigin(cdp, async page => {
     const game = await page('/');
@@ -1083,18 +1184,38 @@ async function browserChecks(cdp) {
       const readRate = id => {
         document.querySelector('#blocks-layer [data-id=' + id + ']').click();
         return [...document.querySelectorAll('#inspector .stat-box')]
-          .find(box => box.querySelector('.stat-label')?.textContent === '每秒等效产出')
+          .find(box => box.querySelector('.stat-label')?.textContent === '净秒产')
           ?.querySelector('.stat-val').textContent;
       };
-      return [readRate('b001'), readRate('b002'), '+' + BN.format(Engine.getBlockIncomeRate('b002')) + '/s',
+      return [readRate('b001'), readRate('b002'), BN.format(Engine.getBlockIncomeRate('b002')) + '/s',
         BN.gt(Engine.getBlockIncomeRate('b002'), BN.div(Engine.getBlockYield('b002'), Engine.getBlockCycle('b002')))];
     })()`);
-    assert.equal(checks[0], '+24/s');
+    assert.equal(checks[0], '24/s');
     assert.equal(checks[1], checks[2]);
     assert.equal(checks[3], true);
+    assert.deepEqual(await game.run(`(() => {
+      const { BN, Engine, TileVFX } = HB;
+      const state = Engine.getState();
+      const pulses = [];
+      const triggerPulse = TileVFX.triggerPulse;
+      TileVFX.triggerPulse = (...args) => {
+        pulses.push(args);
+        triggerPulse(...args);
+      };
+      try {
+        state.layers[1].currency = BN.from(1e5);
+        document.querySelector('#insp-upgrade').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        state.layers[1].currency = BN.from(0);
+        document.querySelector('#insp-upgrade').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return [state.blocks.b002.level, pulses];
+      } finally {
+        TileVFX.triggerPulse = triggerPulse;
+      }
+    })()`), [6, [['b002', 'stack']]]);
+    console.log('UI PASS | successful manual upgrade emits one stack pulse; unaffordable upgrade emits none');
     assert.equal(await game.run(`(() => {
       const state = HB.Engine.getState();
-      state.layers[2].unlocked = true;
+      HB.Engine.doCollapse(1, { force: true, silent: true });
       const core = state.civBlocks.civ_l1;
       Object.assign(core, { techLevel: 0, stacks: 10, level: 0 });
       core.automations.auto_loop = true;
@@ -1102,7 +1223,7 @@ async function browserChecks(cdp) {
       return document.querySelector('#insp-civ-rate').textContent;
     })()`), '+0.17/s');
     await game.run('HB.Engine.getState().civBlocks.civ_l1.techLevel = 10');
-    await waitFor(() => game.run('document.querySelector("#insp-civ-rate")?.textContent === "+0.5/s"'), 'converged core rate');
+    await waitFor(() => game.run('document.querySelector("#insp-civ-rate")?.textContent === "+0.50/s"'), 'converged core rate');
     await game.run('HB.Engine.getState().civBlocks.civ_l1.automations.auto_loop = false');
     await waitFor(() => game.run('document.querySelector("#insp-civ-rate")?.textContent === "+0.33/s"'), 'updated core loop rate');
   });
