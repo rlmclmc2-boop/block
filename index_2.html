@@ -571,12 +571,16 @@ strong { font-weight: 650; }
   const ZERO = Object.freeze({ m: 0, e: 0 });
   const ONE = Object.freeze({ m: 1, e: 0, i: 1 });
 
+  function mantissaLog(m) {
+    return m >= 1 && m < 10 ? 0 : m >= 10 && m < 99 ? 1 : Math.floor(Math.log10(m));
+  }
+
   function normalize(m, e) {
     if (!Number.isFinite(m) || !Number.isFinite(e) || m <= 0) {
       return ZERO;
     }
     const integer = e === 0 && Number.isSafeInteger(m) ? m : null;
-    const log = m >= 1 && m < 10 ? 0 : m >= 10 && m < 99 ? 1 : Math.floor(Math.log10(m));
+    const log = mantissaLog(m);
     if (log !== 0) {
       m = m / (POWERS_OF_TEN[log + 20] ?? Math.pow(10, log));
       e += log;
@@ -660,11 +664,13 @@ strong { font-weight: 650; }
         if (places <= 0 && digits.length - places <= 18) {
           return fromInteger(scaleDecimal(BigInt(digits), -places));
         }
-      }
-      const integer = Number(s);
-      if (Number.isFinite(integer) && integer >= 0 && integer < 1e16 &&
-          /^\+?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(s)) {
-        return from(integer);
+        const exponent = digits.length - 1 - places;
+        if (exponent < 16) {
+          const native = Number(s);
+          if (native < 1e16) return from(native);
+        }
+        const mantissa = Number(digits[0] + '.' + digits.slice(1));
+        return normalize(mantissa, exponent);
       }
       const idx = s.toLowerCase().indexOf('e');
       if (idx !== -1) {
@@ -872,9 +878,13 @@ strong { font-weight: 650; }
     return normalize(a.m + b.m * (POWERS_OF_TEN[20 - diff] ?? Math.pow(10, -diff)), a.e);
   }
 
+  function isApproximate(amount) {
+    return amount.e >= 16 && amount.m !== 0 && amount.d === undefined &&
+      amount.x === undefined && amount.n === undefined && amount.i === undefined;
+  }
+
   function isLargeMantissa(amount) {
-    return amount.e >= 16 && amount.e < MAX_EXP - 32 && amount.m >= 1 && amount.m < 10 &&
-      amount.d === undefined && amount.x === undefined && amount.i === undefined;
+    return isApproximate(amount) && amount.e < MAX_EXP - 32 && amount.m >= 1 && amount.m < 10;
   }
 
   function canDeferDecimal(units, places) {
@@ -887,57 +897,79 @@ strong { font-weight: 650; }
 
   function sumProducts(initial, terms) {
     let total = initial;
-    let i = 0;
-    if (total.m === 0 || isLargeMantissa(total)) {
-      // These products and sums use only the mantissa representation. Keep the
-      // same rounding after each operation while carrying the pair in locals.
-      let { m, e } = total;
-      for (; i < terms.length; i += 2) {
-        const amount = terms[i];
-        if (amount.m === 0) continue;
-        const factor = terms[i + 1];
-        if (!isLargeMantissa(amount) || typeof factor !== 'number' ||
-            !(factor >= 1 && factor <= Number.MAX_SAFE_INTEGER)) break;
+    let units = 0n, places = 0;
+    for (let i = 0; i < terms.length; i += 2) {
+      if (!places && (total.m === 0 || isLargeMantissa(total))) {
+        // Round in the same order as mul() and add(), keeping the intermediate
+        // mantissas and exponents in locals while neither operation needs exact fields.
+        let { m, e } = total;
+        for (; i < terms.length; i += 2) {
+          const amount = terms[i];
+          if (amount.m === 0) continue;
+          const factor = terms[i + 1];
+          let termM = amount.m;
+          let termE = amount.e;
+          if (factor === 1) {
+            if ((!m || termE - e > 17) && !isLargeMantissa(amount)) break;
+          } else {
+            if (typeof factor !== 'number' || !(factor >= 1e-20 && factor <= Number.MAX_SAFE_INTEGER)) break;
+            if (m !== 0 && Number.isSafeInteger(amount.i) && Number.isSafeInteger(factor)) {
+              termM = amount.i * factor;
+              if (!Number.isSafeInteger(termM)) break;
+              termE = 0;
+            } else {
+              // This exponent headroom keeps numeric factor products below MAX_EXP.
+              if (!isLargeMantissa(amount)) break;
+              let exponent = mantissaLog(factor);
+              let mantissa = exponent === 0 ? factor : factor / POWERS_OF_TEN[20 + exponent];
+              if (mantissa >= 10) { mantissa /= 10; exponent++; }
+              else if (mantissa < 1) { mantissa *= 10; exponent--; }
+              termM *= mantissa;
+              termE += exponent;
+            }
+            if (termM >= 10) {
+              const log = mantissaLog(termM);
+              termM /= POWERS_OF_TEN[20 + log];
+              termE += log;
+              if (termM < 1) { termM *= 10; termE--; }
+              else if (termM >= 10) { termM /= 10; termE++; }
+            }
+            if (termE < 16 && m === 0) break;
+          }
 
-        let termM = amount.m;
-        let termE = amount.e;
-        if (factor !== 1) {
-          let exponent = factor < 10 ? 0 : Math.floor(Math.log10(factor));
-          let mantissa = factor / POWERS_OF_TEN[20 + exponent];
-          if (mantissa >= 10) { mantissa /= 10; exponent++; }
-          else if (mantissa < 1) { mantissa *= 10; exponent--; }
-          termM *= mantissa;
-          termE += exponent;
-          if (termM >= 99) {
-            // Near 100 the ordinary log10 can round up to the next decade.
-            const normalized = normalize(termM, termE);
-            termM = normalized.m;
-            termE = normalized.e;
-          } else if (termM >= 10) {
-            termM /= 10;
-            termE++;
+          if (m === 0) { m = termM; e = termE; continue; }
+          if (e < termE) {
+            const smallerM = m, smallerE = e;
+            m = termM; e = termE;
+            termM = smallerM; termE = smallerE;
+          }
+          const diff = e - termE;
+          if (diff > 17) continue;
+          m += termM * (POWERS_OF_TEN[20 - diff] ?? Math.pow(10, -diff));
+          if (m >= 10) {
+            m /= 10;
+            e++;
+            if (e > MAX_EXP) ({ m, e } = normalize(m, e));
           }
         }
-
-        if (m === 0) { m = termM; e = termE; continue; }
-        if (e < termE) {
-          const smallerM = m, smallerE = e;
-          m = termM; e = termE;
-          termM = smallerM; termE = smallerE;
-        }
-        const diff = e - termE;
-        if (diff > 17) continue;
-        m += termM * (POWERS_OF_TEN[20 - diff] ?? Math.pow(10, -diff));
-        if (m >= 10) { m /= 10; e++; }
+        if (m !== total.m || e !== total.e) total = { m, e };
+        if (i === terms.length) break;
       }
-      if (m !== total.m || e !== total.e) total = { m, e };
-    }
-    let units = 0n, places = 0;
-    for (; i < terms.length; i += 2) {
+
       let amount = terms[i];
       if (amount.m === 0) continue;
       let productUnits, productPlaces;
       const multiplier = terms[i + 1];
+      if (!places && isApproximate(total)) {
+        // If even the upper decade of the exact product is outside add()'s
+        // mantissa window, its decimal units and rounded projection are immaterial.
+        if (amount.d !== undefined && amount.i === undefined &&
+            Number.isSafeInteger(multiplier) && multiplier > 1 &&
+            amount.d.length - amount.s + mantissaLog(multiplier) + 2 < total.e - 17) continue;
+        const gained = multiplier === 1 ? amount : mul(amount, multiplier);
+        if (gained.m !== 0) total = addMantissas(total, gained);
+        continue;
+      }
       const integerFactor = Number.isSafeInteger(multiplier) && multiplier > 1;
       if (multiplier !== 1) {
         if (integerFactor && amount.d !== undefined && amount.i === undefined) {
@@ -945,8 +977,8 @@ strong { font-weight: 650; }
           productUnits = decimal[0] * BigInt(multiplier);
           productPlaces = decimal[1];
         } else {
-          const factor = from(multiplier);
-          const operands = factor.m && amount.i !== 1 && decimalOperands(amount, factor, true);
+          const factor = asBN(multiplier);
+          const operands = factor.m && factor.i !== 1 && amount.i !== 1 && decimalOperands(amount, factor, true);
           if (operands) {
             const [left, right, scaleA, scaleB] = operands;
             productUnits = left * right;
@@ -960,6 +992,7 @@ strong { font-weight: 650; }
           productPlaces = undefined;
         }
       }
+      if (productPlaces === undefined && amount.m === 0) continue;
       if (productPlaces !== undefined && !places && total.m === 0) {
         units = productUnits;
         places = productPlaces;
@@ -989,10 +1022,6 @@ strong { font-weight: 650; }
       }
       if (productPlaces !== undefined) {
         total = add(total, fromDecimal(productUnits, productPlaces));
-        continue;
-      }
-      if (total.e >= 16 && total.d === undefined && total.x === undefined && total.i === undefined && amount.m > 0) {
-        total = addMantissas(total, amount);
         continue;
       }
       const exact = total.m && decimalOperands(total, amount, true);
@@ -1038,10 +1067,19 @@ strong { font-weight: 650; }
 
   function mul(a, b) {
     a = asBN(a);
+    if (a.e >= 16 && typeof b === 'number' && b >= 1e-20 && b <= Number.MAX_SAFE_INTEGER && isApproximate(a)) {
+      if (b === 1) return a;
+      let e = mantissaLog(b);
+      let m = e === 0 ? b : b / POWERS_OF_TEN[20 + e];
+      if (m >= 10) { m /= 10; e++; }
+      else if (m < 1) { m *= 10; e--; }
+      return normalize(a.m * m, a.e + e);
+    }
     b = asBN(b);
     if (a.m === 0 || b.m === 0) return ZERO;
     if (a.i === 1) return b;
     if (b.i === 1) return a;
+    if (isApproximate(a) || isApproximate(b)) return normalize(a.m * b.m, a.e + b.e);
     const product = a.i * b.i;
     if (Number.isSafeInteger(product)) return normalize(product, 0);
     const exact = decimalOperands(a, b, true);
@@ -2730,6 +2768,7 @@ strong { font-weight: 650; }
   const UPGRADE_BUDGET = BN.from(0.15);
   const TIME_EPSILON = 1e-9;
   const civDefs = Object.values(HB.CIV_BLOCKS);
+  const layerIds = HB.LAYERS.map(layer => layer.id);
   function advanceAutomationClock(dt) {
     state.autoTimer += dt;
     const batchCount = Math.floor((state.autoTimer + TIME_EPSILON) / AUTO_INTERVAL);
@@ -2833,7 +2872,7 @@ strong { font-weight: 650; }
         }
       }
     }
-    return { purchased, looped };
+    if (!bulk) return { purchased, looped };
   }
 
   function getAutomationMinimums(layerId, autos, previous) {
@@ -2861,13 +2900,21 @@ strong { font-weight: 650; }
       }
     }
     let target = unlock;
-    for (const [cost, budget] of [[expand, EXPAND_BUDGET], [upgrade, UPGRADE_BUDGET]]) {
-      if (cost) {
-        const required = BN.div(cost, budget);
-        target = target ? BN.min(target, required) : required;
-      }
+    if (expand) {
+      const required = BN.div(expand, EXPAND_BUDGET);
+      target = target ? BN.min(target, required) : required;
     }
-    return { unlock, expand, upgrade, target, upgradeCosts };
+    if (upgrade) {
+      const required = BN.div(upgrade, UPGRADE_BUDGET);
+      target = target ? BN.min(target, required) : required;
+    }
+    const quotes = previous ?? { upgradeCosts };
+    quotes.unlock = unlock;
+    quotes.expand = expand;
+    quotes.upgrade = upgrade;
+    quotes.target = target;
+    quotes.dirty = false;
+    return quotes;
   }
 
   function canSpend(balance, { unlock, expand, upgrade }) {
@@ -2882,7 +2929,8 @@ strong { font-weight: 650; }
     const clickCount = plan.autoClick ? clicks : 0;
     const origin = getOriginIdOfLayer(layerId);
     if (clickCount) production = getAutoClickIncome(origin, clickCount, firstClick, plan);
-    for (const { cState, cyc, autoY } of plan.civEntries) {
+    if (plan.civEntry) {
+      const { cState, cyc, autoY } = plan.civEntry;
       const completions = Math.floor(cState.progress + dt / cyc + TIME_EPSILON);
       if (completions > 0) {
         const factors = totalStackFactors(cState, completions, (1 - cState.progress) * cyc, cyc, false);
@@ -2912,24 +2960,26 @@ strong { font-weight: 650; }
     const currency = state.layers[layerId].currency;
     const target = quotes.target.m;
     const exponent = quotes.target.e;
-    const scaled = amount => amount.m * 10 ** (amount.e - exponent);
     const margin = target * 1e-12;
-    let initial = scaled(currency);
+    let initial = currency.m * 10 ** (currency.e - exponent);
     if (initial >= target - margin && canSpend(currency, quotes)) return first;
     const plan = getLayerTickPlan(layerId);
-    const origin = getOriginIdOfLayer(layerId);
+    const { origin, civEntry } = plan;
     const core = state.civBlocks[origin];
-    const originClick = origin === 'b001' ? plan.yieldById.b001 : plan.civEntries[0]?.clickY;
-    const clickYield = plan.autoClick && originClick ? scaled(originClick) : 0;
-    const civEntry = plan.civEntries[0];
+    const originClick = origin === 'b001' ? plan.yieldById.b001 : civEntry?.clickY;
+    const clickYield = plan.autoClick && originClick ? originClick.m * 10 ** (originClick.e - exponent) : 0;
     const civFactor = civEntry ? civStackFactor(civEntry.cState.stacks) : 0;
-    const civYield = civEntry ? scaled(civEntry.autoY) : 0;
+    const civYield = civEntry ? civEntry.autoY.m * 10 ** (civEntry.autoY.e - exponent) : 0;
+    const clickFactor = core && clickYield > 0 ? civStackFactor(core.stacks) : 1;
     const count = plan.entries.length;
     for (let i = 0; i < count; i++) {
       const entry = plan.entries[i];
       const tracked = entry.surge && getTrackedSurge(entry.bState);
       const active = sameSurgeProduction(tracked, entry);
-      if (tracked && !active) initial += scaled(pendingSurgeIncome(tracked));
+      if (tracked && !active) {
+        const income = pendingSurgeIncome(tracked);
+        initial += income.m * 10 ** (income.e - exponent);
+      }
       const probe = entries[i] ??= {};
       probe.cyc = entry.cyc;
       probe.surge = entry.surge;
@@ -2938,7 +2988,7 @@ strong { font-weight: 650; }
       probe.time = active ? tracked.time : 0;
       probe.clicks = active ? tracked.clicks : 0;
       probe.progress = active ? tracked.progress + tracked.carry : entry.bState.progress;
-      probe.yield = scaled(entry.baseY) * entry.purchaseMult;
+      probe.yield = entry.baseY.m * 10 ** (entry.baseY.e - exponent) * entry.purchaseMult;
     }
     const loopYield = 10 ** -exponent;
     let sampledBalance;
@@ -2948,7 +2998,7 @@ strong { font-weight: 650; }
       let balance = initial;
       let surgeUncertainty = 0;
       if (clickYield > 0) {
-        const factors = core ? totalStackFactors(core, clicks, firstClick, AUTO_INTERVAL, true) / civStackFactor(core.stacks) : clicks;
+        const factors = core ? totalStackFactors(core, clicks, firstClick, AUTO_INTERVAL, true) / clickFactor : clicks;
         balance += clickYield * factors;
       }
       if (civEntry) {
@@ -3041,14 +3091,12 @@ strong { font-weight: 650; }
 
   function getLayerTickPlan(layerId, refreshYields = true) {
     const autoClick = hasAutoClick(layerId);
-    const cid = getOriginIdOfLayer(layerId);
-    const core = state.civBlocks[cid];
     const cached = cachedTickPlan[layerId];
     if (cached?.autoClick === autoClick) {
       if (refreshYields) {
         for (const id of cached.dirtyYields) refreshPlanYield(cached, id);
       }
-      refreshCorePlan(cached, cid, core);
+      refreshCorePlan(cached);
       return cached;
     }
 
@@ -3075,13 +3123,16 @@ strong { font-weight: 650; }
       entryById[def.id] = entry;
     }
 
-    const plan = { mods, civEntries: [], entries, yieldById, entryById, dirtyYields: new Set(), autoClick };
-    refreshCorePlan(plan, cid, core);
+    const origin = getOriginIdOfLayer(layerId);
+    const plan = { mods, origin, civEntry: null, entries, yieldById, entryById, dirtyYields: new Set(), autoClick };
+    refreshCorePlan(plan);
     cachedTickPlan[layerId] = plan;
     return plan;
   }
 
-  function refreshCorePlan(plan, cid, core) {
+  function refreshCorePlan(plan) {
+    const { origin } = plan;
+    const core = state.civBlocks[origin];
     if (!core) return;
     const active = core.unlocked && core.techLevel >= 10;
     const loop = core.unlocked && core.automations.auto_loop;
@@ -3092,11 +3143,15 @@ strong { font-weight: 650; }
     plan.coreStacks = core.stacks;
     plan.coreLevel = core.level;
     plan.totalRate = null;
-    plan.civEntries.length = 0;
     if (active) {
-      const cyc = getBlockCycle(cid, plan.mods);
-      const { auto: autoY, click: clickY } = getBlockYield(cid, plan.mods);
-      plan.civEntries.push({ cid, cState: core, cyc, autoY, clickY });
+      const entry = plan.civEntry ??= {};
+      entry.cState = core;
+      entry.cyc = getBlockCycle(origin, plan.mods);
+      const { auto: autoY, click: clickY } = getBlockYield(origin, plan.mods);
+      entry.autoY = autoY;
+      entry.clickY = clickY;
+    } else {
+      plan.civEntry = null;
     }
   }
 
@@ -3117,9 +3172,9 @@ strong { font-weight: 650; }
       plan.blockRate = blockRate;
     }
     if (!plan.totalRate) {
-      const coreId = getOriginIdOfLayer(layerId);
+      const coreId = plan.origin;
       let rate = BN.from(plan.coreLoop ? 1 / LOOP_INTERVAL : 0);
-      const core = plan.civEntries[0];
+      const core = plan.civEntry;
       if (core) {
         rate = BN.add(rate, BN.div(core.autoY, BN.from(core.cyc)));
         if (plan.autoClick) rate = BN.add(rate, BN.mul(core.clickY, BN.from(1 / AUTO_INTERVAL)));
@@ -3200,7 +3255,7 @@ strong { font-weight: 650; }
   function getAutoClickIncome(origin, clicks, firstClick, plan) {
     if (origin === 'b001') return BN.mul(plan ? plan.yieldById.b001 : getBlockYield(origin), clicks);
     const civ = state.civBlocks[origin];
-    const clickYield = plan ? plan.civEntries[0]?.clickY : getBlockYield(origin).click;
+    const clickYield = plan ? plan.civEntry?.clickY : getBlockYield(origin).click;
     if (!clickYield) return BN.from(0);
     const factors = totalStackFactors(civ, clicks, firstClick, AUTO_INTERVAL, true);
     return BN.mul(clickYield, factors / civStackFactor(civ.stacks));
@@ -3248,7 +3303,6 @@ strong { font-weight: 650; }
   function tickBulk(duration, opts) {
     const bulk = opts.bulk;
     const finalPlayTime = state.stats.playTimeSec + duration;
-    const layerIds = HB.LAYERS.map(layer => layer.id);
     const pending = [];
     for (const id of layerIds) {
       pending[id] = { elapsed: 0, ticks: 0, dt: 0, firstClick: AUTO_INTERVAL - state.autoTimer };
@@ -3259,21 +3313,30 @@ strong { font-weight: 650; }
       const civ = state.civBlocks[id];
       if (!civ.unlocked) continue;
       const autos = civ.automations;
-      if (autos.auto_unlock || autos.auto_expand || autos.auto_upgrade) buyers.push({ sourceLayer, autos });
-      if (civ.stacks === 0 && autos.auto_loop) boosts.push({ layer, civ });
+      if (autos.auto_unlock || autos.auto_expand || autos.auto_upgrade) buyers.push(sourceLayer, autos);
+      if (civ.stacks === 0 && autos.auto_loop) boosts.push(layer, civ);
     }
     const minimumsByLayer = [];
     const nextPurchases = [];
     const purchaseEntries = [];
     const surges = [];
-    Object.assign(bulk, { pending, minimumsByLayer, surges, gains: [] });
+    bulk.pending = pending;
+    bulk.minimumsByLayer = minimumsByLayer;
+    bulk.surges = surges;
+    bulk.gains = [];
+    const scanPurchases = new Set();
+    // A supplied Set can retain batches for observation after the tick.
+    const reuseScan = Object.getPrototypeOf(Set.prototype) === Object.prototype;
 
     let elapsed = 0;
     let remaining = duration;
     let ticks = 0;
     while (remaining > 0) {
+      const purchaseBatch = reuseScan ? scanPurchases : new Set();
+      purchaseBatch.clear();
       let boostBoundary = Infinity;
-      for (const { layer, civ } of boosts) {
+      for (let i = 0; i < boosts.length; i += 2) {
+        const layer = boosts[i], civ = boosts[i + 1];
         if (civ.stacks === 0) {
           const untilLoop = LOOP_INTERVAL - civ.loopTimer - (elapsed - pending[layer].elapsed);
           boostBoundary = Math.min(boostBoundary, Math.max(TIME_EPSILON, untilLoop));
@@ -3283,10 +3346,10 @@ strong { font-weight: 650; }
       let step = Math.min(remaining, boostBoundary);
       const firstClick = Math.max(TIME_EPSILON, AUTO_INTERVAL - state.autoTimer);
       const last = Math.floor((state.autoTimer + step + TIME_EPSILON) / AUTO_INTERVAL) - 1;
-      const scanPurchases = new Set();
       if (last >= 0) {
         let next = Infinity;
-        for (const { sourceLayer, autos } of buyers) {
+        for (let i = 0; i < buyers.length; i += 2) {
+          const sourceLayer = buyers[i], autos = buyers[i + 1];
           let absolute = nextPurchases[sourceLayer];
           if (absolute === undefined) {
             let quotes = minimumsByLayer[sourceLayer];
@@ -3304,17 +3367,17 @@ strong { font-weight: 650; }
           if (index > last) continue;
           if (index < next) {
             next = index;
-            scanPurchases.clear();
+            purchaseBatch.clear();
           }
-          if (index === next) scanPurchases.add(sourceLayer);
+          if (index === next) purchaseBatch.add(sourceLayer);
         }
-        if (scanPurchases.size) step = Math.min(step, firstClick + next * AUTO_INTERVAL);
+        if (purchaseBatch.size) step = Math.min(step, firstClick + next * AUTO_INTERVAL);
       }
 
       const clicks = advanceAutomationClock(step);
       const startsBoost = step + TIME_EPSILON >= boostBoundary;
       const flushAll = startsBoost || step === remaining;
-      const flushLayers = flushAll ? layerIds : scanPurchases;
+      const flushLayers = flushAll ? layerIds : purchaseBatch;
 
       // Offline purchases act on their own layer. Civ upgrades, convergence and
       // collapse are synchronous player actions, so all layers are settled before them.
@@ -3326,7 +3389,7 @@ strong { font-weight: 650; }
         for (const tracked of surges) paySurge(tracked);
       }
 
-      runAutomations(step, opts, clicks, scanPurchases, bulk, flushAll);
+      runAutomations(step, opts, clicks, purchaseBatch, bulk, flushAll);
       elapsed += step;
       ticks += clicks;
       for (const id of flushLayers) {
@@ -3389,25 +3452,54 @@ strong { font-weight: 650; }
     return model;
   }
 
+  const SURGE_WINDOW = 1024;
+
   function getSurgeOffset(model, work) {
     if (model.limit !== null && work >= model.limitAt) return model.limit;
     if (!model.known) return extendSurgeUntilConverged(model, work);
     const { unit, assisted, chance } = model;
-    let { offsets, size } = model;
-    if (offsets && work < size) return offsets[work];
-    if (!offsets || work >= offsets.length) {
-      const capacity = Math.min(model.limitAt, Math.max(64, offsets ? offsets.length * 2 : 0, work + 1));
-      const larger = new Float64Array(capacity);
-      if (offsets) larger.set(offsets);
-      else for (let i = 0; i < unit; i++) larger[i] = -i / model.mean;
-      model.offsets = offsets = larger;
+    if (work < unit) return -work / model.mean;
+
+    // A checkpoint holds only the last unit offsets, which are all the recurrence
+    // needs to replay a window. Large, converged requests bypass both buffers.
+    const offsets = model.offsets ??= new Float64Array(SURGE_WINDOW + unit);
+    const target = Math.floor(work / SURGE_WINDOW) * SURGE_WINDOW;
+    let base = Math.min(target, Math.floor(model.size / SURGE_WINDOW) * SURGE_WINDOW);
+    let size = model.windowSize;
+    if (base !== model.windowBase) {
+      if (base === 0) {
+        for (let i = 0; i < unit; i++) offsets[unit + i] = -i / model.mean;
+        size = unit;
+      } else {
+        const checkpoint = (base / SURGE_WINDOW - 1) * unit;
+        for (let i = 0; i < unit; i++) offsets[i] = model.checkpoints[checkpoint + i];
+        size = base;
+      }
     }
     const noRefund = 1 - chance;
-    for (; size <= work; size++) {
-      offsets[size] = noRefund * offsets[size - unit] + chance * offsets[size - assisted];
+    while (true) {
+      const start = base - unit;
+      const end = Math.min(work + 1, base + SURGE_WINDOW);
+      for (let i = size - start; i < end - start; i++) {
+        offsets[i] = noRefund * offsets[i - unit] + chance * offsets[i - assisted];
+      }
+      if (end > model.size) {
+        if (end === base + SURGE_WINDOW) {
+          const checkpoints = model.checkpoints ??= new Float64Array(Math.floor(model.limitAt / SURGE_WINDOW) * unit);
+          const checkpoint = base / SURGE_WINDOW * unit;
+          for (let i = 0; i < unit; i++) checkpoints[checkpoint + i] = offsets[SURGE_WINDOW + i];
+        }
+        model.size = end;
+      }
+      if (base === target) {
+        model.windowBase = base;
+        model.windowSize = Math.max(size, end);
+        return offsets[work - start];
+      }
+      offsets.copyWithin(0, SURGE_WINDOW);
+      base += SURGE_WINDOW;
+      size = base;
     }
-    model.size = size;
-    return offsets[work];
   }
 
   function extendSurgeUntilConverged(model, work) {
@@ -3446,15 +3538,18 @@ strong { font-weight: 650; }
     return work < size ? offsets[work] : model.limit;
   }
 
-  function getSurgeExpectation(model, progress) {
-    if (progress < 1 - TIME_EPSILON) return { completions: 0, progress };
-    const { unit, mean } = model;
-    const work = Math.floor((progress + TIME_EPSILON) * unit);
-    const offset = getSurgeOffset(model, work);
-    return {
-      completions: work / mean + offset,
-      progress: Math.max(0, progress - work / unit - offset * mean / unit)
-    };
+  function getSurgeExpectation(model, progress, expected = {}) {
+    if (progress < 1 - TIME_EPSILON) {
+      expected.completions = 0;
+      expected.progress = progress;
+    } else {
+      const { unit, mean } = model;
+      const work = Math.floor((progress + TIME_EPSILON) * unit);
+      const offset = getSurgeOffset(model, work);
+      expected.completions = work / mean + offset;
+      expected.progress = Math.max(0, progress - work / unit - offset * mean / unit);
+    }
+    return expected;
   }
 
   function sameSurgeProduction(tracked, { cyc, baseY }) {
@@ -3496,8 +3591,11 @@ strong { font-weight: 650; }
     if (!matchesSurgeCredit(credit, layer)) {
       // Reuse the ledger baseline while this surge is its only writer, so posting
       // the same work in many ticks rounds exactly like posting it once.
-      credit = tracked.credit = { completed: tracked.paid,
-        base: { currency: layer.currency, runEarned: layer.runEarned, totalEarned: layer.totalEarned } };
+      credit = tracked.credit ??= { base: {} };
+      credit.completed = tracked.paid;
+      credit.base.currency = layer.currency;
+      credit.base.runEarned = layer.runEarned;
+      credit.base.totalEarned = layer.totalEarned;
     }
     const gained = surgeIncome(tracked.def.trait, tracked.baseY, tracked.expected.completions - credit.completed);
     const { currency, runEarned, totalEarned } = credit.base;
@@ -3515,7 +3613,7 @@ strong { font-weight: 650; }
       tracked = { def, layerId: def.layer, cyc, baseY, progress: bState.progress, time: 0, clicks: 0, carry: 0, paid: 0 };
       trackedSurges.set(bState, tracked);
     }
-    tracked.expected = getSurgeExpectation(entry.surge, surgeProgress(tracked, dt, clicks));
+    tracked.expected = getSurgeExpectation(entry.surge, surgeProgress(tracked, dt, clicks), tracked.expected);
     tracked.progress += tracked.carry;
     tracked.carry = 0;
     tracked.time += dt;
@@ -3585,7 +3683,7 @@ strong { font-weight: 650; }
     const autoClick = clicks > 0 && (plan?.autoClick ?? hasAutoClick(layerId));
     const autoClicks = autoClick ? clicks : 0;
     if (autoClick) {
-      const origin = getOriginIdOfLayer(layerId);
+      const origin = plan?.origin ?? getOriginIdOfLayer(layerId);
       if (dirty?.has(origin)) refreshPlanYield(plan, origin);
       production = getAutoClickIncome(origin, clicks, firstClick, plan);
     }
@@ -3597,9 +3695,8 @@ strong { font-weight: 650; }
 
     const gains = bulk ? bulk.gains : null;
     if (gains) gains.length = 0;
-    const civEntries = plan.civEntries;
-    for (let i = 0; i < civEntries.length; i++) {
-      const ce = civEntries[i];
+    const ce = plan.civEntry;
+    if (ce) {
       const cState = ce.cState;
       const firstAt = (1 - cState.progress) * ce.cyc;
       cState.progress += clampedDt / ce.cyc;
@@ -3608,11 +3705,12 @@ strong { font-weight: 650; }
         cState.progress = Math.max(0, cState.progress - completions);
         const factors = bulk
           ? totalStackFactors(cState, completions, firstAt, ce.cyc, false) / civStackFactor(cState.stacks) : completions;
-        const gained = factors === 1 ? ce.autoY : BN.mul(ce.autoY, BN.from(factors));
-        if (bulk) gains.push(gained, 1);
-        else addCurrency(layerId, gained);
-        if (!offline) {
-          emit('produce', { id: ce.cid, layer: layerId, amount: gained, kind: 'auto' });
+        if (bulk) {
+          gains.push(ce.autoY, factors);
+        } else {
+          const gained = factors === 1 ? ce.autoY : BN.mul(ce.autoY, factors);
+          addCurrency(layerId, gained);
+          if (!offline) emit('produce', { id: plan.origin, layer: layerId, amount: gained, kind: 'auto' });
         }
       }
     }
@@ -4317,7 +4415,10 @@ strong { font-weight: 650; }
     invalidateMods();
     try {
       const elapsedSec = Math.min(MAX_OFFLINE_SEC, Math.max(0, (now - fresh.lastSaveTime) / 1000));
-      if (elapsedSec === 0) return null;
+      if (elapsedSec === 0) {
+        refreshLayerRates();
+        return null;
+      }
       if (elapsedSec < 5) {
         simulateElapsed(elapsedSec);
         return null;
@@ -5214,6 +5315,7 @@ strong { font-weight: 650; }
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     for (const edge of connections) {
+      if (!edge.onBoard) continue;
       const upstream = edge.to.id === selected;
       if (!upstream && edge.from.id !== selected) continue;
       const route = edge.route;
@@ -11035,6 +11137,7 @@ strong { font-weight: 650; }
     }
     else changed = Engine.unlockOrExpandBlock(id);
     if (!changed) return;
+    if (action === 'upgrade') HB.TileVFX?.triggerPulse?.(id, 'stack');
     const tile = tileDomMap.get(id);
     if (tile) bounceTile(tile.el);
     if (action === 'tech') renderLayerTabs();
