@@ -1,179 +1,80 @@
 (function (global) {
   'use strict';
   const HB = (global.HB = global.HB || {});
+  const TAU = Math.PI * 2;
+  const GOLD = '#D99B38', BLUE = '#5B8FD9', GREEN = '#4EA87E', CLAY = '#D97348';
+  const SLOT = '#121417', BEVEL = '#3F4552';
+  const ERA_PALETTES = [
+    null,
+    ['#5EB88D', '#B6E6CE'], [BLUE, '#BFD6F6'], [CLAY, '#F2C09E'],
+    [GREEN, '#A8E0C6'], ['#4CA69E', '#A8DFD9'], [GOLD, '#F2D091'],
+    ['#8A7FD9', '#C8C2F2'], ['#C96D9A', '#EEBDD4'], ['#6A9AD9', '#C0D7F5'],
+    ['#E0AD4A', '#F7DFAC']
+  ];
+  const CIV_ERAS = { civ_l1: 4, civ_l2: 8, civ_l3: 10 };
+  const DRAWERS = Object.create(null);
+  const visualMeta = Object.create(null);
+  const primaryAlpha = [8, 13, 14, 16, 20, 24, 26, 40, 42, 45, 48, 55, 65, 75, 85, 88];
+  const secondaryAlpha = [22, 28, 30, 32, 34, 42, 44, 45, 52, 55, 62, 68, 80];
+  const SOLID = [];
+  const BLUEPRINT_DASH = [2, 3];
+  const TRACK_DASH = [5, 5];
+  const SYNERGY_DASH = [4, 3];
 
-  // ==================== 18 ARCHETYPE MAPPINGS (b001..b108 + civ_l1..civ_l3) ====================
-  const ARCHETYPE_GROUPS = {
-    clicker: ['b001', 'b107'],
-    forest: ['b002', 'b003', 'b011', 'b048', 'b082'],
-    hearth: ['b006', 'b008', 'b017', 'b018', 'b023', 'b049', 'b101'],
-    water: ['b005', 'b012', 'b047', 'b074', 'b095', 'b103'],
-    mining: ['b007', 'b021', 'b024', 'b032', 'b051', 'b052', 'b078'],
-    city: ['b004', 'b010', 'b013', 'b016', 'b019', 'b030', 'b031', 'b040', 'b066', 'b094'],
-    craft: ['b009', 'b014', 'b015', 'b020', 'b026', 'b028', 'b102', 'b105'],
-    gear: ['b022', 'b027', 'b029', 'b039', 'b050', 'b084', 'b086'],
-    lightning: ['b025', 'b055', 'b058', 'b067', 'b075', 'b085'],
-    circuit: ['b033', 'b034', 'b035', 'b036', 'b038', 'b041', 'b093'],
-    bio: ['b043', 'b044', 'b045', 'b054', 'b100'],
-    orbit: ['b053', 'b056', 'b057', 'b059', 'b060', 'b063', 'b064', 'b091', 'b099'],
-    vortex: ['b042', 'b046', 'b061', 'b062', 'b065', 'b080', 'b081', 'b088'],
-    quantum: ['b037', 'b068', 'b069', 'b072', 'b073', 'b079', 'b083'],
-    chrono: ['b070', 'b071', 'b076', 'b104'],
-    hypercube: ['b077', 'b087', 'b089', 'b090', 'b092', 'b096', 'b097'],
-    divine: ['b098', 'b106', 'b108'],
-    civ_core: ['civ_l1', 'civ_l2', 'civ_l3']
-  };
-
-  // Cohesive 10 Era Palettes [primary, secondary] matching CSS era bands
-  const ERA_PALETTES = {
-    1:  ['#34d399', '#a7f3d0'],
-    2:  ['#38bdf8', '#bae6fd'],
-    3:  ['#fb923c', '#fde047'],
-    4:  ['#00f0ff', '#a5f3fc'],
-    5:  ['#2dd4bf', '#99f6e4'],
-    6:  ['#60a5fa', '#bfdbfe'],
-    7:  ['#c084fc', '#e9d5ff'],
-    8:  ['#f472b6', '#fbcfe8'],
-    9:  ['#818cf8', '#c7d2fe'],
-    10: ['#facc15', '#fef08a']
-  };
-
-  const ARCHETYPE_FALLBACK = {
-    clicker:   ['#00f0ff', '#bae6fd'],
-    forest:    ['#34d399', '#a3e635'],
-    hearth:    ['#fb923c', '#fde047'],
-    water:     ['#38bdf8', '#7dd3fc'],
-    mining:    ['#a78bfa', '#38bdf8'],
-    city:      ['#38bdf8', '#fde047'],
-    craft:     ['#f472b6', '#fbcfe8'],
-    gear:      ['#fb923c', '#fed7aa'],
-    lightning: ['#38bdf8', '#fde047'],
-    circuit:   ['#00f0ff', '#6ee7b7'],
-    bio:       ['#2dd4bf', '#a7f3d0'],
-    orbit:     ['#60a5fa', '#fde047'],
-    vortex:    ['#c084fc', '#f472b6'],
-    quantum:   ['#c084fc', '#67e8f9'],
-    chrono:    ['#fbbf24', '#7dd3fc'],
-    hypercube: ['#818cf8', '#fde047'],
-    divine:    ['#facc15', '#ffffff'],
-    civ_core:  ['#00f0ff', '#818cf8']
-  };
-
-  const ID_TO_ARCHETYPE = Object.create(null);
-  for (const arch of Object.keys(ARCHETYPE_GROUPS)) {
-    const list = ARCHETYPE_GROUPS[arch];
-    for (let i = 0; i < list.length; i++) {
-      ID_TO_ARCHETYPE[list[i]] = arch;
+  function registerDrawers(drawerMap) {
+    for (const id of Object.keys(drawerMap)) {
+      if (typeof drawerMap[id] === 'function') DRAWERS[id] = drawerMap[id];
     }
   }
 
-  function hashId(id) {
-    let h = 2166136261;
-    for (let i = 0; i < id.length; i++) {
-      h ^= id.charCodeAt(i);
-      h = Math.imul(h, 16777619);
-    }
-    return h >>> 0;
+  function hasDrawer(id) {
+    return Object.hasOwn(DRAWERS, id);
   }
 
-  function hexToRgb(hex) {
-    const clean = hex.charAt(0) === '#' ? hex.slice(1) : hex;
-    const n = parseInt(clean, 16);
+  function getRegisteredIds() {
+    return Object.keys(DRAWERS);
+  }
+
+  function getDef(id) {
+    return HB.Engine?.getBlockDef?.(id) || HB.BLOCKS?.[id] || HB.CIV_BLOCKS?.[id];
+  }
+
+  function getRole(id, type) {
+    if (Object.hasOwn(CIV_ERAS, id) || type === 'clicker') return 'core';
+    if (type === 'hub' || type === 'capstone' || type === 'final_capstone') return 'hub';
+    if (type === 'global_mult' || type === 'global_speed') return 'aura';
+    if (type === 'crit' || type === 'surge') return 'burst';
+    return 'prod';
+  }
+
+  function rgb(hex) {
+    const n = parseInt(hex.slice(1), 16);
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   }
 
-  function rgbaStr(rgb, a) {
-    return `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a})`;
+  function getVisualMeta(id, def = getDef(id)) {
+    const era = def?.era || (Object.hasOwn(CIV_ERAS, id) ? CIV_ERAS[id] : 0);
+    const role = getRole(id, def?.trait?.type);
+    const cached = visualMeta[id];
+    if (cached?.era === era && cached.role === role) return cached;
+    let hash = 2166136261;
+    for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619);
+    const seed = ((hash >>> 0) % 10000) / 10000;
+    const [primary, secondary] = ERA_PALETTES[era] || ERA_PALETTES[2];
+    const pRgb = rgb(primary), sRgb = rgb(secondary);
+    const meta = { id, era, role, seed, phase: seed * TAU, primary, secondary, pRgb, sRgb };
+    const p = pRgb.join(','), s = sRgb.join(',');
+    for (const a of primaryAlpha) meta['p' + String(a).padStart(2, '0')] = 'rgba(' + p + ',' + a / 100 + ')';
+    for (const a of secondaryAlpha) meta['s' + a] = 'rgba(' + s + ',' + a / 100 + ')';
+    return (visualMeta[id] = meta);
   }
 
-  const VISUAL_META_CACHE = Object.create(null);
-  function buildVisualMeta(id) {
-    const archetype = ID_TO_ARCHETYPE[id] || 'clicker';
-    const h = hashId(id);
-    const seed = (h % 10000) / 10000;
-    const blockDef = HB.Engine?.getBlockDef?.(id) || HB.BLOCKS?.[id];
-    const eraPal = blockDef && ERA_PALETTES[blockDef.era];
-    const pair = eraPal || ARCHETYPE_FALLBACK[archetype] || ARCHETYPE_FALLBACK.clicker;
-
-    let primary = pair[0];
-    let secondary = pair[1];
-    if (id === 'civ_l1') { primary = '#00f0ff'; secondary = '#bae6fd'; }
-    else if (id === 'civ_l2') { primary = '#818cf8'; secondary = '#e879f9'; }
-    else if (id === 'civ_l3') { primary = '#fde047'; secondary = '#f472b6'; }
-
-    const pr = hexToRgb(primary);
-    const sr = hexToRgb(secondary);
-    const traitType = blockDef && blockDef.trait ? blockDef.trait.type : '';
-    let role = 'prod';
-    if (archetype === 'civ_core' || traitType === 'clicker') role = 'core';
-    else if (traitType === 'hub' || traitType === 'capstone' || traitType === 'final_capstone' ||
-             id === 'b042' || id === 'b066' || id === 'b088' || id === 'b108') role = 'hub';
-    else if (traitType === 'global_mult' || traitType === 'global_speed') role = 'aura';
-    else if (traitType === 'crit' || traitType === 'surge') role = 'burst';
-
-    const meta = {
-      id,
-      archetype,
-      role,
-      seed,
-      phase: seed * Math.PI * 2,
-      primary,
-      secondary,
-      pRgb: pr,
-      sRgb: sr,
-      p08: rgbaStr(pr, 0.08),
-      p13: rgbaStr(pr, 0.13),
-      p14: rgbaStr(pr, 0.14),
-      p16: rgbaStr(pr, 0.16),
-      p20: rgbaStr(pr, 0.20),
-      p24: rgbaStr(pr, 0.24),
-      p26: rgbaStr(pr, 0.26),
-      p40: rgbaStr(pr, 0.40),
-      p42: rgbaStr(pr, 0.42),
-      p45: rgbaStr(pr, 0.45),
-      p48: rgbaStr(pr, 0.48),
-      p55: rgbaStr(pr, 0.55),
-      p65: rgbaStr(pr, 0.65),
-      p75: rgbaStr(pr, 0.75),
-      p85: rgbaStr(pr, 0.85),
-      p88: rgbaStr(pr, 0.88),
-      s22: rgbaStr(sr, 0.22),
-      s28: rgbaStr(sr, 0.28),
-      s30: rgbaStr(sr, 0.30),
-      s32: rgbaStr(sr, 0.32),
-      s34: rgbaStr(sr, 0.34),
-      s42: rgbaStr(sr, 0.42),
-      s44: rgbaStr(sr, 0.44),
-      s45: rgbaStr(sr, 0.45),
-      s52: rgbaStr(sr, 0.52),
-      s55: rgbaStr(sr, 0.55),
-      s62: rgbaStr(sr, 0.62),
-      s68: rgbaStr(sr, 0.68),
-      s80: rgbaStr(sr, 0.80)
-    };
-    VISUAL_META_CACHE[id] = meta;
-    return meta;
-  }
-
-  function getVisualMeta(id) {
-    return VISUAL_META_CACHE[id] || buildVisualMeta(id);
-  }
-
-  function isKeyBlock(id) {
-    if (!id) return false;
-    if (HB.CIV_BLOCKS && HB.CIV_BLOCKS[id]) return true;
-    const def = HB.Engine?.getBlockDef?.(id) || HB.BLOCKS?.[id];
-    const t = def && def.trait ? def.trait.type : '';
-    return t === 'clicker' || t === 'hub' || t === 'capstone' || t === 'final_capstone' ||
-           id === 'b042' || id === 'b066' || id === 'b088' || id === 'b108';
-  }
-
-  // ==================== CANVAS STATE & RESIZE ====================
-  let canvasEl = null;
+  let fgCanvas = null;
+  let bgCanvas = null;
   let ctx = null;
-  let bgCanvasEl = null;
   let bgCtx = null;
-  let currentZones = [];
+  let grid16 = null;
+  let grid64 = null;
   let viewW = 0;
   let viewH = 0;
   let dpr = 1;
@@ -181,66 +82,43 @@
   let resizeFallback = null;
   let dprQuery = null;
 
-  const PULSE_COLORS = {
-    click: [0, 240, 255],
-    auto: [56, 189, 248],
-    crit: [253, 224, 71],
-    surge: [52, 211, 153],
-    stack: [244, 114, 182]
-  };
-  const MAX_PULSES = 48;
-  const activePulses = [];
-
-  let graphDirty = true;
-  let cachedTileCount = -1;
-  let cachedIsBench = false;
-  let cachedKeyTiles = [];
-  let cachedConnEdges = [];
-  let cachedSynergyEdges = [];
-
-  function invalidateGraph() {
-    graphDirty = true;
-  }
-
-  function setZones(list) {
-    currentZones = Array.isArray(list) ? list : [];
-    graphDirty = true;
+  function bakeGrid(c, size, arm, color) {
+    const sheet = (c.canvas?.ownerDocument || global.document)?.createElement('canvas');
+    if (!sheet) return null;
+    sheet.width = sheet.height = size;
+    const pen = sheet.getContext('2d');
+    if (!pen) return null;
+    const center = size / 2;
+    pen.fillStyle = color;
+    pen.fillRect(center - arm, center, arm * 2 + 1, 1);
+    pen.fillRect(center, center - arm, 1, arm * 2 + 1);
+    return c.createPattern(sheet, 'repeat');
   }
 
   function resize() {
-    if (!canvasEl) return;
-    const parent = canvasEl.parentElement;
+    const parent = fgCanvas?.parentElement;
     if (!parent) return;
-    const w = parent.clientWidth;
-    const h = parent.clientHeight;
-    if (w <= 0 || h <= 0) return;
-
+    const w = parent.clientWidth, h = parent.clientHeight;
     const nextDpr = Math.min(global.devicePixelRatio || 1, 2);
-    if (w === viewW && h === viewH && nextDpr === dpr) return;
-
+    if (w <= 0 || h <= 0 || (w === viewW && h === viewH && nextDpr === dpr)) return;
     viewW = w;
     viewH = h;
     dpr = nextDpr;
-    const pw = Math.round(w * dpr);
-    const ph = Math.round(h * dpr);
+    resizeCanvas(fgCanvas);
+    if (bgCanvas) resizeCanvas(bgCanvas);
+  }
 
-    canvasEl.width = pw;
-    canvasEl.height = ph;
-    canvasEl.style.width = w + 'px';
-    canvasEl.style.height = h + 'px';
-
-    if (bgCanvasEl) {
-      bgCanvasEl.width = pw;
-      bgCanvasEl.height = ph;
-      bgCanvasEl.style.width = w + 'px';
-      bgCanvasEl.style.height = h + 'px';
-    }
+  function resizeCanvas(canvas) {
+    canvas.width = Math.round(viewW * dpr);
+    canvas.height = Math.round(viewH * dpr);
+    canvas.style.width = viewW + 'px';
+    canvas.style.height = viewH + 'px';
   }
 
   function watchDpr() {
-    dprQuery?.removeEventListener('change', onDprChange);
-    dprQuery = global.matchMedia?.(`(resolution: ${global.devicePixelRatio || 1}dppx)`);
-    dprQuery?.addEventListener('change', onDprChange);
+    dprQuery?.removeEventListener?.('change', onDprChange);
+    dprQuery = global.matchMedia?.('(resolution: ' + (global.devicePixelRatio || 1) + 'dppx)');
+    dprQuery?.addEventListener?.('change', onDprChange);
   }
 
   function onDprChange() {
@@ -248,2452 +126,864 @@
     resize();
   }
 
-  function init(canvas, bgCanvas) {
+  function init(canvas, background) {
     resizeObserver?.disconnect();
-    resizeObserver = null;
     resizeFallback?.disconnect();
-    resizeFallback = null;
-    global.removeEventListener('resize', resize);
-    dprQuery?.removeEventListener('change', onDprChange);
+    resizeObserver = resizeFallback = null;
+    global.removeEventListener?.('resize', resize);
+    dprQuery?.removeEventListener?.('change', onDprChange);
     dprQuery = null;
-    canvasEl = canvas;
-    bgCanvasEl = bgCanvas || null;
-    viewW = 0;
-    viewH = 0;
-    dpr = 0;
-    graphDirty = true;
-    if (!canvasEl) return;
-    ctx = canvasEl.getContext('2d', { alpha: true });
-    bgCtx = bgCanvasEl ? bgCanvasEl.getContext('2d', { alpha: true }) : null;
+    fgCanvas = canvas;
+    bgCanvas = background;
+    ctx = fgCanvas?.getContext('2d', { alpha: true });
+    bgCtx = bgCanvas?.getContext('2d', { alpha: true });
+    grid16 = bgCtx ? bakeGrid(bgCtx, 16, 1, 'rgba(145,159,179,0.14)') : null;
+    grid64 = bgCtx ? bakeGrid(bgCtx, 64, 3, 'rgba(145,159,179,0.26)') : null;
+    viewW = viewH = 0;
+    lastFrameNow = 0;
+    for (const pulse of activePulses) pulse.id = null;
+    invalidateGraph();
+    if (!fgCanvas) return;
     resize();
     watchDpr();
-    global.addEventListener('resize', resize);
-
-    if (typeof ResizeObserver === 'function' && canvasEl.parentElement) {
-      resizeObserver = new ResizeObserver(resize);
-      resizeObserver.observe(canvasEl.parentElement);
-    } else if (typeof MutationObserver === 'function' && canvasEl.parentElement) {
-      resizeFallback = new MutationObserver(resize);
-      resizeFallback.observe(canvasEl.parentElement, { attributes: true });
+    global.addEventListener?.('resize', resize);
+    if (!fgCanvas.parentElement) return;
+    if (typeof global.ResizeObserver === 'function') {
+      resizeObserver = new global.ResizeObserver(resize);
+      resizeObserver.observe(fgCanvas.parentElement);
+    } else if (typeof global.MutationObserver === 'function') {
+      resizeFallback = new global.MutationObserver(resize);
+      resizeFallback.observe(fgCanvas.parentElement, { attributes: true });
     }
+  }
+
+  let animTime = 0;
+  let lastFrameNow = 0;
+  let pulseOrder = 0;
+  const PULSE_COLORS = Object.assign(Object.create(null), {
+    click: GOLD, auto: BLUE, crit: CLAY, surge: CLAY, stack: GOLD
+  });
+  const MAX_PULSES = 28;
+  const activePulses = [];
+  for (let i = 0; i < MAX_PULSES; i++) {
+    activePulses.push({ id: null, kind: '', startMs: 0, duration: 0, order: 0, progress: 0, next: null });
   }
 
   function triggerPulse(id, kind) {
-    if (!id || !canvasEl) return;
-    const now = performance.now();
-    const rgb = PULSE_COLORS[kind] || PULSE_COLORS.auto;
-
-    for (let i = activePulses.length - 1; i >= 0; i--) {
-      const p = activePulses[i];
-      if (p.id === id && now - p.startMs < 65) {
-        p.rgb = rgb;
-        p.startMs = now;
+    if (!id || !ctx) return;
+    const nowMs = animTime * 1000;
+    let available = null;
+    let oldest = activePulses[0];
+    for (const p of activePulses) {
+      if (p.id === null || nowMs - p.startMs >= p.duration) {
+        available ||= p;
+      } else if (p.id === id && p.kind === kind && nowMs - p.startMs < 65) {
         return;
       }
+      if (p.order < oldest.order) oldest = p;
     }
-    if (activePulses.length >= MAX_PULSES) {
-      activePulses.shift();
+    const p = available || oldest;
+    p.id = id;
+    p.kind = kind;
+    p.startMs = nowMs;
+    p.duration = kind === 'stack' || kind === 'crit' ? 500 : 360;
+    p.order = ++pulseOrder;
+  }
+
+  const zones = [];
+  const zonesByEra = Object.create(null);
+  let benchZone = null;
+  let graphDirty = true;
+  let graphMap = null;
+  let graphGetPos = null;
+  let graphSize = 0;
+  let graphTileSize = 0;
+  let graphRevision = 0;
+  const nodesById = Object.create(null);
+  const nodes = [];
+  const keyNodes = [];
+  const visibleNodes = [];
+  const connections = [];
+  const synergies = [];
+  const view = { left: 0, top: 0, right: 0, bottom: 0 };
+
+  function invalidateGraph() {
+    graphDirty = true;
+  }
+
+  function setZones(list) {
+    zones.length = 0;
+    for (const era of Object.keys(zonesByEra)) delete zonesByEra[era];
+    benchZone = null;
+    if (Array.isArray(list)) {
+      for (const z of list) {
+        if (z.maxX <= z.minX || z.maxY <= z.minY) continue;
+        const code = z.isBench ? '00' : String(z.eraId).padStart(2, '0');
+        const coordinates = Math.round(z.minX) + ' / ' + Math.round(z.minY);
+        const zone = {
+          left: z.minX, top: z.minY, right: z.maxX, bottom: z.maxY,
+          color: ERA_PALETTES[z.eraId]?.[0] || GOLD,
+          label: code + ' · ' + coordinates, focused: false
+        };
+        zones.push(zone);
+        if (z.isBench) benchZone = zone;
+        else zonesByEra[z.eraId] = zone;
+      }
     }
-    activePulses.push({
-      id,
-      rgb,
-      startMs: now,
-      duration: kind === 'stack' || kind === 'crit' ? 500 : 360
+    invalidateGraph();
+  }
+
+  function addPoint(route, x, y) {
+    const last = route.points[route.points.length - 1];
+    if (last && x === last.x && y === last.y) return;
+    if (last) {
+      const length = Math.hypot(x - last.x, y - last.y);
+      last.ux = (x - last.x) / length;
+      last.uy = (y - last.y) / length;
+      route.length += length;
+    }
+    route.points.push({ x, y, distance: route.length, ux: 0, uy: 0, nx: 0, ny: 0 });
+  }
+
+  function buildRoute(from, to, half) {
+    const dx = to.cx - from.cx, dy = to.cy - from.cy;
+    const horizontal = Math.abs(dx) >= Math.abs(dy);
+    if (Math.max(Math.abs(dx), Math.abs(dy)) <= 2 * half) return null;
+    // If the straight lead ends inside the card, the trace exits on its diagonal.
+    const corner = Math.max(0, half - Math.abs(Math.abs(dx) - Math.abs(dy)) / 2);
+    const padX = Math.sign(dx) * (horizontal ? half : corner);
+    const padY = Math.sign(dy) * (horizontal ? corner : half);
+    const x1 = from.cx + padX, y1 = from.cy + padY;
+    const x2 = to.cx - padX, y2 = to.cy - padY;
+    const ax = Math.abs(x2 - x1), ay = Math.abs(y2 - y1);
+    const diagonal = Math.min(ax, ay);
+    const leadX = (ax - diagonal) * Math.sign(dx) / 2;
+    const leadY = (ay - diagonal) * Math.sign(dy) / 2;
+    const route = { points: [], length: 0 };
+    addPoint(route, x1, y1);
+    addPoint(route, x1 + leadX, y1 + leadY);
+    addPoint(route, x2 - leadX, y2 - leadY);
+    addPoint(route, x2, y2);
+
+    const points = route.points;
+    for (let i = 0; i < points.length; i++) {
+      const incoming = points[Math.max(0, i - 1)];
+      const outgoing = points[Math.min(i, points.length - 2)];
+      const miter = 1 + incoming.ux * outgoing.ux + incoming.uy * outgoing.uy;
+      points[i].nx = -(incoming.uy + outgoing.uy) / miter;
+      points[i].ny = (incoming.ux + outgoing.ux) / miter;
+    }
+    return route;
+  }
+
+  // Intersect a parallel offset with the tile's square border.
+  function portDistance(ux, uy, ox, oy, half) {
+    const x = ux ? (half - Math.sign(ux) * ox) / Math.abs(ux) : Infinity;
+    const y = uy ? (half - Math.sign(uy) * oy) / Math.abs(uy) : Infinity;
+    return Math.min(x, y);
+  }
+
+  function buildChord(from, to, half, offset) {
+    const dx = to.cx - from.cx, dy = to.cy - from.cy;
+    const length = Math.hypot(dx, dy);
+    if (!length) return null;
+    const ux = dx / length, uy = dy / length;
+    const ox = -uy * offset, oy = ux * offset;
+    const start = portDistance(ux, uy, ox, oy, half);
+    const end = length - portDistance(-ux, -uy, ox, oy, half);
+    if (end <= start) return null;
+    return {
+      x1: from.cx + ox + ux * start, y1: from.cy + oy + uy * start,
+      x2: from.cx + ox + ux * end, y2: from.cy + oy + uy * end,
+      ux, uy, length: end - start
+    };
+  }
+
+  function refreshNode(id, rec, pos) {
+    const node = nodesById[id] || (nodesById[id] = {
+      id, inputs: Object.create(null), synergy: null, hyperTime: 0,
+      info: { unlocked: false, selected: false, hyper: false, progress: 0, techLevel: 0, dim: false, lens: 'standard' }
     });
+    node.rec = rec;
+    node.pos = pos;
+    node.def = getDef(id);
+    node.meta = getVisualMeta(id, node.def);
+    node.key = node.meta.role === 'core' || node.meta.role === 'hub';
+    node.generation = graphRevision;
+    node.zone = benchZone || zonesByEra[node.meta.era];
+    if (rec.isCiv && !benchZone) {
+      node.zone = zones.find(z => pos.cx >= z.left && pos.cx <= z.right && pos.cy >= z.top && pos.cy <= z.bottom);
+    }
+    return node;
   }
 
-  // ==================== SHARED VECTOR HELPERS ====================
-  function drawHalo(c, x, y, r, meta, lowDetail) {
-    if (lowDetail) return;
-    c.fillStyle = meta.p14;
-    c.beginPath();
-    c.arc(x, y, r, 0, Math.PI * 2);
-    c.fill();
+  function samePorts(edge, from, to, half) {
+    return edge && edge.fromX === from.pos.cx && edge.fromY === from.pos.cy &&
+      edge.toX === to.pos.cx && edge.toY === to.pos.cy && edge.half === half;
   }
 
-  // Minimalist indicator for locked tiles: nothing when non-affordable, static '+' when affordable
-  function drawBlueprintCube(c, cx, cy, t, affordable) {
-    if (!affordable) return;
-    c.strokeStyle = '#34d399';
-    c.lineWidth = 2;
-    c.beginPath();
-    c.moveTo(cx - 5, cy - 6);
-    c.lineTo(cx + 5, cy - 6);
-    c.moveTo(cx, cy - 11);
-    c.lineTo(cx, cy - 1);
-    c.stroke();
-  }
-
-  // Role markers (Hub corner anchors, Aura top diamond, Burst diagonal ticks)
-  function drawRoleMarker(c, x, y, meta, isLod) {
-    const role = meta.role;
-    if (role === 'hub') {
-      c.strokeStyle = '#ffffff';
-      c.lineWidth = 1.5;
-      const b = isLod ? 5 : 4;
-      c.beginPath();
-      // 4 crisp corner brackets inside inner frame
-      c.moveTo(x + 7, y + 7 + b); c.lineTo(x + 7, y + 7); c.lineTo(x + 7 + b, y + 7);
-      c.moveTo(x + 73 - b, y + 7); c.lineTo(x + 73, y + 7); c.lineTo(x + 73, y + 7 + b);
-      c.stroke();
-    } else if (role === 'aura') {
-      const mx = x + 40;
-      const my = y + 10;
-      c.fillStyle = meta.secondary;
-      c.beginPath();
-      c.moveTo(mx, my - 3.5);
-      c.lineTo(mx + 3.5, my);
-      c.lineTo(mx, my + 3.5);
-      c.lineTo(mx - 3.5, my);
-      c.closePath();
-      c.fill();
-    } else if (role === 'burst' && !isLod) {
-      c.strokeStyle = meta.secondary;
-      c.lineWidth = 1.5;
-      c.beginPath();
-      c.moveTo(x + 9, y + 43); c.lineTo(x + 13, y + 39);
-      c.moveTo(x + 71, y + 43); c.lineTo(x + 67, y + 39);
-      c.stroke();
-    }
-  }
-
-  // Clean 1..5 stack tier pips at bottom of showcase window (never blocks center icon!)
-  function drawTierPips(c, x, y, tier, meta) {
-    const count = Math.min(5, Math.max(1, tier));
-    const pipW = 5;
-    const gap = 2.5;
-    const totalW = count * pipW + (count - 1) * gap;
-    const startX = x + 40 - totalW / 2;
-    const py = y + 44.5;
-    c.fillStyle = tier >= 5 ? '#fde047' : meta.primary;
-    for (let i = 0; i < count; i++) {
-      c.fillRect(startX + i * (pipW + gap), py, pipW, 2.2);
-    }
-  }
-
-  // ==================== 18 BOLD SILHOUETTE GEOMETRIC ARCHETYPES ====================
-  function drawClicker(c, cx, cy, t, tier, meta, lowDetail) {
-    drawHalo(c, cx, cy, 15, meta, lowDetail);
-    const p = (t * 0.85) % 1;
-    c.strokeStyle = rgbaStr(meta.pRgb, (1 - p) * 0.8);
-    c.lineWidth = 1.8;
-    c.beginPath();
-    c.arc(cx, cy, 7 + p * 12, 0, Math.PI * 2);
-    c.stroke();
-
-    // Bold rotated diamond turret/prism
-    const rot = t * 1.4;
-    const rad = 9.5;
-    c.fillStyle = meta.p42;
-    c.strokeStyle = meta.primary;
-    c.lineWidth = 2.2;
-    c.beginPath();
-    for (let i = 0; i < 4; i++) {
-      const a = rot + (i * Math.PI) / 2;
-      const px = cx + Math.cos(a) * rad;
-      const py = cy + Math.sin(a) * rad;
-      if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
-    }
-    c.closePath();
-    c.fill();
-    c.stroke();
-
-    c.fillStyle = '#ffffff';
-    c.beginPath();
-    c.arc(cx, cy, 2.8, 0, Math.PI * 2);
-    c.fill();
-  }
-
-  function drawForest(c, cx, cy, t, tier, meta, lowDetail) {
-    drawHalo(c, cx, cy, 15, meta, lowDetail);
-    const baseY = cy + 12;
-    const sway = Math.sin(t * 2.2) * 1.8;
-
-    // Twin bold solid pine silhouettes
-    const trees = [[-9, 17, 7], [8, 15, 6.5], [0, 23, 8.5]];
-    for (let i = 0; i < trees.length; i++) {
-      const [ox, h, hw] = trees[i];
-      const sw = sway * (i === 2 ? 1 : 0.7);
-      c.fillStyle = i === 2 ? meta.p42 : meta.s22;
-      c.strokeStyle = i === 2 ? meta.primary : meta.secondary;
-      c.lineWidth = i === 2 ? 2.1 : 1.6;
-      c.beginPath();
-      c.moveTo(cx + ox + sw, baseY - h);
-      c.lineTo(cx + ox - hw, baseY);
-      c.lineTo(cx + ox + hw, baseY);
-      c.closePath();
-      c.fill();
-      c.stroke();
-    }
-    if (!lowDetail) {
-      const p = (t * 0.55) % 1;
-      c.fillStyle = '#ffffff';
-      c.beginPath();
-      c.arc(cx + Math.sin(t * 3) * 10, baseY - 4 - p * 18, 1.8, 0, Math.PI * 2);
-      c.fill();
-    }
-  }
-
-  function drawHearth(c, cx, cy, t, tier, meta, lowDetail) {
-    drawHalo(c, cx, cy, 16, meta, lowDetail);
-    const baseY = cy + 12;
-    const flick = Math.sin(t * 6.5) * 2.2;
-
-    // Outer solid flame
-    c.fillStyle = meta.p42;
-    c.strokeStyle = meta.primary;
-    c.lineWidth = 2.2;
-    c.beginPath();
-    c.moveTo(cx, baseY - 23 - flick);
-    c.quadraticCurveTo(cx + 14, baseY - 9, cx + 9, baseY);
-    c.lineTo(cx - 9, baseY);
-    c.quadraticCurveTo(cx - 14, baseY - 9, cx, baseY - 23 - flick);
-    c.fill();
-    c.stroke();
-
-    // Inner bright core
-    c.fillStyle = meta.secondary;
-    c.beginPath();
-    c.moveTo(cx, baseY - 13 + flick * 0.5);
-    c.quadraticCurveTo(cx + 6, baseY - 4, cx + 4, baseY);
-    c.lineTo(cx - 4, baseY);
-    c.quadraticCurveTo(cx - 6, baseY - 4, cx, baseY - 13 + flick * 0.5);
-    c.fill();
-
-    c.fillStyle = '#ffffff';
-    c.beginPath();
-    c.arc(cx, baseY - 4, 2.5, 0, Math.PI * 2);
-    c.fill();
-  }
-
-  function drawWater(c, cx, cy, t, tier, meta, lowDetail) {
-    drawHalo(c, cx, cy, 15, meta, lowDetail);
-    // Bold twin wave ribbons + droplet core
-    for (let w = 0; w < 2; w++) {
-      const wy = cy + (w === 0 ? -3 : 6);
-      const ph = t * (2.4 + w * 0.7) + w * 2.1;
-      c.strokeStyle = w === 0 ? meta.primary : meta.secondary;
-      c.lineWidth = w === 0 ? 2.4 : 1.9;
-      c.beginPath();
-      for (let dx = -18; dx <= 18; dx += 6) {
-        const py = wy + Math.sin(dx * 0.18 + ph) * 3.5;
-        if (dx === -18) c.moveTo(cx + dx, py);
-        else c.lineTo(cx + dx, py);
-      }
-      c.stroke();
-    }
-    c.fillStyle = '#ffffff';
-    c.beginPath();
-    c.arc(cx + Math.cos(t * 2) * 8, cy - 3 + Math.sin(t * 2.5) * 2, 2.3, 0, Math.PI * 2);
-    c.fill();
-  }
-
-  function drawMining(c, cx, cy, t, tier, meta, lowDetail) {
-    drawHalo(c, cx, cy, 15, meta, lowDetail);
-    const baseY = cy + 12;
-    const pulse = 1 + 0.08 * Math.sin(t * 3.5);
-    // Chunky crystal cluster
-    const shards = [[-7, -14, 5], [7, -13, 5], [0, -23 * pulse, 6.5]];
-    for (let i = 0; i < shards.length; i++) {
-      const [ox, topOff, hw] = shards[i];
-      c.fillStyle = i === 2 ? meta.p42 : meta.s22;
-      c.strokeStyle = i === 2 ? meta.primary : meta.secondary;
-      c.lineWidth = i === 2 ? 2.2 : 1.7;
-      c.beginPath();
-      c.moveTo(cx + ox, baseY + topOff);
-      c.lineTo(cx + ox + hw, baseY);
-      c.lineTo(cx + ox - hw, baseY);
-      c.closePath();
-      c.fill();
-      c.stroke();
-    }
-    // Bright glint cross
-    const gs = 4 + Math.sin(t * 4) * 1.5;
-    c.strokeStyle = '#ffffff';
-    c.lineWidth = 1.6;
-    c.beginPath();
-    c.moveTo(cx - gs, cy - 7); c.lineTo(cx + gs, cy - 7);
-    c.moveTo(cx, cy - 7 - gs); c.lineTo(cx, cy - 7 + gs);
-    c.stroke();
-  }
-
-  function drawCity(c, cx, cy, t, tier, meta, lowDetail) {
-    drawHalo(c, cx, cy, 15, meta, lowDetail);
-    const baseY = cy + 12;
-    const blds = [[-13, 14, 9], [12, 12, 9], [-1, 22, 11]];
-    for (let i = 0; i < blds.length; i++) {
-      const [ox, h, w] = blds[i];
-      const bx = cx + ox - w / 2;
-      const by = baseY - h;
-      c.fillStyle = i === 2 ? meta.p42 : '#0c152b';
-      c.strokeStyle = i === 2 ? meta.primary : meta.secondary;
-      c.lineWidth = i === 2 ? 2.1 : 1.6;
-      c.fillRect(bx, by, w, h);
-      c.strokeRect(bx, by, w, h);
-    }
-    // Bold illuminated central spire window + beacon
-    c.fillStyle = '#ffffff';
-    c.fillRect(cx - 3, baseY - 18, 4, 4);
-    if (tier >= 3) {
-      c.fillStyle = rgbaStr(meta.pRgb, 0.35 + 0.15 * Math.sin(t * 4));
-      c.fillRect(cx - 2.5, cy - 17, 3, 8);
-    }
-  }
-
-  function drawCraft(c, cx, cy, t, tier, meta, lowDetail) {
-    drawHalo(c, cx, cy, 15, meta, lowDetail);
-    // Bold infinity / figure-8 shuttle loop
-    c.strokeStyle = meta.primary;
-    c.lineWidth = 2.2;
-    c.beginPath();
-    const steps = lowDetail ? 18 : 26;
-    for (let i = 0; i <= steps; i++) {
-      const a = (i / steps) * Math.PI * 2;
-      const px = cx + Math.sin(a) * 16;
-      const py = cy + Math.sin(a * 2) * 8;
-      if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
-    }
-    c.stroke();
-
-    const a = t * 2.8;
-    c.fillStyle = '#ffffff';
-    c.beginPath();
-    c.arc(cx + Math.sin(a) * 16, cy + Math.sin(a * 2) * 8, 3.2, 0, Math.PI * 2);
-    c.fill();
-  }
-
-  function drawBoldGear(c, gx, gy, r, teeth, rot, strokeCol, fillCol) {
-    c.fillStyle = fillCol;
-    c.strokeStyle = strokeCol;
-    c.lineWidth = 2.0;
-    c.beginPath();
-    const step = (Math.PI * 2) / (teeth * 2);
-    for (let i = 0; i < teeth * 2; i++) {
-      const a = rot + i * step;
-      const rr = i % 2 === 0 ? r + 2.5 : r - 1.5;
-      const px = gx + Math.cos(a) * rr;
-      const py = gy + Math.sin(a) * rr;
-      if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
-    }
-    c.closePath();
-    c.fill();
-    c.stroke();
-
-    c.fillStyle = '#080d1a';
-    c.beginPath();
-    c.arc(gx, gy, r * 0.36, 0, Math.PI * 2);
-    c.fill();
-    c.stroke();
-  }
-
-  function drawGear(c, cx, cy, t, tier, meta, lowDetail) {
-    drawHalo(c, cx, cy, 15, meta, lowDetail);
-    drawBoldGear(c, cx - 5, cy + 2, 9.5, 6, t * 1.3, meta.primary, meta.p42);
-    drawBoldGear(c, cx + 10, cy - 5, 6.2, 5, -t * 1.6 + 0.3, meta.secondary, meta.s22);
-  }
-
-  function drawLightning(c, cx, cy, t, tier, meta, lowDetail) {
-    drawHalo(c, cx, cy, 15, meta, lowDetail);
-    // Bold solid thunderbolt + plasma spark
-    const pulse = 0.92 + 0.08 * Math.sin(t * 14);
-    c.fillStyle = meta.p42;
-    c.strokeStyle = meta.primary;
-    c.lineWidth = 2.1;
-    c.beginPath();
-    c.moveTo(cx + 3, cy - 13 * pulse);
-    c.lineTo(cx - 8, cy + 1);
-    c.lineTo(cx - 1, cy + 1);
-    c.lineTo(cx - 4, cy + 13 * pulse);
-    c.lineTo(cx + 9, cy - 2);
-    c.lineTo(cx + 2, cy - 2);
-    c.closePath();
-    c.fill();
-    c.stroke();
-
-    c.fillStyle = '#ffffff';
-    c.beginPath();
-    c.arc(cx, cy, 2.2, 0, Math.PI * 2);
-    c.fill();
-  }
-
-  function drawCircuit(c, cx, cy, t, tier, meta, lowDetail) {
-    drawHalo(c, cx, cy, 15, meta, lowDetail);
-    // Thick 4-way bus pins
-    c.strokeStyle = meta.secondary;
-    c.lineWidth = 2.2;
-    c.beginPath();
-    c.moveTo(cx - 18, cy); c.lineTo(cx + 18, cy);
-    c.moveTo(cx, cy - 14); c.lineTo(cx, cy + 14);
-    c.stroke();
-
-    // Solid chip body
-    c.fillStyle = '#091124';
-    c.strokeStyle = meta.primary;
-    c.lineWidth = 2.2;
-    c.fillRect(cx - 8, cy - 8, 16, 16);
-    c.strokeRect(cx - 8, cy - 8, 16, 16);
-
-    // Pulsing inner core
-    const p = 0.6 + 0.4 * Math.sin(t * 4);
-    c.fillStyle = rgbaStr(meta.pRgb, p);
-    c.fillRect(cx - 3.5, cy - 3.5, 7, 7);
-  }
-
-  function drawBio(c, cx, cy, t, tier, meta, lowDetail) {
-    drawHalo(c, cx, cy, 15, meta, lowDetail);
-    // Bold double-helix wave
-    const steps = 6;
-    for (let i = 0; i < steps; i++) {
-      const f = i / (steps - 1);
-      const px = cx - 15 + f * 30;
-      const ph = f * Math.PI * 2 + t * 2.5;
-      const y1 = cy + Math.sin(ph) * 8;
-      const y2 = cy - Math.sin(ph) * 8;
-      c.strokeStyle = meta.s45;
-      c.lineWidth = 1.6;
-      c.beginPath();
-      c.moveTo(px, y1); c.lineTo(px, y2);
-      c.stroke();
-
-      c.fillStyle = meta.primary;
-      c.beginPath(); c.arc(px, y1, 2.8, 0, Math.PI * 2); c.fill();
-      c.fillStyle = meta.secondary;
-      c.beginPath(); c.arc(px, y2, 2.6, 0, Math.PI * 2); c.fill();
-    }
-  }
-
-  function drawOrbit(c, cx, cy, t, tier, meta, lowDetail) {
-    drawHalo(c, cx, cy, 15, meta, lowDetail);
-    // Bold tilted ring + solid planet/star
-    c.save();
-    c.translate(cx, cy);
-    c.rotate(-0.42);
-    c.strokeStyle = meta.primary;
-    c.lineWidth = 2.0;
-    c.beginPath();
-    c.ellipse(0, 0, 17, 6.5, 0, 0, Math.PI * 2);
-    c.stroke();
-
-    const a = t * 2.1;
-    c.fillStyle = '#ffffff';
-    c.beginPath();
-    c.arc(Math.cos(a) * 17, Math.sin(a) * 6.5, 2.8, 0, Math.PI * 2);
-    c.fill();
-    c.restore();
-
-    c.fillStyle = meta.primary;
-    c.strokeStyle = meta.secondary;
-    c.lineWidth = 1.8;
-    c.beginPath();
-    c.arc(cx, cy, 6.5, 0, Math.PI * 2);
-    c.fill();
-    c.stroke();
-  }
-
-  function drawVortex(c, cx, cy, t, tier, meta, lowDetail) {
-    drawHalo(c, cx, cy, 15, meta, lowDetail);
-    // Twin bold spiral arms around black singularity
-    const arms = 2;
-    const pts = lowDetail ? 8 : 12;
-    for (let a = 0; a < arms; a++) {
-      const base = t * 2.4 + a * Math.PI;
-      c.strokeStyle = a === 0 ? meta.primary : meta.secondary;
-      c.lineWidth = 2.3;
-      c.beginPath();
-      for (let i = 0; i <= pts; i++) {
-        const f = i / pts;
-        const rr = 5 + f * 12;
-        const ang = base + f * 2.2;
-        const px = cx + Math.cos(ang) * rr;
-        const py = cy + Math.sin(ang) * rr * 0.75;
-        if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
-      }
-      c.stroke();
-    }
-    c.fillStyle = '#050812';
-    c.strokeStyle = '#ffffff';
-    c.lineWidth = 1.8;
-    c.beginPath();
-    c.arc(cx, cy, 4.8, 0, Math.PI * 2);
-    c.fill();
-    c.stroke();
-  }
-
-  function drawQuantum(c, cx, cy, t, tier, meta, lowDetail) {
-    drawHalo(c, cx, cy, 15, meta, lowDetail);
-    const ox = Math.sin(t * 2.6) * 2;
-    // Bold entangled twin rings
-    c.strokeStyle = meta.primary;
-    c.lineWidth = 2.1;
-    c.beginPath();
-    c.arc(cx - 6 - ox, cy, 7.5, 0, Math.PI * 2);
-    c.stroke();
-
-    c.strokeStyle = meta.secondary;
-    c.beginPath();
-    c.arc(cx + 6 + ox, cy, 7.5, 0, Math.PI * 2);
-    c.stroke();
-
-    c.fillStyle = '#ffffff';
-    c.beginPath();
-    c.arc(cx - 6 - ox, cy, 2.5, 0, Math.PI * 2);
-    c.arc(cx + 6 + ox, cy, 2.5, 0, Math.PI * 2);
-    c.fill();
-  }
-
-  function drawChrono(c, cx, cy, t, tier, meta, lowDetail) {
-    drawHalo(c, cx, cy, 15, meta, lowDetail);
-    c.fillStyle = meta.p26;
-    c.strokeStyle = meta.primary;
-    c.lineWidth = 2.2;
-    c.beginPath();
-    c.arc(cx, cy, 12.5, 0, Math.PI * 2);
-    c.fill();
-    c.stroke();
-
-    const a1 = t * 2.0;
-    const a2 = -t * 3.2;
-    c.strokeStyle = '#ffffff';
-    c.lineWidth = 2.2;
-    c.beginPath();
-    c.moveTo(cx, cy); c.lineTo(cx + Math.cos(a1) * 9, cy + Math.sin(a1) * 9);
-    c.stroke();
-
-    c.strokeStyle = meta.secondary;
-    c.lineWidth = 1.8;
-    c.beginPath();
-    c.moveTo(cx, cy); c.lineTo(cx + Math.cos(a2) * 6.5, cy + Math.sin(a2) * 6.5);
-    c.stroke();
-  }
-
-  function drawHypercube(c, cx, cy, t, tier, meta, lowDetail) {
-    drawHalo(c, cx, cy, 15, meta, lowDetail);
-    const a1 = t * 0.9;
-    const a2 = -t * 1.3;
-    const rOut = 12.5;
-    const rIn = 6.2;
-
-    c.strokeStyle = meta.primary;
-    c.lineWidth = 2.1;
-    c.beginPath();
-    for (let i = 0; i < 4; i++) {
-      const a = a1 + (i * Math.PI) / 2;
-      const px = cx + Math.cos(a) * rOut;
-      const py = cy + Math.sin(a) * rOut * 0.85;
-      if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
-    }
-    c.closePath();
-    c.stroke();
-
-    c.fillStyle = meta.s45;
-    c.strokeStyle = '#ffffff';
-    c.lineWidth = 1.7;
-    c.beginPath();
-    for (let i = 0; i < 4; i++) {
-      const a = a2 + (i * Math.PI) / 2;
-      const px = cx + Math.cos(a) * rIn;
-      const py = cy + Math.sin(a) * rIn * 0.85;
-      if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
-    }
-    c.closePath();
-    c.fill();
-    c.stroke();
-  }
-
-  function drawDivine(c, cx, cy, t, tier, meta, lowDetail) {
-    drawHalo(c, cx, cy, 16, meta, lowDetail);
-    // Bold 4-point star + outer halo
-    c.strokeStyle = meta.primary;
-    c.lineWidth = 1.8;
-    c.beginPath();
-    c.arc(cx, cy, 11.5, 0, Math.PI * 2);
-    c.stroke();
-
-    const s = 12 + Math.sin(t * 3) * 1.4;
-    c.fillStyle = '#ffffff';
-    c.strokeStyle = meta.secondary;
-    c.lineWidth = 1.6;
-    c.beginPath();
-    c.moveTo(cx, cy - s);
-    c.lineTo(cx + 3.5, cy - 3.5);
-    c.lineTo(cx + s, cy);
-    c.lineTo(cx + 3.5, cy + 3.5);
-    c.lineTo(cx, cy + s);
-    c.lineTo(cx - 3.5, cy + 3.5);
-    c.lineTo(cx - s, cy);
-    c.lineTo(cx - 3.5, cy - 3.5);
-    c.closePath();
-    c.fill();
-    c.stroke();
-  }
-
-  // L1 凡世文明方块 · 霓虹城市蓝图晶体
-  function drawCivL1(c, cx, cy, t, tier, meta, techLevel, lowDetail) {
-    const lv = Math.max(0, Math.min(10, techLevel | 0));
-    const converged = lv >= 10;
-    drawHalo(c, cx, cy, 15.5, meta, lowDetail);
-
-    // 旋转蓝图菱形外框 (保持在 cy ± 15.5 内)
-    const outerR = 14.5;
-    const rot = t * 0.35;
-    c.save();
-    c.translate(cx, cy);
-    c.rotate(rot);
-    c.strokeStyle = converged ? '#bae6fd' : meta.p75;
-    c.lineWidth = converged ? 1.8 : 1.5;
-    c.beginPath();
-    c.moveTo(0, -outerR);
-    c.lineTo(outerR * 1.15, 0);
-    c.lineTo(0, outerR);
-    c.lineTo(-outerR * 1.15, 0);
-    c.closePath();
-    c.stroke();
-
-    if (converged) {
-      // 完美凡世：内嵌金色蓝图辅助线框
-      const innerR = 11.2;
-      c.strokeStyle = 'rgba(253, 224, 71, 0.72)';
-      c.lineWidth = 1.1;
-      c.beginPath();
-      c.moveTo(0, -innerR);
-      c.lineTo(innerR * 1.15, 0);
-      c.lineTo(0, innerR);
-      c.lineTo(-innerR * 1.15, 0);
-      c.closePath();
-      c.stroke();
-    }
-    c.restore();
-
-    // 四角蓝图卡尺刻度
-    if (!lowDetail) {
-      c.strokeStyle = meta.s45;
-      c.lineWidth = 1.2;
-      const bx = 21, by = 13.5, bl = 3.5;
-      c.beginPath();
-      c.moveTo(cx - bx, cy - by + bl); c.lineTo(cx - bx, cy - by); c.lineTo(cx - bx + bl, cy - by);
-      c.moveTo(cx + bx - bl, cy - by); c.lineTo(cx + bx, cy - by); c.lineTo(cx + bx, cy - by + bl);
-      c.moveTo(cx - bx, cy + by - bl); c.lineTo(cx - bx, cy + by); c.lineTo(cx - bx + bl, cy + by);
-      c.moveTo(cx + bx - bl, cy + by); c.lineTo(cx + bx, cy + by); c.lineTo(cx + bx, cy + by - bl);
-      c.stroke();
-    }
-
-    // 阶3+: 左右反向慢旋工程弧括 (机械/蒸汽演化)
-    if (lv >= 3) {
-      const arcRot = -t * 0.9;
-      c.strokeStyle = meta.secondary;
-      c.lineWidth = 1.4;
-      for (let s = 0; s < 2; s++) {
-        const a0 = arcRot + s * Math.PI - 0.55;
-        c.beginPath();
-        c.arc(cx, cy, 17.5, a0, a0 + 1.1);
-        c.stroke();
-      }
-    }
-
-    // 核心微型城市天际线（随科技阶数拔节生长）
-    const baseY = cy + 10.5;
-    const growth = lv * 0.35;
-    const towers = [
-      [-9, 8 + growth * 0.6, 5],
-      [9, 9 + growth * 0.7, 5],
-      [0, 14 + growth, 6.5]
-    ];
-    for (let i = 0; i < towers.length; i++) {
-      const [ox, h, w] = towers[i];
-      const tx = cx + ox - w * 0.5;
-      const ty = baseY - h;
-      c.fillStyle = i === 2 ? meta.p42 : '#091526';
-      c.strokeStyle = i === 2 ? meta.primary : meta.secondary;
-      c.lineWidth = i === 2 ? 1.7 : 1.3;
-      c.fillRect(tx, ty, w, h);
-      c.strokeRect(tx, ty, w, h);
-    }
-
-    // 呼吸窗灯
-    const winAlpha = 0.55 + 0.4 * Math.sin(t * 3.8);
-    c.fillStyle = `rgba(255, 255, 255, ${winAlpha.toFixed(2)})`;
-    c.fillRect(cx - 1.5, baseY - 10 - growth * 0.5, 3, 2.5);
-    if (lv >= 2) {
-      c.fillStyle = converged ? '#fde047' : meta.secondary;
-      c.fillRect(cx - 10, baseY - 5.5, 2, 2);
-      c.fillRect(cx + 8, baseY - 6.5, 2, 2);
-    }
-
-    // 阶6+: 全息蓝图扫描线 + 4 条短电路脉冲引线
-    if (lv >= 6 && !lowDetail) {
-      const scanY = cy - 11 + ((t * 14) % 22);
-      c.strokeStyle = 'rgba(0, 240, 255, 0.7)';
-      c.lineWidth = 1.2;
-      c.beginPath();
-      c.moveTo(cx - 16, scanY);
-      c.lineTo(cx + 16, scanY);
-      c.stroke();
-
-      c.strokeStyle = meta.p75;
-      c.lineWidth = 1.2;
-      c.beginPath();
-      c.moveTo(cx - 21, cy); c.lineTo(cx - 15, cy);
-      c.moveTo(cx + 15, cy); c.lineTo(cx + 21, cy);
-      c.stroke();
-    }
-
-    // 阶10: 垂直塔尖光柱 + 4 颗晶框巡航数据光点
-    if (converged) {
-      const topY = baseY - (14 + growth);
-      c.strokeStyle = 'rgba(253, 224, 71, 0.85)';
-      c.lineWidth = 1.8;
-      c.beginPath();
-      c.moveTo(cx, topY);
-      c.lineTo(cx, Math.max(cy - 15.5, topY - 6));
-      c.stroke();
-
-      if (!lowDetail) {
-        c.fillStyle = '#ffffff';
-        for (let k = 0; k < 4; k++) {
-          const ang = rot + (k * Math.PI) / 2 + t * 1.4;
-          const ox = cx + Math.cos(ang) * outerR * 1.15;
-          const oy = cy + Math.sin(ang) * outerR;
-          c.beginPath();
-          c.arc(ox, oy, 1.8, 0, Math.PI * 2);
-          c.fill();
-        }
-      }
-    }
-  }
-
-  // L2 星际文明方块 · 戴森星核浑天仪
-  function drawCivL2(c, cx, cy, t, tier, meta, techLevel, lowDetail) {
-    const lv = Math.max(0, Math.min(10, techLevel | 0));
-    const converged = lv >= 10;
-    drawHalo(c, cx, cy, 16, meta, lowDetail);
-
-    // 阶6+: 紫红色曲速脉冲涟漪
-    if (lv >= 6 && !lowDetail) {
-      const wp = (t * 0.75) % 1;
-      c.strokeStyle = `rgba(232, 121, 249, ${((1 - wp) * 0.55).toFixed(2)})`;
-      c.lineWidth = 1.3;
-      c.beginPath();
-      c.ellipse(cx, cy, 8 + wp * 15, 5 + wp * 9.5, 0, 0, Math.PI * 2);
-      c.stroke();
-    }
-
-    // 阶10: 上下相对论极轴喷流光束 (限制在 cy ± 15.5 内)
-    if (converged) {
-      const jet = 12 + Math.sin(t * 7) * 2.5;
-      const grad = c.createLinearGradient(cx, cy - jet, cx, cy + jet);
-      grad.addColorStop(0, 'rgba(253, 224, 71, 0)');
-      grad.addColorStop(0.5, 'rgba(255, 255, 255, 0.85)');
-      grad.addColorStop(1, 'rgba(253, 224, 71, 0)');
-      c.strokeStyle = grad;
-      c.lineWidth = 2.2;
-      c.beginPath();
-      c.moveTo(cx, cy - jet);
-      c.lineTo(cx, cy + jet);
-      c.stroke();
-    }
-
-    // 1) 主倾斜戴森轨道环 + 巡航星舰
-    c.save();
-    c.translate(cx, cy);
-    c.rotate(-0.42 + Math.sin(t * 0.6) * 0.08);
-    c.strokeStyle = meta.primary;
-    c.lineWidth = 1.9;
-    c.beginPath();
-    c.ellipse(0, 0, 21, 7.2, 0, 0, Math.PI * 2);
-    c.stroke();
-
-    const s1 = t * 2.2;
-    c.fillStyle = '#ffffff';
-    c.beginPath();
-    c.arc(Math.cos(s1) * 21, Math.sin(s1) * 7.2, 2.2, 0, Math.PI * 2);
-    c.fill();
-    c.restore();
-
-    // 2) 阶3+: 反向倾角分段戴森捕能云环
-    if (lv >= 3) {
-      c.save();
-      c.translate(cx, cy);
-      c.rotate(0.58 - Math.cos(t * 0.5) * 0.06);
-      c.strokeStyle = meta.secondary;
-      c.lineWidth = 1.7;
-      for (let seg = 0; seg < 3; seg++) {
-        const a0 = t * 1.1 + (seg * Math.PI * 2) / 3;
-        c.beginPath();
-        c.ellipse(0, 0, 18.5, 6.8, 0, a0, a0 + 1.25);
-        c.stroke();
-      }
-      if (converged) {
-        const s2 = -t * 2.6 + 1.2;
-        c.fillStyle = '#fde047';
-        c.beginPath();
-        c.arc(Math.cos(s2) * 18.5, Math.sin(s2) * 6.8, 2.1, 0, Math.PI * 2);
-        c.fill();
-      }
-      c.restore();
-    }
-
-    // 3) 阶6+: 高倾角陀螺内环
-    if (lv >= 6) {
-      c.save();
-      c.translate(cx, cy);
-      c.rotate(1.38 + Math.sin(t * 0.8) * 0.12);
-      c.strokeStyle = converged ? 'rgba(253, 224, 71, 0.85)' : 'rgba(199, 210, 254, 0.72)';
-      c.lineWidth = 1.4;
-      c.beginPath();
-      c.ellipse(0, 0, 14.2, 5.2, 0, 0, Math.PI * 2);
-      c.stroke();
-      c.restore();
-    }
-
-    // 中央恒星 / 中子星奇点核
-    const corePulse = 1 + 0.12 * Math.sin(t * 4.5);
-    const coreR = (converged ? 5.6 : 4.8) * corePulse;
-    c.fillStyle = converged ? 'rgba(253, 224, 71, 0.42)' : meta.s45;
-    c.beginPath();
-    c.arc(cx, cy, coreR * 1.45, 0, Math.PI * 2);
-    c.fill();
-
-    c.fillStyle = converged ? '#fde047' : meta.secondary;
-    c.strokeStyle = '#ffffff';
-    c.lineWidth = 1.4;
-    c.beginPath();
-    c.arc(cx, cy, coreR, 0, Math.PI * 2);
-    c.fill();
-    c.stroke();
-
-    c.fillStyle = '#ffffff';
-    c.beginPath();
-    c.arc(cx, cy, 2.1, 0, Math.PI * 2);
-    c.fill();
-  }
-
-  // L3 宇宙文明方块 · 四维时空超立方织机
-  function drawCivL3(c, cx, cy, t, tier, meta, techLevel, lowDetail) {
-    const lv = Math.max(0, Math.min(10, techLevel | 0));
-    const converged = lv >= 10;
-    drawHalo(c, cx, cy, 16, meta, lowDetail);
-
-    // 莫比乌斯时间线 ∞ 无限环 + 流动光珠
-    c.strokeStyle = converged ? 'rgba(253, 224, 71, 0.85)' : meta.p75;
-    c.lineWidth = converged ? 1.8 : 1.5;
-    c.beginPath();
-    const infSteps = lowDetail ? 18 : 28;
-    for (let i = 0; i <= infSteps; i++) {
-      const a = (i / infSteps) * Math.PI * 2;
-      const px = cx + Math.sin(a) * 19.5;
-      const py = cy + Math.sin(a * 2) * 7.2;
-      if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
-    }
-    c.stroke();
-
-    // 流动时间光珠
-    const beadCount = lv >= 3 ? 2 : 1;
-    for (let b = 0; b < beadCount; b++) {
-      const ba = t * (converged ? 2.8 : 2.1) + b * Math.PI;
-      c.fillStyle = b === 0 ? '#ffffff' : meta.secondary;
-      c.beginPath();
-      c.arc(cx + Math.sin(ba) * 19.5, cy + Math.sin(ba * 2) * 7.2, 2.1, 0, Math.PI * 2);
-      c.fill();
-    }
-
-    // 4D 超立方体投影 (外框 + 反向内框 + 阶3+连杆)
-    const aOut = t * 0.75;
-    const aIn = -t * 1.15;
-    const rOutX = 14.5, rOutY = 12.5;
-    const rInX = 7.4, rInY = 6.4;
-    const outPts = [];
-    const inPts = [];
-    for (let i = 0; i < 4; i++) {
-      const ao = aOut + (i * Math.PI) / 2;
-      const ai = aIn + (i * Math.PI) / 2;
-      outPts.push([cx + Math.cos(ao) * rOutX, cy + Math.sin(ao) * rOutY]);
-      inPts.push([cx + Math.cos(ai) * rInX, cy + Math.sin(ai) * rInY]);
-    }
-
-    if (lv >= 3) {
-      // 维度连杆
-      c.strokeStyle = converged ? 'rgba(255, 255, 255, 0.78)' : meta.s45;
-      c.lineWidth = converged ? 1.3 : 1.1;
-      c.beginPath();
-      for (let i = 0; i < 4; i++) {
-        c.moveTo(outPts[i][0], outPts[i][1]);
-        c.lineTo(inPts[i][0], inPts[i][1]);
-      }
-      c.stroke();
-
-      // 外超立方面
-      c.strokeStyle = meta.primary;
-      c.lineWidth = 1.7;
-      c.beginPath();
-      for (let i = 0; i < 4; i++) {
-        if (i === 0) c.moveTo(outPts[i][0], outPts[i][1]);
-        else c.lineTo(outPts[i][0], outPts[i][1]);
-      }
-      c.closePath();
-      c.stroke();
-    }
-
-    // 内超立方面
-    c.fillStyle = converged ? 'rgba(253, 224, 71, 0.24)' : meta.s22;
-    c.strokeStyle = converged ? '#ffffff' : meta.secondary;
-    c.lineWidth = 1.6;
-    c.beginPath();
-    for (let i = 0; i < 4; i++) {
-      if (i === 0) c.moveTo(inPts[i][0], inPts[i][1]);
-      else c.lineTo(inPts[i][0], inPts[i][1]);
-    }
-    c.closePath();
-    c.fill();
-    c.stroke();
-
-    // 阶6+: 外围 4 颗多元宇宙泡泡微球
-    if (lv >= 6 && !lowDetail) {
-      for (let m = 0; m < 4; m++) {
-        const ma = t * 1.1 + (m * Math.PI) / 2;
-        const mx = cx + Math.cos(ma) * 21.5;
-        const my = cy + Math.sin(ma) * 13.0;
-        c.fillStyle = m % 2 === 0 ? meta.primary : meta.secondary;
-        c.beginPath();
-        c.arc(mx, my, 2.0, 0, Math.PI * 2);
-        c.fill();
-      }
-    }
-
-    // 阶10: 中央神圣四角星芒; 未满阶则为时空中心核
-    if (converged) {
-      const s = 7.5 + Math.sin(t * 3.5) * 1.0;
-      c.fillStyle = '#ffffff';
-      c.strokeStyle = '#fde047';
-      c.lineWidth = 1.2;
-      c.beginPath();
-      c.moveTo(cx, cy - s);
-      c.lineTo(cx + 2.2, cy - 2.2);
-      c.lineTo(cx + s, cy);
-      c.lineTo(cx + 2.2, cy + 2.2);
-      c.lineTo(cx, cy + s);
-      c.lineTo(cx - 2.2, cy + 2.2);
-      c.lineTo(cx - s, cy);
-      c.lineTo(cx - 2.2, cy - 2.2);
-      c.closePath();
-      c.fill();
-      c.stroke();
-    } else {
-      c.fillStyle = '#ffffff';
-      c.beginPath();
-      c.arc(cx, cy, 2.3, 0, Math.PI * 2);
-      c.fill();
-    }
-  }
-
-  function drawCivCore(c, cx, cy, t, tier, meta, techLevel, lowDetail) {
-    if (meta.id === 'civ_l1') {
-      drawCivL1(c, cx, cy, t, tier, meta, techLevel, lowDetail);
-      return;
-    }
-    if (meta.id === 'civ_l2') {
-      drawCivL2(c, cx, cy, t, tier, meta, techLevel, lowDetail);
-      return;
-    }
-    if (meta.id === 'civ_l3') {
-      drawCivL3(c, cx, cy, t, tier, meta, techLevel, lowDetail);
-      return;
-    }
-
-    // 未知 civ_id 兜底
-    drawHalo(c, cx, cy, 16, meta, lowDetail);
-    const layers = Math.max(1, Math.min(3, Math.ceil((techLevel + 1) / 4) + 1));
-    for (let l = 0; l < layers; l++) {
-      const r = 6 + l * 4.2;
-      const rot = t * (l % 2 === 0 ? 1.0 : -1.25);
-      c.strokeStyle = l % 2 === 0 ? meta.primary : meta.secondary;
-      c.lineWidth = l === layers - 1 ? 2.2 : 1.7;
-      c.beginPath();
-      for (let i = 0; i < 6; i++) {
-        const a = rot + (i * Math.PI) / 3;
-        const px = cx + Math.cos(a) * r;
-        const py = cy + Math.sin(a) * r;
-        if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
-      }
-      c.closePath();
-      c.stroke();
-    }
-    c.fillStyle = '#ffffff';
-    c.beginPath();
-    c.arc(cx, cy, 2.8, 0, Math.PI * 2);
-    c.fill();
-  }
-
-  const ARCHETYPE_DRAWERS = {
-    clicker: drawClicker,
-    forest: drawForest,
-    hearth: drawHearth,
-    water: drawWater,
-    mining: drawMining,
-    city: drawCity,
-    craft: drawCraft,
-    gear: drawGear,
-    lightning: drawLightning,
-    circuit: drawCircuit,
-    bio: drawBio,
-    orbit: drawOrbit,
-    vortex: drawVortex,
-    quantum: drawQuantum,
-    chrono: drawChrono,
-    hypercube: drawHypercube,
-    divine: drawDivine
-  };
-
-  // ==================== ZONE-LEVEL AMBIENCE EFFECTS (10 ERAS + BENCH) ====================
-  function drawZoneAmbience(c, tSec, minWX, minWY, maxWX, maxWY, lowDetail) {
-    if (!currentZones || currentZones.length === 0) return;
-
-    for (let zi = 0; zi < currentZones.length; zi++) {
-      const z = currentZones[zi];
-      if (z.maxX < minWX || z.minX > maxWX || z.maxY < minWY || z.minY > maxWY) continue;
-
-      const zw = z.maxX - z.minX;
-      const zh = z.maxY - z.minY;
-      const zcx = (z.minX + z.maxX) * 0.5;
-      const zcy = (z.minY + z.maxY) * 0.5;
-
-      c.save();
-      c.beginPath();
-      c.rect(z.minX, z.minY, zw, zh);
-      c.clip();
-
-      if (z.isBench) {
-        // Subtle sweeping radar scan across full 108 matrix
-        const scanX = z.minX + ((tSec * 90) % (zw + 120)) - 60;
-        const grad = c.createLinearGradient(scanX - 40, 0, scanX + 40, 0);
-        grad.addColorStop(0, 'rgba(0, 240, 255, 0)');
-        grad.addColorStop(0.5, 'rgba(0, 240, 255, 0.06)');
-        grad.addColorStop(1, 'rgba(0, 240, 255, 0)');
-        c.fillStyle = grad;
-        c.fillRect(scanX - 40, z.minY, 80, zh);
-        c.restore();
-        continue;
-      }
-
-      const era = z.eraId;
-      if (era === 1) {
-        // Era 1: Campfire warm center breath + drifting emerald fireflies
-        const pulse = 0.06 + 0.03 * Math.sin(tSec * 1.6);
-        c.fillStyle = `rgba(52, 211, 153, ${pulse.toFixed(3)})`;
-        c.beginPath();
-        c.ellipse(zcx, zcy, zw * 0.42, zh * 0.42, 0, 0, Math.PI * 2);
-        c.fill();
-        if (!lowDetail) {
-          for (let i = 0; i < 8; i++) {
-            const p = (tSec * 0.14 + i * 0.125) % 1;
-            const fx = z.minX + ((i * 73 + 29) % Math.max(20, zw));
-            const fy = z.maxY - p * zh;
-            c.fillStyle = `rgba(167, 243, 208, ${(Math.sin(p * Math.PI) * 0.55).toFixed(2)})`;
-            c.beginPath();
-            c.arc(fx + Math.sin(tSec * 1.5 + i) * 6, fy, 1.5, 0, Math.PI * 2);
-            c.fill();
-          }
-        }
-      } else if (era === 2) {
-        // Era 2: Stone-grid masonry lines + dual canal shimmer along top/bottom
-        c.strokeStyle = 'rgba(56, 189, 248, 0.08)';
-        c.lineWidth = 1;
-        c.beginPath();
-        c.moveTo(z.minX, z.minY + 14); c.lineTo(z.maxX, z.minY + 14);
-        c.moveTo(z.minX, z.maxY - 14); c.lineTo(z.maxX, z.maxY - 14);
-        c.stroke();
-        const flow = (tSec * 42) % 48;
-        c.strokeStyle = 'rgba(186, 230, 253, 0.18)';
-        c.setLineDash([12, 36]);
-        c.lineDashOffset = -flow;
-        c.beginPath();
-        c.moveTo(z.minX, z.minY + 14); c.lineTo(z.maxX, z.minY + 14);
-        c.moveTo(z.maxX, z.maxY - 14); c.lineTo(z.minX, z.maxY - 14);
-        c.stroke();
-        c.setLineDash([]);
-        if (!lowDetail) {
-          // 2 cruising micro sailboats along top & bottom city canals
-          const pTop = (tSec * 0.08) % 1;
-          const pBot = (tSec * 0.08 + 0.5) % 1;
-          drawCarrier(c, 2, z.minX + pTop * zw, z.minY + 14, 0, tSec, null, false);
-          drawCarrier(c, 2, z.maxX - pBot * zw, z.maxY - 14, Math.PI, tSec, null, false);
-        }
-      } else if (era === 3) {
-        // Era 3: Industrial caution stripes at corners + rising furnace embers
-        c.fillStyle = 'rgba(251, 146, 60, 0.055)';
-        c.fillRect(z.minX, z.minY, zw, zh);
-        c.strokeStyle = 'rgba(251, 146, 60, 0.25)';
-        c.lineWidth = 2;
-        c.beginPath();
-        for (let k = 0; k < 3; k++) {
-          const o = k * 8;
-          c.moveTo(z.minX + o, z.minY + 18); c.lineTo(z.minX + 18 + o, z.minY);
-          c.moveTo(z.maxX - o, z.maxY - 18); c.lineTo(z.maxX - 18 - o, z.maxY);
-        }
-        c.stroke();
-        if (!lowDetail) {
-          for (let i = 0; i < 8; i++) {
-            const p = (tSec * 0.24 + i * 0.13) % 1;
-            const ex = z.minX + ((i * 89 + 41) % Math.max(20, zw));
-            const ey = z.maxY - p * zh;
-            c.fillStyle = `rgba(253, 224, 71, ${(1 - p) * 0.5})`;
-            c.fillRect(ex, ey, 2, 2);
-          }
-        }
-      } else if (era === 4) {
-        // Era 4: Cyber full-zone sweeping data scan beam + matrix bits
-        const sy = z.minY + ((tSec * 65) % (zh + 40)) - 20;
-        const grad = c.createLinearGradient(0, sy - 16, 0, sy + 16);
-        grad.addColorStop(0, 'rgba(0, 240, 255, 0)');
-        grad.addColorStop(0.5, 'rgba(0, 240, 255, 0.14)');
-        grad.addColorStop(1, 'rgba(0, 240, 255, 0)');
-        c.fillStyle = grad;
-        c.fillRect(z.minX, sy - 16, zw, 32);
-        c.strokeStyle = 'rgba(0, 240, 255, 0.35)';
-        c.lineWidth = 1;
-        c.beginPath();
-        c.moveTo(z.minX, sy); c.lineTo(z.maxX, sy);
-        c.stroke();
-      } else if (era === 5) {
-        // Era 5: Planetary bio-forcefield twin dome arcs
-        c.strokeStyle = 'rgba(45, 212, 191, 0.16)';
-        c.lineWidth = 1.5;
-        c.beginPath();
-        c.ellipse(zcx, zcy, zw * 0.46, zh * 0.46, 0, 0, Math.PI * 2);
-        c.stroke();
-        c.strokeStyle = 'rgba(153, 246, 228, 0.28)';
-        const a0 = tSec * 0.4;
-        c.beginPath();
-        c.ellipse(zcx, zcy, zw * 0.42, zh * 0.42, 0, a0, a0 + 1.1);
-        c.stroke();
-      } else if (era === 6) {
-        // Era 6: Dyson Ring central pulsing Star & corona rings (in the hollow center!)
-        const sr = 24 + Math.sin(tSec * 2.2) * 2.5;
-        c.fillStyle = 'rgba(251, 191, 36, 0.10)';
-        c.beginPath(); c.arc(zcx, zcy, sr * 2.2, 0, Math.PI * 2); c.fill();
-        c.fillStyle = 'rgba(253, 224, 71, 0.20)';
-        c.beginPath(); c.arc(zcx, zcy, sr * 1.35, 0, Math.PI * 2); c.fill();
-        c.fillStyle = '#fef08a';
-        c.beginPath(); c.arc(zcx, zcy, sr * 0.55, 0, Math.PI * 2); c.fill();
-
-        c.strokeStyle = 'rgba(96, 165, 250, 0.35)';
-        c.lineWidth = 1.3;
-        c.beginPath();
-        c.ellipse(zcx, zcy, sr * 2.6, sr * 1.1, tSec * 0.25, 0, Math.PI * 2);
-        c.stroke();
-
-        if (!lowDetail) {
-          // 2 miniature starships orbiting the central Dyson star
-          const orbRot = tSec * 0.25;
-          const rx = sr * 2.6, ry = sr * 1.1;
-          for (let s = 0; s < 2; s++) {
-            const a = tSec * 1.15 + s * Math.PI;
-            const lx = Math.cos(a) * rx;
-            const ly = Math.sin(a) * ry;
-            const tx = -Math.sin(a) * rx;
-            const ty = Math.cos(a) * ry;
-            const cosR = Math.cos(orbRot), sinR = Math.sin(orbRot);
-            const wx = zcx + lx * cosR - ly * sinR;
-            const wy = zcy + lx * sinR + ly * cosR;
-            const wAng = Math.atan2(tx * sinR + ty * cosR, tx * cosR - ty * sinR);
-            drawCarrier(c, 6, wx, wy, wAng, tSec, null, false);
-          }
-        }
-      } else if (era === 7) {
-        // Era 7: Quantum standing-wave interference mesh
-        c.strokeStyle = 'rgba(192, 132, 252, 0.16)';
-        c.lineWidth = 1.2;
-        for (let row = -1; row <= 1; row++) {
-          const wy = zcy + row * (zh * 0.28);
-          c.beginPath();
-          for (let dx = 0; dx <= zw; dx += 18) {
-            const py = wy + Math.sin(dx * 0.03 + tSec * 2.2 + row) * 8;
-            if (dx === 0) c.moveTo(z.minX + dx, py);
-            else c.lineTo(z.minX + dx, py);
-          }
-          c.stroke();
-        }
-      } else if (era === 8) {
-        // Era 8: Cosmic twin-arm spiral galaxy dust & singularity glow
-        c.fillStyle = 'rgba(244, 114, 182, 0.08)';
-        c.beginPath(); c.arc(zcx, zcy, Math.min(zw, zh) * 0.35, 0, Math.PI * 2); c.fill();
-        c.strokeStyle = 'rgba(244, 114, 182, 0.22)';
-        c.lineWidth = 1.5;
-        for (let arm = 0; arm < 2; arm++) {
-          const base = tSec * 0.35 + arm * Math.PI;
-          c.beginPath();
-          for (let s = 0; s <= 18; s++) {
-            const f = s / 18;
-            const r = 12 + f * Math.min(zw, zh) * 0.42;
-            const a = base + f * 2.8;
-            const px = zcx + Math.cos(a) * r;
-            const py = zcy + Math.sin(a) * r * 0.75;
-            if (s === 0) c.moveTo(px, py); else c.lineTo(px, py);
-          }
-          c.stroke();
-        }
-      } else if (era === 9) {
-        // Era 9: Hyper-dimensional rotating nested diamond lattice
-        for (let l = 0; l < 2; l++) {
-          const r = (l === 0 ? 0.42 : 0.28) * Math.min(zw, zh);
-          const rot = tSec * (l === 0 ? 0.25 : -0.35);
-          c.strokeStyle = l === 0 ? 'rgba(129, 140, 248, 0.22)' : 'rgba(199, 210, 254, 0.16)';
-          c.lineWidth = 1.2;
-          c.beginPath();
-          for (let i = 0; i < 4; i++) {
-            const a = rot + (i * Math.PI) / 2;
-            const px = zcx + Math.cos(a) * r * 1.4;
-            const py = zcy + Math.sin(a) * r;
-            if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
-          }
-          c.closePath();
-          c.stroke();
-        }
-      } else if (era === 10) {
-        // Era 10: Genesis golden aurora rays radiating from apex (right side)
-        const apexX = z.maxX - 40;
-        const apexY = zcy;
-        c.fillStyle = 'rgba(250, 204, 21, 0.08)';
-        c.beginPath(); c.arc(apexX, apexY, zh * 0.55, 0, Math.PI * 2); c.fill();
-        c.strokeStyle = 'rgba(254, 240, 138, 0.18)';
-        c.lineWidth = 1.5;
-        for (let r = -2; r <= 2; r++) {
-          const ang = Math.PI + r * 0.22 + Math.sin(tSec + r) * 0.03;
-          c.beginPath();
-          c.moveTo(apexX, apexY);
-          c.lineTo(apexX + Math.cos(ang) * zw, apexY + Math.sin(ang) * zw);
-          c.stroke();
-        }
-      }
-
-      c.restore();
-    }
-  }
-
-  // ==================== 10-ERA EVOLVING MICRO CARRIERS ====================
-  // L1: wooden cart -> canal sailboat -> steam train -> cyber hovercar
-  // L2: bio shuttle -> delta starship; L3: quantum dart -> warp ark; L4: hyper prism -> genesis wing
-  function drawCarrier(c, era, x, y, ang, tSec, meta, lowDetail, scale) {
-    c.save();
-    c.translate(x, y);
-    if (scale && scale !== 1) c.scale(scale, scale);
-    c.rotate(ang);
-
-    if (era === 1) {
-      // Era 1: Miniature wooden cart with 2 wheels & warm torchlight
-      c.fillStyle = '#34d399';
-      c.fillRect(-4.5, -2.5, 7.5, 4.5);
-      c.fillStyle = '#fef08a';
-      c.fillRect(2.2, -1.2, 2.2, 2.2);
-      c.fillStyle = '#a7f3d0';
-      c.fillRect(-3.8, 2.0, 2, 1.8);
-      c.fillRect(0.2, 2.0, 2, 1.8);
-    } else if (era === 2) {
-      // Era 2: Canal sailboat (pointed hull + white triangular sail + V-wake)
-      if (!lowDetail) {
-        c.strokeStyle = 'rgba(186, 230, 253, 0.42)';
-        c.lineWidth = 1;
-        c.beginPath();
-        c.moveTo(-4, 0); c.lineTo(-9, -2.6);
-        c.moveTo(-4, 0); c.lineTo(-9, 2.6);
-        c.stroke();
-      }
-      c.fillStyle = '#38bdf8';
-      c.beginPath();
-      c.moveTo(5.5, 0); c.lineTo(-3.5, -2.6); c.lineTo(-4.5, 0); c.lineTo(-3.5, 2.6);
-      c.closePath();
-      c.fill();
-      c.fillStyle = '#ffffff';
-      c.beginPath();
-      c.moveTo(2.5, 0); c.lineTo(-2, -3.5); c.lineTo(-2, 0);
-      c.closePath();
-      c.fill();
-    } else if (era === 3) {
-      // Era 3: Steam train (locomotive + trailing coal car + puffing steam dots)
-      c.fillStyle = '#fb923c';
-      c.fillRect(-1.5, -2.6, 6.5, 5.2);
-      c.fillStyle = '#fef08a';
-      c.fillRect(4.5, -1.4, 1.8, 2.8);
-      c.fillStyle = '#fdba74';
-      c.fillRect(-8.5, -2.0, 5.5, 4.0);
-      if (!lowDetail) {
-        const puff = (tSec * 4) % 1;
-        c.fillStyle = `rgba(226, 232, 240, ${(1 - puff) * 0.7})`;
-        c.beginPath();
-        c.arc(-3 - puff * 6, -3 - puff * 3, 1.4 + puff, 0, Math.PI * 2);
-        c.fill();
-      }
-    } else if (era === 4) {
-      // Era 4: Cyber neon hovercar with glowing cyan trail
-      if (!lowDetail) {
-        c.strokeStyle = 'rgba(0, 240, 255, 0.55)';
-        c.lineWidth = 2;
-        c.beginPath();
-        c.moveTo(-11, 0); c.lineTo(-3, 0);
-        c.stroke();
-      }
-      c.fillStyle = '#00f0ff';
-      c.beginPath();
-      c.moveTo(6, 0); c.lineTo(1, -2.4); c.lineTo(-5, -1.8); c.lineTo(-5, 1.8); c.lineTo(1, 2.4);
-      c.closePath();
-      c.fill();
-      c.fillStyle = '#ffffff';
-      c.fillRect(3.2, -1, 2.4, 2);
-    } else if (era === 5) {
-      // Era 5: Bio-orbital twin-wing shuttlecraft
-      c.fillStyle = 'rgba(153, 246, 228, 0.7)';
-      c.fillRect(-8, -1, 4, 2);
-      c.fillStyle = '#2dd4bf';
-      c.beginPath();
-      c.moveTo(6, 0); c.lineTo(-3, -4.5); c.lineTo(-1.5, 0); c.lineTo(-3, 4.5);
-      c.closePath();
-      c.fill();
-      c.fillStyle = '#ffffff';
-      c.fillRect(1, -1.2, 3, 2.4);
-    } else if (era === 6) {
-      // Era 6: Delta-wing interstellar starship with ion exhaust
-      const flame = 3.5 + Math.sin(tSec * 18) * 1.4;
-      c.fillStyle = '#fbbf24';
-      c.beginPath();
-      c.moveTo(-3.5, -1.4); c.lineTo(-3.5 - flame, 0); c.lineTo(-3.5, 1.4);
-      c.closePath();
-      c.fill();
-      c.fillStyle = '#93c5fd';
-      c.strokeStyle = '#ffffff';
-      c.lineWidth = 0.9;
-      c.beginPath();
-      c.moveTo(7, 0); c.lineTo(-4, -4.8); c.lineTo(-2, 0); c.lineTo(-4, 4.8);
-      c.closePath();
-      c.fill();
-      c.stroke();
-    } else if (era === 7) {
-      // Era 7: Quantum phase-shift diamond dart
-      if (!lowDetail) {
-        c.fillStyle = 'rgba(192, 132, 252, 0.45)';
-        c.beginPath(); c.arc(-6, 0, 2, 0, Math.PI * 2); c.fill();
-      }
-      c.fillStyle = '#e9d5ff';
-      c.beginPath();
-      c.moveTo(6, 0); c.lineTo(0, -3.5); c.lineTo(-4.5, 0); c.lineTo(0, 3.5);
-      c.closePath();
-      c.fill();
-    } else if (era === 8) {
-      // Era 8: Cosmic warp ring-ark
-      c.strokeStyle = '#f472b6';
-      c.lineWidth = 1.6;
-      c.beginPath();
-      c.ellipse(-1, 0, 2.5, 4.5, 0, 0, Math.PI * 2);
-      c.stroke();
-      c.fillStyle = '#ffffff';
-      c.fillRect(-3.5, -1.2, 8.5, 2.4);
-    } else if (era === 9) {
-      // Era 9: Hyper-dimensional geometric light-skiff
-      c.strokeStyle = '#818cf8';
-      c.lineWidth = 1.4;
-      c.beginPath();
-      c.moveTo(6, 0); c.lineTo(-3, -4.5); c.lineTo(-5, 0); c.lineTo(-3, 4.5); c.closePath();
-      c.stroke();
-      c.fillStyle = '#ffffff';
-      c.beginPath(); c.arc(0, 0, 1.8, 0, Math.PI * 2); c.fill();
-    } else {
-      // Era 10: Genesis golden winged vessel
-      c.fillStyle = '#facc15';
-      c.beginPath();
-      c.moveTo(7, 0); c.lineTo(-3, -5); c.lineTo(-1, 0); c.lineTo(-3, 5);
-      c.closePath();
-      c.fill();
-      c.fillStyle = '#ffffff';
-      c.beginPath(); c.arc(1.5, 0, 1.8, 0, Math.PI * 2); c.fill();
-    }
-
-    c.restore();
-  }
-
-  // ==================== 6 ERA-THEMED CONNECTIONS + SYNERGY RESONANCE ARCS ====================
-  function getConnectionStyle(era) {
-    if (era === 1 || era === 5) return 'organic_trail';
-    if (era === 2) return 'stone_canal';
-    if (era === 3) return 'steam_rail';
-    if (era === 4) return 'cyber_bus';
-    if (era === 6 || era === 8) return 'stellar_warp';
-    return 'quantum_tether'; // Era 7, 9, 10
-  }
-
-  const _pathPt = [0, 0, 0];
-  function pointAlongPath(x1, y1, x2, y2, mx, my, isElbow, f, out) {
-    const res = out || _pathPt;
-    if (!isElbow) {
-      res[0] = x1 + (x2 - x1) * f;
-      res[1] = y1 + (y2 - y1) * f;
-      res[2] = Math.atan2(y2 - y1, x2 - x1);
-      return res;
-    }
-    const len1 = Math.hypot(mx - x1, my - y1);
-    const len2 = Math.hypot(x2 - mx, y2 - my);
-    const total = len1 + len2 || 1;
-    const d = f * total;
-    if (d <= len1) {
-      const k = d / (len1 || 1);
-      res[0] = x1 + (mx - x1) * k;
-      res[1] = y1 + (my - y1) * k;
-      res[2] = Math.atan2(my - y1, mx - x1);
-      return res;
-    }
-    const k = (d - len1) / (len2 || 1);
-    res[0] = mx + (x2 - mx) * k;
-    res[1] = my + (y2 - my) * k;
-    res[2] = Math.atan2(y2 - my, x2 - mx);
-    return res;
-  }
-
-  function drawCivOuterField(c, id, cx, cy, half, tSec, meta, hasPulse, pulseBoost, techLevel, lowDetail) {
-    const converged = techLevel >= 10;
-    const pulseAlpha = hasPulse ? 0.88 : (converged ? 0.65 : 0.45);
-
-    if (id === 'civ_l1') {
-      // L1 蓝图方阵场：四角锐利 L 形卡尺 + 45° 旋转蓝图虚线菱框 + 4 个青色电路端点
-      c.fillStyle = hasPulse ? meta.p14 : meta.p08;
-      c.fillRect(cx - half - 12, cy - half - 12, (half + 12) * 2, (half + 12) * 2);
-
-      const box = half + 9.5;
-      const leg = 10;
-      c.strokeStyle = hasPulse ? meta.p88 : (converged ? meta.p65 : meta.p45);
-      c.lineWidth = hasPulse ? 2.1 : 1.7;
-      c.beginPath();
-      c.moveTo(cx - box, cy - box + leg); c.lineTo(cx - box, cy - box); c.lineTo(cx - box + leg, cy - box);
-      c.moveTo(cx + box - leg, cy - box); c.lineTo(cx + box, cy - box); c.lineTo(cx + box, cy - box + leg);
-      c.moveTo(cx - box, cy + box - leg); c.lineTo(cx - box, cy + box); c.lineTo(cx - box + leg, cy + box);
-      c.moveTo(cx + box - leg, cy + box); c.lineTo(cx + box, cy + box); c.lineTo(cx + box, cy + box - leg);
-      c.stroke();
-
-      if (!lowDetail) {
-        c.save();
-        c.translate(cx, cy);
-        c.rotate(converged ? tSec * 0.18 : 0);
-        c.setLineDash([4, 5]);
-        c.lineDashOffset = -tSec * 14;
-        c.strokeStyle = converged ? meta.s52 : meta.s34;
-        c.lineWidth = 1.1;
-        const dr = half + 14;
-        c.beginPath();
-        c.moveTo(0, -dr); c.lineTo(dr, 0); c.lineTo(0, dr); c.lineTo(-dr, 0);
-        c.closePath();
-        c.stroke();
-        c.restore();
-
-        // 4 个角部青色电路端点
-        c.fillStyle = converged ? '#fde047' : meta.primary;
-        const cr = half + 12;
-        c.fillRect(cx - cr - 1.8, cy - cr - 1.8, 3.6, 3.6);
-        c.fillRect(cx + cr - 1.8, cy - cr - 1.8, 3.6, 3.6);
-        c.fillRect(cx + cr - 1.8, cy + cr - 1.8, 3.6, 3.6);
-        c.fillRect(cx - cr - 1.8, cy + cr - 1.8, 3.6, 3.6);
-      }
-      return;
-    }
-
-    if (id === 'civ_l2') {
-      // L2 戴森引力星环场：紫靛星云底辉 + 双错角倾斜引力椭圆环 + 巡航星舰光点
-      c.fillStyle = hasPulse ? meta.p20 : (converged ? meta.p13 : meta.p08);
-      c.beginPath();
-      c.arc(cx, cy, half + 14.5, 0, Math.PI * 2);
-      c.fill();
-
-      const rx = half + 14.5;
-      const ry = half + 5.5;
-      const t0 = -0.48 + Math.sin(tSec * 0.35) * 0.05;
-      const t1 = 0.52 - Math.cos(tSec * 0.3) * 0.05;
-      for (let i = 0; i < 2; i++) {
-        c.save();
-        c.translate(cx, cy);
-        c.rotate(i === 0 ? t0 : t1);
-        c.strokeStyle = i === 0 ? (hasPulse ? meta.p88 : (converged ? meta.p65 : meta.p45)) : (converged ? meta.s62 : meta.s42);
-        c.lineWidth = i === 0 ? (hasPulse ? 2.0 : 1.5) : 1.25;
-        c.beginPath();
-        c.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-        c.stroke();
-
-        if (!lowDetail) {
-          const sa = tSec * (i === 0 ? 1.35 : -1.1) + i * 2.1;
-          c.fillStyle = i === 0 ? '#ffffff' : (converged ? '#fde047' : meta.secondary);
-          c.beginPath();
-          c.arc(Math.cos(sa) * rx, Math.sin(sa) * ry, 2.2, 0, Math.PI * 2);
-          c.fill();
-        }
-        c.restore();
-      }
-
-      if (converged && !lowDetail) {
-        // 第 3 颗巡航星舰光点与紫金外辉
-        c.save();
-        c.translate(cx, cy);
-        c.rotate(Math.PI * 0.5 + tSec * 0.22);
-        c.strokeStyle = 'rgba(253, 224, 71, 0.36)';
-        c.lineWidth = 1.0;
-        c.beginPath();
-        c.ellipse(0, 0, rx - 1.5, ry - 1.2, 0, 0, Math.PI * 2);
-        c.stroke();
-        const s3 = tSec * 1.7;
-        c.fillStyle = '#fde047';
-        c.beginPath();
-        c.arc(Math.cos(s3) * (rx - 1.5), Math.sin(s3) * (ry - 1.2), 2.1, 0, Math.PI * 2);
-        c.fill();
-        c.restore();
-      }
-      return;
-    }
-
-    // L3 时空法则星盘场：12 刻度宇宙时钟环 + 双层反向旋转金/粉法则弧 + 四角菱形时空锚点
-    c.fillStyle = hasPulse ? meta.p20 : (converged ? meta.p14 : meta.p08);
-    c.beginPath();
-    c.arc(cx, cy, half + 14.5, 0, Math.PI * 2);
-    c.fill();
-
-    // 12 个辐射时钟刻度线
-    if (!lowDetail) {
-      const rIn = half + 6.5;
-      const rOut = half + 11.5;
-      c.strokeStyle = converged ? meta.p65 : meta.p40;
-      c.lineWidth = 1.2;
-      c.beginPath();
-      for (let i = 0; i < 12; i++) {
-        const a = (i * Math.PI) / 6;
-        c.moveTo(cx + Math.cos(a) * rIn, cy + Math.sin(a) * rIn);
-        c.lineTo(cx + Math.cos(a) * rOut, cy + Math.sin(a) * rOut);
-      }
-      c.stroke();
-    }
-
-    // 双层反向旋转金/粉法则弧段
-    const rotA = tSec * 0.42;
-    const rotB = -tSec * 0.58;
-    c.strokeStyle = hasPulse ? meta.p88 : (converged ? meta.p65 : meta.p45);
-    c.lineWidth = hasPulse ? 2.0 : 1.5;
-    for (let i = 0; i < 4; i++) {
-      const a0 = rotA + (i * Math.PI) / 2;
-      c.beginPath();
-      c.arc(cx, cy, half + 9.5, a0, a0 + 0.85);
-      c.stroke();
-    }
-
-    if (!lowDetail) {
-      c.strokeStyle = converged ? meta.s68 : meta.s44;
-      c.lineWidth = 1.2;
-      for (let i = 0; i < 3; i++) {
-        const a0 = rotB + (i * Math.PI * 2) / 3;
-        c.beginPath();
-        c.arc(cx, cy, half + 14, a0, a0 + 1.0);
-        c.stroke();
-      }
-
-      // 4 颗对角悬停菱形时空锚点
-      const rAnchor = half + 12.5;
-      c.fillStyle = converged ? '#ffffff' : meta.primary;
-      for (let i = 0; i < 4; i++) {
-        const a = Math.PI / 4 + (i * Math.PI) / 2;
-        const ax = cx + Math.cos(a) * rAnchor;
-        const ay = cy + Math.sin(a) * rAnchor;
-        c.beginPath();
-        c.moveTo(ax, ay - 2.6);
-        c.lineTo(ax + 2.6, ay);
-        c.lineTo(ax, ay + 2.6);
-        c.lineTo(ax - 2.6, ay);
-        c.closePath();
-        c.fill();
-      }
-    }
-  }
-
-  function ensureGraphCache(tileDomMap, getNodePos, tileSize) {
-    const isBench = currentZones.length === 1 && currentZones[0].isBench;
-    if (!graphDirty && cachedTileCount === tileDomMap.size && cachedIsBench === isBench) return;
-
+  function ensureGraph(tileDomMap, getNodePos, tileSize) {
+    if (!graphDirty && graphMap === tileDomMap && graphGetPos === getNodePos &&
+        graphTileSize === tileSize && graphSize === tileDomMap.size) return;
     graphDirty = false;
-    cachedTileCount = tileDomMap.size;
-    cachedIsBench = isBench;
-    cachedKeyTiles = [];
-    cachedConnEdges = [];
-    cachedSynergyEdges = [];
+    graphMap = tileDomMap;
+    graphGetPos = getNodePos;
+    graphTileSize = tileSize;
+    graphSize = tileDomMap.size;
+    graphRevision++;
+    nodes.length = keyNodes.length = connections.length = synergies.length = 0;
+    const half = tileSize / 2;
 
-    const blocks = HB.BLOCKS;
-    const civBlocks = HB.CIV_BLOCKS;
-    const half = (tileSize || 80) * 0.5;
-
-    for (const [id, rec] of tileDomMap.entries()) {
+    for (const [id, rec] of tileDomMap) {
       const pos = getNodePos(id);
       if (!pos) continue;
+      const node = refreshNode(id, rec, pos);
+      nodes.push(node);
+      if (node.key) keyNodes.push(node);
+    }
 
-      if (isKeyBlock(id)) {
-        cachedKeyTiles.push({
-          id,
-          rec,
-          pos,
-          meta: getVisualMeta(id),
-          isCiv: id === 'civ_l1' || id === 'civ_l2' || id === 'civ_l3'
-        });
-      }
-
-      const def = HB.Engine?.getBlockDef?.(id) || blocks?.[id];
-      if (!def) continue;
-
-      // Parent -> child progression edges
-      if (def.parents && def.parents.length > 0) {
-        for (let i = 0; i < def.parents.length; i++) {
-          const pid = def.parents[i];
-          const pRec = tileDomMap.get(pid);
-          if (!pRec) continue;
-          const pDef = HB.Engine?.getBlockDef?.(pid) || blocks?.[pid] || civBlocks?.[pid];
-          if (!pDef) continue;
-
-          const manhattan = Math.abs(def.gx - pDef.gx) + Math.abs(def.gy - pDef.gy);
-          if (isBench ? manhattan > 2 : manhattan > 4) continue;
-
-          const pPos = getNodePos(pid);
-          if (!pPos) continue;
-
-          const dx = pos.cx - pPos.cx;
-          const dy = pos.cy - pPos.cy;
-          let x1, y1, x2, y2, mx = 0, my = 0;
-          let isElbow = false;
-
-          if (dy === 0) {
-            const dir = dx > 0 ? 1 : -1;
-            x1 = pPos.cx + dir * half; y1 = pPos.cy;
-            x2 = pos.cx - dir * half; y2 = pos.cy;
-          } else if (dx === 0) {
-            const dir = dy > 0 ? 1 : -1;
-            x1 = pPos.cx; y1 = pPos.cy + dir * half;
-            x2 = pos.cx; y2 = pos.cy - dir * half;
-          } else {
-            isElbow = true;
-            const dirX = dx > 0 ? 1 : -1;
-            const dirY = dy > 0 ? 1 : -1;
-            x1 = pPos.cx + dirX * half; y1 = pPos.cy;
-            mx = pos.cx; my = pPos.cy;
-            x2 = pos.cx; y2 = pos.cy - dirY * half;
+    for (const to of nodes) {
+      const parents = to.def?.parents;
+      if (parents) {
+        for (const id of parents) {
+          const from = nodesById[id];
+          if (from?.generation !== graphRevision) continue;
+          let edge = to.inputs[id];
+          if (!samePorts(edge, from, to, half)) {
+            edge = to.inputs[id] = { from, to, half,
+              fromX: from.pos.cx, fromY: from.pos.cy, toX: to.pos.cx, toY: to.pos.cy,
+              route: buildRoute(from.pos, to.pos, half), boost: 0 };
           }
-
-          const angStart = isElbow ? Math.atan2(my - y1, mx - x1) : Math.atan2(y2 - y1, x2 - x1);
-          const angEnd = isElbow ? Math.atan2(y2 - my, x2 - mx) : angStart;
-          const isKeyLink = isKeyBlock(pid) || isKeyBlock(id);
-          const style = getConnectionStyle(def.era);
-          const cpx = isElbow ? mx : (x1 + x2) * 0.5;
-          const cpy = isElbow ? my : (y1 + y2) * 0.5 + (dx !== 0 ? Math.sin(def.gx) * 7 : 7);
-
-          cachedConnEdges.push({
-            id,
-            pid,
-            def,
-            rec,
-            pRec,
-            x1, y1, x2, y2, mx, my, isElbow,
-            cpx, cpy,
-            sMinX: Math.min(pPos.cx, pos.cx),
-            sMaxX: Math.max(pPos.cx, pos.cx),
-            sMinY: Math.min(pPos.cy, pos.cy),
-            sMaxY: Math.max(pPos.cy, pos.cy),
-            manhattan,
-            isKeyLink,
-            style,
-            meta: getVisualMeta(id),
-            angStart,
-            angEnd
-          });
+          if (edge.route) {
+            // The benchmark rearranges neighboring cells and omits its synthetic long traces.
+            edge.onBoard = !benchZone || Math.abs(from.def?.gx - to.def.gx) + Math.abs(from.def?.gy - to.def.gy) <= 2;
+            connections.push(edge);
+          }
         }
       }
 
-      // Synergy resonance edges (non-bench only)
-      if (!isBench && def.trait && def.trait.type === 'synergy' && def.trait.target) {
-        const tId = def.trait.target;
-        const tRec = tileDomMap.get(tId);
-        const tPos = tRec ? getNodePos(tId) : null;
-        if (tPos) {
-          const dx = pos.cx - tPos.cx;
-          const dy = pos.cy - tPos.cy;
-          const dist = Math.hypot(dx, dy);
-          if (dist > 10 && dist < 720) {
-            const scaleBox1 = half / Math.max(Math.abs(dx), Math.abs(dy));
-            const sx = tPos.cx + dx * scaleBox1;
-            const sy = tPos.cy + dy * scaleBox1;
-            const ex = pos.cx - dx * scaleBox1;
-            const ey = pos.cy - dy * scaleBox1;
-
-            const segLen = Math.hypot(ex - sx, ey - sy) || 1;
-            const nx = -(ey - sy) / segLen;
-            const ny = (ex - sx) / segLen;
-            const bow = Math.min(38, Math.max(24, segLen * 0.34));
-            const midX = (sx + ex) * 0.5 + nx * bow;
-            const midY = (sy + ey) * 0.5 + ny * bow;
-            const subMidX = (sx + ex) * 0.5 + nx * (bow * 0.72);
-            const subMidY = (sy + ey) * 0.5 + ny * (bow * 0.72);
-
-            cachedSynergyEdges.push({
-              id, tId, rec, tRec,
-              sx, sy, ex, ey, midX, midY, subMidX, subMidY,
-              sMinX: Math.min(tPos.cx, pos.cx),
-              sMaxX: Math.max(tPos.cx, pos.cx),
-              sMinY: Math.min(tPos.cy, pos.cy),
-              sMaxY: Math.max(tPos.cy, pos.cy)
-            });
-          }
+      const trait = to.def?.trait;
+      if (trait?.type !== 'synergy') continue;
+      const from = nodesById[trait.target];
+      if (from?.generation !== graphRevision) continue;
+      const shared = !!(parents?.includes(from.id) || from.def?.parents?.includes(to.id));
+      let edge = to.synergy;
+      if (!samePorts(edge, from, to, half) || edge.from !== from || edge.shared !== shared) {
+        const arc = buildChord(from.pos, to.pos, half + 2, 0);
+        if (arc) {
+          const bow = Math.min(38, Math.max(12, arc.length * 0.26));
+          arc.mx = (arc.x1 + arc.x2) / 2 - arc.uy * bow;
+          arc.my = (arc.y1 + arc.y2) / 2 + arc.ux * bow;
         }
+        edge = to.synergy = { from, to, half, shared, arc,
+          fromX: from.pos.cx, fromY: from.pos.cy, toX: to.pos.cx, toY: to.pos.cy,
+          overlay: shared ? buildChord(from.pos, to.pos, half + 2, 14) : arc };
+      }
+      edge.perCount = trait.perCount;
+      if (edge.arc || edge.overlay) synergies.push(edge);
+    }
+  }
+
+  function inView(left, top, right, bottom, pad = 0) {
+    return right + pad >= view.left && left - pad <= view.right &&
+      bottom + pad >= view.top && top - pad <= view.bottom;
+  }
+
+  function segmentInView(x1, y1, x2, y2, pad) {
+    if (!inView(Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2), pad)) return false;
+    const dx = x2 - x1;
+    if (!dx) return true;
+    const t1 = (view.left - pad - x1) / dx;
+    const t2 = (view.right + pad - x1) / dx;
+    const dy = y2 - y1;
+    const ya = y1 + dy * Math.max(0, Math.min(t1, t2));
+    const yb = y1 + dy * Math.min(1, Math.max(t1, t2));
+    return Math.max(ya, yb) >= view.top - pad && Math.min(ya, yb) <= view.bottom + pad;
+  }
+
+  function routeInView(route, pad) {
+    const points = route.points;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i];
+      if (segmentInView(a.x, a.y, b.x, b.y, pad)) return true;
+    }
+    return false;
+  }
+
+  function clamp01(value) {
+    return value > 0 ? Math.min(value, 1) : 0;
+  }
+
+  function prepareFrame(dt, tileSize) {
+    visibleNodes.length = 0;
+    for (const zone of zones) zone.focused = false;
+    for (const node of nodes) {
+      node.pulseHead = null;
+      node.pulseStrength = 0;
+      const cache = node.rec.cache;
+      if (cache.hyper) node.hyperTime += dt * 0.85;
+      if (node.zone && !cache.dim && (cache.unlocked || benchZone)) node.zone.focused = true;
+      const { left, top } = node.pos;
+      if (inView(left, top, left + tileSize, top + tileSize)) visibleNodes.push(node);
+    }
+
+    let hasPulses = false;
+    const nowMs = animTime * 1000;
+    for (const p of activePulses) {
+      if (p.id === null) continue;
+      const age = nowMs - p.startMs;
+      if (age >= p.duration) {
+        p.id = null;
+        continue;
+      }
+      const node = nodesById[p.id];
+      if (node?.generation !== graphRevision) continue;
+      p.progress = clamp01(age / p.duration);
+      p.next = node.pulseHead;
+      node.pulseHead = p;
+      node.pulseStrength = Math.max(node.pulseStrength, 1 - p.progress);
+      hasPulses = true;
+    }
+
+    // Integrate extra distance so the packet stays in phase as the pulse fades.
+    if (hasPulses) {
+      for (const edge of connections) {
+        const strength = Math.max(edge.from.pulseStrength, edge.to.pulseStrength);
+        if (strength) edge.boost = (edge.boost + dt * 96 * strength) % edge.route.length;
       }
     }
   }
 
-  function drawKeyBlockFields(c, tSec, minWX, minWY, maxWX, maxWY, tileSize, lowDetail, pulseById, st) {
-    const half = (tileSize || 80) * 0.5;
-    const pad = 16;
+  function drawGrid(c, isLod) {
+    const w = view.right - view.left, h = view.bottom - view.top;
+    if (!isLod && grid16) {
+      c.fillStyle = grid16;
+      c.fillRect(view.left, view.top, w, h);
+    }
+    if (grid64) {
+      c.fillStyle = grid64;
+      c.fillRect(view.left, view.top, w, h);
+    }
+  }
 
-    for (let idx = 0; idx < cachedKeyTiles.length; idx++) {
-      const kt = cachedKeyTiles[idx];
-      const rec = kt.rec;
-      if (!rec.cache.unlocked) continue;
-      const pos = kt.pos;
-      const cx = pos.cx;
-      const cy = pos.cy;
+  function traceCorners(c, left, top, right, bottom, arm) {
+    c.moveTo(left, top + arm); c.lineTo(left, top); c.lineTo(left + arm, top);
+    c.moveTo(right - arm, top); c.lineTo(right, top); c.lineTo(right, top + arm);
+    c.moveTo(left, bottom - arm); c.lineTo(left, bottom); c.lineTo(left + arm, bottom);
+    c.moveTo(right - arm, bottom); c.lineTo(right, bottom); c.lineTo(right, bottom - arm);
+  }
 
-      if (cx + half + pad < minWX || cx - half - pad > maxWX ||
-          cy + half + pad < minWY || cy - half - pad > maxWY) {
-        continue;
+  function drawZoneAmbience(c, lowDetail) {
+    const prevAlpha = c.globalAlpha;
+    c.font = '9px monospace';
+    c.textAlign = 'left';
+    c.textBaseline = 'top';
+    for (const z of zones) {
+      const { left, top, right, bottom } = z;
+      if (!inView(left, top, right, bottom)) continue;
+      const w = right - left, h = bottom - top;
+      if (z.focused && grid64) {
+        c.globalAlpha = prevAlpha * 0.34;
+        c.fillStyle = grid64;
+        const x = Math.max(left, view.left), y = Math.max(top, view.top);
+        c.fillRect(x, y, Math.min(right, view.right) - x, Math.min(bottom, view.bottom) - y);
       }
-
-      const id = kt.id;
-      const meta = kt.meta;
-      const hasPulse = !!(pulseById && pulseById[id]);
-
-      if (kt.isCiv) {
-        const techLv = (st && st.civBlocks && st.civBlocks[id]) ? st.civBlocks[id].techLevel : 0;
-        drawCivOuterField(c, id, cx, cy, half, tSec, meta, hasPulse, hasPulse ? 0.14 : 0, techLv, lowDetail);
-        continue;
-      }
-
-      const speed = rec.cache.hyper ? 0.9 : 0.45;
-      const rotA = tSec * speed + meta.phase;
-      const rotB = -tSec * speed * 0.72 + meta.phase;
-
-      // Soft ambient aura outside tile frame (fits cleanly inside 48-52px gap)
-      c.fillStyle = hasPulse ? meta.p14 : meta.p08;
+      c.globalAlpha = prevAlpha * (z.focused ? 0.36 : 0.17);
+      c.strokeStyle = z.color;
+      c.lineWidth = 0.65;
+      c.strokeRect(left + 2, top + 2, w - 4, h - 4);
+      c.globalAlpha = prevAlpha * (z.focused ? 0.72 : 0.26);
+      c.lineWidth = 1.1;
       c.beginPath();
-      c.arc(cx, cy, half + 13, 0, Math.PI * 2);
-      c.fill();
+      traceCorners(c, left, top, right, bottom, Math.min(12, w / 3, h / 3));
+      c.stroke();
 
-      // Primary segmented collar ring
-      c.strokeStyle = hasPulse ? meta.p85 : meta.p48;
-      c.lineWidth = hasPulse ? 2.0 : 1.5;
-      const segs = lowDetail ? 2 : 4;
-      const arcSpan = lowDetail ? 1.1 : 0.85;
-      for (let i = 0; i < segs; i++) {
-        const a0 = rotA + (i * Math.PI * 2) / segs;
+      if (!lowDetail && z.focused) {
+        c.fillStyle = z.color;
+        c.fillText(z.label, left + 14, top + 5);
+        const sweep = (animTime * 22) % (2 * w);
+        const x = left + Math.min(sweep, 2 * w - sweep);
+        c.globalAlpha = prevAlpha * 0.52;
+        c.lineWidth = 1;
         c.beginPath();
-        c.arc(cx, cy, half + 8.5, a0, a0 + arcSpan);
+        c.moveTo(x, top + 2); c.lineTo(x, top + 10);
+        c.moveTo(x, bottom - 2); c.lineTo(x, bottom - 10);
+        for (let i = -2; i <= 2; i++) {
+          const tick = x + i * 4;
+          if (!i || tick < left + 2 || tick > right - 2) continue;
+          c.moveTo(tick, bottom - 2); c.lineTo(tick, bottom - 5);
+        }
         c.stroke();
       }
+    }
+    c.globalAlpha = prevAlpha;
+  }
 
-      if (!lowDetail) {
-        // Counter-rotating outer thin ring + 4 cardinal emitter nodes
-        c.strokeStyle = hasPulse ? meta.s45 : meta.s34;
-        c.lineWidth = 1.1;
-        for (let i = 0; i < 3; i++) {
-          const a0 = rotB + (i * Math.PI * 2) / 3;
-          c.beginPath();
-          c.arc(cx, cy, half + 13.5, a0, a0 + 0.75);
-          c.stroke();
-        }
+  function radialTick(c, x, y, angle, inside, outside) {
+    const ux = Math.cos(angle), uy = Math.sin(angle);
+    c.moveTo(x + ux * inside, y + uy * inside);
+    c.lineTo(x + ux * outside, y + uy * outside);
+  }
 
-        const rNode = half + 6;
-        const nr = hasPulse ? 2.4 : 1.8;
-        c.fillStyle = meta.secondary;
-        for (let i = 0; i < 4; i++) {
-          const a = (i * Math.PI) / 2;
-          c.beginPath();
-          c.arc(cx + Math.cos(a) * rNode, cy + Math.sin(a) * rNode, nr, 0, Math.PI * 2);
-          c.fill();
-        }
+  function drawKeyBlockFields(c, tileSize, lens, lowDetail) {
+    const prevAlpha = c.globalAlpha;
+    const half = tileSize / 2;
+    const r = half + 16;
+    for (const node of keyNodes) {
+      if (!node.rec.cache.unlocked) continue;
+      const { cx, cy } = node.pos;
+      if (!inView(cx - r, cy - r, cx + r, cy + r, 6)) continue;
+      const dim = node.rec.cache.dim ? (lens === 'standard' ? 0.55 : 0.27) : 1;
+      const color = node.meta.role === 'core' ? GOLD : node.meta.primary;
+      c.strokeStyle = color;
+      c.globalAlpha = prevAlpha * dim * (0.33 + 0.25 * node.pulseStrength);
+      c.lineWidth = 0.9;
+      c.beginPath();
+      c.arc(cx, cy, half + 6, 0, TAU);
+      c.stroke();
+      c.beginPath();
+      c.arc(cx, cy, r, 0, TAU);
+      c.stroke();
+
+      c.globalAlpha = prevAlpha * dim * (0.55 + 0.24 * node.pulseStrength);
+      c.lineWidth = 1.1;
+      c.beginPath();
+      const count = lowDetail ? 8 : 24;
+      const angle = animTime * (node.meta.role === 'core' ? 0.30 : -0.23) + node.meta.phase;
+      for (let i = 0; i < count; i++) {
+        radialTick(c, cx, cy, angle + i * TAU / count, r - (i % 3 ? 2 : 5), r + 2);
       }
+      for (let i = 0; i < 4; i++) radialTick(c, cx, cy, i * TAU / 4, r - 8, r + 5);
+      c.stroke();
+    }
+    c.globalAlpha = prevAlpha;
+  }
+
+  function traceRoute(c, route, offset) {
+    const points = route.points;
+    c.moveTo(points[0].x + points[0].nx * offset, points[0].y + points[0].ny * offset);
+    for (let i = 1; i < points.length; i++) {
+      const p = points[i];
+      c.lineTo(p.x + p.nx * offset, p.y + p.ny * offset);
     }
   }
 
-  function drawDockingSocket(c, x, y, ang, color, size) {
-    c.save();
-    c.translate(x, y);
-    c.rotate(ang);
+  const routeSample = { x: 0, y: 0, ux: 0, uy: 0 };
+
+  function sampleRoute(route, distance) {
+    const points = route.points;
+    let i = 0;
+    while (i < points.length - 2 && distance >= points[i + 1].distance) i++;
+    const p = points[i];
+    const run = distance - p.distance;
+    routeSample.x = p.x + p.ux * run;
+    routeSample.y = p.y + p.uy * run;
+    routeSample.ux = p.ux;
+    routeSample.uy = p.uy;
+    return routeSample;
+  }
+
+  function drawPackets(c, edge, speed, lowDetail, trunk) {
+    const route = edge.route;
+    const travel = animTime * speed + edge.boost + edge.to.meta.seed * route.length;
+    const count = !lowDetail && route.length > 170 ? 2 : 1;
+    for (let i = 0; i < count; i++) {
+      const distance = (travel + i * route.length / count) % route.length;
+      const p = sampleRoute(route, distance);
+      if (!inView(p.x, p.y, p.x, p.y, 4)) continue;
+      const arm = trunk ? 3 : 2;
+      c.moveTo(p.x - p.ux * arm, p.y - p.uy * arm);
+      c.lineTo(p.x + p.ux * arm, p.y + p.uy * arm);
+    }
+  }
+
+  function drawConnections(c, lens, lowDetail) {
+    const prevAlpha = c.globalAlpha;
+    for (const edge of connections) {
+      const { from, to, route } = edge;
+      if (!edge.onBoard || !routeInView(route, 5)) continue;
+      const a = from.rec.cache, b = to.rec.cache;
+      const powered = a.unlocked && b.unlocked;
+      const trunk = from.key || to.key;
+      const pulse = Math.max(from.pulseStrength, to.pulseStrength);
+      const dim = lens === 'standard' ? (a.dim && b.dim ? 0.64 : 1) : (a.dim && b.dim ? 0.29 : 0.94);
+      const alpha = prevAlpha * dim * (powered ? 1 : 0.56);
+      c.globalAlpha = alpha * ((trunk ? 0.60 : 0.39) + pulse * 0.24);
+      c.strokeStyle = trunk ? GOLD : to.meta.primary;
+      c.lineWidth = trunk ? 1.1 : 0.9;
+      c.beginPath();
+      traceRoute(c, route, trunk ? -2 : 0);
+      if (trunk) traceRoute(c, route, 2);
+      if (!powered) c.setLineDash(TRACK_DASH);
+      c.stroke();
+      if (!powered) resetDash(c);
+
+      const first = route.points[0], last = route.points[route.points.length - 1];
+      c.fillStyle = SLOT;
+      c.fillRect(first.x - 2, first.y - 2, 4, 4);
+      c.fillRect(last.x - 2, last.y - 2, 4, 4);
+      c.strokeRect(first.x - 2, first.y - 2, 4, 4);
+      c.strokeRect(last.x - 2, last.y - 2, 4, 4);
+
+      if (powered && (!lowDetail || trunk || pulse > 0)) {
+        c.globalAlpha = alpha * (0.63 + pulse * 0.30);
+        c.strokeStyle = trunk ? GOLD : to.meta.secondary;
+        c.lineWidth = trunk ? 2.5 : 1.7;
+        c.beginPath();
+        drawPackets(c, edge, trunk ? 66 : 49, lowDetail, trunk);
+        c.stroke();
+      }
+    }
+    c.globalAlpha = prevAlpha;
+  }
+
+  function resetDash(c) {
+    c.setLineDash(SOLID);
+    c.lineDashOffset = 0;
+  }
+
+  function drawSynergyArcs(c, lowDetail) {
+    const prevAlpha = c.globalAlpha;
+    c.strokeStyle = GOLD;
+    for (const { from, to, arc } of synergies) {
+      const a = from.rec.cache, b = to.rec.cache;
+      if (!arc || !a.unlocked || !b.unlocked) continue;
+      const { x1, y1, x2, y2, mx, my, ux, uy } = arc;
+      if (!inView(Math.min(x1, x2, mx), Math.min(y1, y2, my),
+                  Math.max(x1, x2, mx), Math.max(y1, y2, my), 4)) continue;
+      const pulse = Math.max(from.pulseStrength, to.pulseStrength);
+      c.globalAlpha = prevAlpha * (a.dim && b.dim ? 0.44 : 1) * (0.42 + pulse * 0.30);
+      c.lineWidth = 1;
+      c.beginPath();
+      c.moveTo(x1, y1);
+      c.quadraticCurveTo(mx, my, x2, y2);
+      c.setLineDash(TRACK_DASH);
+      c.lineDashOffset = -animTime * 18 % 10;
+      c.stroke();
+      resetDash(c);
+
+      if (!lowDetail) {
+        const phase = 0.2 + 0.14 * Math.sin(animTime * 2.2 + to.meta.phase);
+        c.beginPath();
+        traceCursor(c, arc, ux, uy, phase);
+        traceCursor(c, arc, ux, uy, 1 - phase);
+        c.stroke();
+      }
+    }
+    c.globalAlpha = prevAlpha;
+  }
+
+  function traceCursor(c, arc, ux, uy, t) {
+    const inv = 1 - t;
+    const x = inv * inv * arc.x1 + 2 * inv * t * arc.mx + t * t * arc.x2;
+    const y = inv * inv * arc.y1 + 2 * inv * t * arc.my + t * t * arc.y2;
+    c.moveTo(x + uy * 3, y - ux * 3);
+    c.lineTo(x - uy * 3, y + ux * 3);
+  }
+
+  function traceDiamond(c, x, y, r) {
+    c.moveTo(x, y - r);
+    c.lineTo(x + r, y);
+    c.lineTo(x, y + r);
+    c.lineTo(x - r, y);
+    c.closePath();
+  }
+
+  function drawBadge(c, edge, x, y, color, synergy) {
+    if (!inView(x, y, x, y, 30)) return;
+    if (edge.labelRevision !== graphRevision) {
+      let pct;
+      if (synergy) {
+        const count = HB.Engine?.getEffectiveBlockStats?.(edge.from.id)?.effCount || 0;
+        pct = edge.perCount * count * 100;
+      } else {
+        pct = HB.Engine?.getChainEdgePercent?.(edge.from.id, edge.to.id);
+      }
+      edge.label = '+' + (Number.isFinite(pct) ? Number(pct.toFixed(2)) : 0) + '%';
+      edge.labelW = Math.ceil(c.measureText(edge.label).width) + 8;
+      edge.labelRevision = graphRevision;
+    }
+    const halfW = edge.labelW / 2;
+    c.fillStyle = SLOT;
+    c.fillRect(x - halfW, y - 7, edge.labelW, 14);
+    c.strokeStyle = BEVEL;
+    c.lineWidth = 1;
+    c.strokeRect(x - halfW, y - 7, edge.labelW, 14);
     c.fillStyle = color;
-    c.fillRect(-1.5, -size, 3, size * 2);
-    c.restore();
+    c.fillText(edge.label, x, y);
   }
 
-  function prepareConnectionPath(c, edge, key) {
-    if (edge[key]) return edge[key];
-    const path = typeof global.Path2D === 'function' ? new global.Path2D() : null;
-    const target = path || c;
-    const { x1, y1, x2, y2, mx, my, isElbow, cpx, cpy } = edge;
-    if (!path) c.beginPath();
-
-    if (key === 'ties' || key === 'tiesLod') {
-      const step = key === 'tiesLod' ? 0.25 : 0.16;
-      for (let s = 0.12; s <= 0.9; s += step) {
-        const [sx, sy, ang] = pointAlongPath(x1, y1, x2, y2, mx, my, isElbow, s);
-        const nx = -Math.sin(ang) * 3.5;
-        const ny = Math.cos(ang) * 3.5;
-        target.moveTo(sx - nx, sy - ny);
-        target.lineTo(sx + nx, sy + ny);
-      }
-    } else {
-      target.moveTo(x1, y1);
-      if (key === 'curve') {
-        target.quadraticCurveTo(cpx, cpy, x2, y2);
-      } else {
-        if (isElbow) target.lineTo(mx, my);
-        target.lineTo(x2, y2);
-      }
-    }
-
-    if (path) edge[key] = path;
-    return path;
-  }
-
-  function strokeConnectionPath(c, path) {
-    if (path) c.stroke(path);
-    else c.stroke();
-  }
-
-  function drawConnections(c, tSec, minWX, minWY, maxWX, maxWY, lowDetail, pulseById) {
-    for (let idx = 0; idx < cachedConnEdges.length; idx++) {
-      const e = cachedConnEdges[idx];
-      if (e.sMaxX < minWX || e.sMinX > maxWX || e.sMaxY < minWY || e.sMinY > maxWY) continue;
-
-      const cUnlocked = !!e.rec.cache.unlocked;
-      const pUnlocked = !!e.pRec.cache.unlocked;
-      if (!pUnlocked && !cUnlocked) continue;
-
-      const x1 = e.x1, y1 = e.y1, x2 = e.x2, y2 = e.y2;
-      const mx = e.mx, my = e.my, isElbow = e.isElbow;
-
-      if (!cUnlocked || !pUnlocked) {
-        const cAfford = !!e.rec.cache.affordable;
-        c.setLineDash([5, 5]);
-        if (cAfford) c.lineDashOffset = -tSec * 16;
-        c.strokeStyle = cAfford ? 'rgba(16, 185, 129, 0.72)' : 'rgba(148, 163, 184, 0.28)';
-        c.lineWidth = cAfford ? 1.8 : 1.4;
-        strokeConnectionPath(c, prepareConnectionPath(c, e, 'line'));
-        c.setLineDash([]);
-        c.lineDashOffset = 0;
-
-        if (cAfford && !lowDetail) {
-          const pt = pointAlongPath(x1, y1, x2, y2, mx, my, isElbow, 0.5);
-          const pulseA = 0.55 + Math.sin(tSec * 5) * 0.35;
-          c.fillStyle = `rgba(52, 211, 153, ${pulseA.toFixed(2)})`;
-          c.beginPath();
-          c.arc(pt[0], pt[1], 2.6, 0, Math.PI * 2);
-          c.fill();
-        }
-        continue;
-      }
-
-      const def = e.def;
-      const meta = e.meta;
-      const style = e.style;
-      const isKeyLink = e.isKeyLink;
-      const hasPulse = !!(pulseById && (pulseById[e.pid] || pulseById[e.id]));
-      const speed = e.rec.cache.hyper ? 1.15 : (isKeyLink ? 0.68 : 0.55);
-      const phase = ((tSec * speed + (def.gx * 0.23 + def.gy * 0.37)) % 1 + 1) % 1;
-      const carrierCount = (!lowDetail && (e.manhattan >= 2 || isKeyLink)) ? 2 : 1;
-      const carrierScale = isKeyLink ? 1.16 : 1.08;
-
-      // Key-block trunk aura ribbon underneath the themed conduit
-      if (isKeyLink) {
-        c.strokeStyle = hasPulse ? meta.p24 : meta.p13;
-        c.lineWidth = hasPulse ? 12 : 10;
-        c.lineCap = 'round';
-        c.lineJoin = 'round';
-        strokeConnectionPath(c, prepareConnectionPath(c, e, 'line'));
-        c.lineCap = 'butt';
-        c.lineJoin = 'miter';
-      }
-
-      if (style === 'organic_trail') {
-        const cpx = e.cpx, cpy = e.cpy;
-        c.strokeStyle = meta.p14;
-        c.lineWidth = 6.5;
-        const path = prepareConnectionPath(c, e, 'curve');
-        strokeConnectionPath(c, path);
-
-        c.strokeStyle = meta.p55;
-        c.lineWidth = 2.2;
-        strokeConnectionPath(c, path);
-
-        for (let k = 0; k < carrierCount; k++) {
-          const ph = (phase + k * 0.5) % 1;
-          const inv = 1 - ph;
-          const bx = inv * inv * x1 + 2 * inv * ph * cpx + ph * ph * x2;
-          const by = inv * inv * y1 + 2 * inv * ph * cpy + ph * ph * y2;
-          const tx = 2 * inv * (cpx - x1) + 2 * ph * (x2 - cpx);
-          const ty = 2 * inv * (cpy - y1) + 2 * ph * (y2 - cpy);
-          if (isKeyLink && !lowDetail) {
-            c.fillStyle = meta.s28;
-            c.beginPath(); c.arc(bx, by, 6.5, 0, Math.PI * 2); c.fill();
-          }
-          drawCarrier(c, def.era, bx, by, Math.atan2(ty, tx), tSec, meta, lowDetail, carrierScale);
-        }
-      } else if (style === 'stone_canal') {
-        c.strokeStyle = 'rgba(148, 163, 184, 0.36)';
-        c.lineWidth = 9;
-        const path = prepareConnectionPath(c, e, 'line');
-        strokeConnectionPath(c, path);
-        c.strokeStyle = '#081224';
-        c.lineWidth = 5.5;
-        strokeConnectionPath(c, path);
-        c.strokeStyle = meta.p55;
-        c.lineWidth = 2.2;
-        c.setLineDash([6, 6]);
-        c.lineDashOffset = -tSec * 24;
-        strokeConnectionPath(c, path);
-        c.setLineDash([]);
-        c.lineDashOffset = 0;
-
-        for (let k = 0; k < carrierCount; k++) {
-          const ph = (phase + k * 0.5) % 1;
-          const pt = pointAlongPath(x1, y1, x2, y2, mx, my, isElbow, ph);
-          const px = pt[0], py = pt[1], ang = pt[2];
-          if (isKeyLink && !lowDetail) {
-            c.fillStyle = meta.s28;
-            c.beginPath(); c.arc(px, py, 6.5, 0, Math.PI * 2); c.fill();
-          }
-          drawCarrier(c, def.era, px, py, ang, tSec, meta, lowDetail, carrierScale);
-        }
-      } else if (style === 'steam_rail') {
-        c.strokeStyle = 'rgba(251, 146, 60, 0.6)';
-        c.lineWidth = 8;
-        const path = prepareConnectionPath(c, e, 'line');
-        strokeConnectionPath(c, path);
-        c.strokeStyle = '#0a0d18';
-        c.lineWidth = 4.5;
-        strokeConnectionPath(c, path);
-        c.strokeStyle = 'rgba(253, 224, 71, 0.48)';
-        c.lineWidth = 1.4;
-        strokeConnectionPath(c, prepareConnectionPath(c, e, lowDetail ? 'tiesLod' : 'ties'));
-        for (let k = 0; k < carrierCount; k++) {
-          const ph = (phase + k * 0.5) % 1;
-          const pt = pointAlongPath(x1, y1, x2, y2, mx, my, isElbow, ph);
-          const px = pt[0], py = pt[1], ang = pt[2];
-          if (isKeyLink && !lowDetail) {
-            c.fillStyle = meta.s28;
-            c.beginPath(); c.arc(px, py, 6.5, 0, Math.PI * 2); c.fill();
-          }
-          drawCarrier(c, def.era, px, py, ang, tSec, meta, lowDetail, carrierScale);
-        }
-      } else if (style === 'cyber_bus') {
-        c.strokeStyle = meta.p20;
-        c.lineWidth = 8;
-        const path = prepareConnectionPath(c, e, 'line');
-        strokeConnectionPath(c, path);
-        c.strokeStyle = meta.primary;
-        c.lineWidth = 2;
-        strokeConnectionPath(c, path);
-        c.strokeStyle = meta.secondary;
-        c.lineWidth = 1.4;
-        c.setLineDash([7, 11]);
-        c.lineDashOffset = -tSec * 42;
-        strokeConnectionPath(c, path);
-        c.setLineDash([]);
-        c.lineDashOffset = 0;
-
-        for (let k = 0; k < carrierCount; k++) {
-          const ph = (phase + k * 0.5) % 1;
-          const pt = pointAlongPath(x1, y1, x2, y2, mx, my, isElbow, ph);
-          const px = pt[0], py = pt[1], ang = pt[2];
-          if (isKeyLink && !lowDetail) {
-            c.fillStyle = meta.s30;
-            c.beginPath(); c.arc(px, py, 6.5, 0, Math.PI * 2); c.fill();
-          }
-          drawCarrier(c, def.era, px, py, ang, tSec, meta, lowDetail, carrierScale);
-        }
-      } else if (style === 'stellar_warp') {
-        c.strokeStyle = meta.p16;
-        c.lineWidth = 8;
-        const path = prepareConnectionPath(c, e, 'line');
-        strokeConnectionPath(c, path);
-        c.strokeStyle = meta.p55;
-        c.lineWidth = 2.2;
-        strokeConnectionPath(c, path);
-        if (!lowDetail) {
-          c.strokeStyle = meta.s45;
-          c.lineWidth = 1.2;
-          c.setLineDash([3, 9]);
-          c.lineDashOffset = -tSec * 34;
-          strokeConnectionPath(c, path);
-          c.setLineDash([]);
-          c.lineDashOffset = 0;
-        }
-        for (let k = 0; k < carrierCount; k++) {
-          const ph = (phase + k * 0.5) % 1;
-          const pt = pointAlongPath(x1, y1, x2, y2, mx, my, isElbow, ph);
-          const px = pt[0], py = pt[1], ang = pt[2];
-          if (isKeyLink && !lowDetail) {
-            c.fillStyle = meta.s30;
-            c.beginPath(); c.arc(px, py, 6.5, 0, Math.PI * 2); c.fill();
-          }
-          drawCarrier(c, def.era, px, py, ang, tSec, meta, lowDetail, carrierScale);
-        }
-      } else {
-        // quantum_tether: dual-phase braided energy waves
-        const segs = lowDetail ? 8 : 14;
-        c.strokeStyle = meta.p55;
-        c.lineWidth = 1.8;
-        c.beginPath();
-        for (let s = 0; s <= segs; s++) {
-          const f = s / segs;
-          const pt = pointAlongPath(x1, y1, x2, y2, mx, my, isElbow, f);
-          const nx = -Math.sin(pt[2]);
-          const ny = Math.cos(pt[2]);
-          const wave = Math.sin(f * Math.PI * 3 + tSec * 5) * Math.sin(f * Math.PI) * 4.2;
-          const wx = pt[0] + nx * wave;
-          const wy = pt[1] + ny * wave;
-          if (s === 0) c.moveTo(wx, wy); else c.lineTo(wx, wy);
-        }
-        c.stroke();
-
-        if (!lowDetail) {
-          c.strokeStyle = meta.s55;
-          c.lineWidth = 1.2;
-          c.beginPath();
-          for (let s = 0; s <= segs; s++) {
-            const f = s / segs;
-            const pt = pointAlongPath(x1, y1, x2, y2, mx, my, isElbow, f);
-            const nx = -Math.sin(pt[2]);
-            const ny = Math.cos(pt[2]);
-            const wave = -Math.sin(f * Math.PI * 3 + tSec * 5) * Math.sin(f * Math.PI) * 4.2;
-            const wx = pt[0] + nx * wave;
-            const wy = pt[1] + ny * wave;
-            if (s === 0) c.moveTo(wx, wy); else c.lineTo(wx, wy);
-          }
-          c.stroke();
-        }
-
-        for (let k = 0; k < carrierCount; k++) {
-          const ph = (phase + k * 0.5) % 1;
-          const pt = pointAlongPath(x1, y1, x2, y2, mx, my, isElbow, ph);
-          const px = pt[0], py = pt[1], ang = pt[2];
-          if (isKeyLink && !lowDetail) {
-            c.fillStyle = meta.s30;
-            c.beginPath(); c.arc(px, py, 6.5, 0, Math.PI * 2); c.fill();
-          }
-          drawCarrier(c, def.era, px, py, ang, tSec, meta, lowDetail, carrierScale);
-        }
-      }
-
-      // Docking port sockets anchored at tile borders & elbow relay node
-      if (!lowDetail || isKeyLink) {
-        const padColor = isKeyLink ? meta.secondary : meta.primary;
-        const padSize = isKeyLink ? 5.5 : 4.0;
-        drawDockingSocket(c, x1, y1, e.angStart, padColor, padSize);
-        drawDockingSocket(c, x2, y2, e.angEnd, padColor, padSize);
-
-        if (isElbow) {
-          c.fillStyle = '#080d1a';
-          c.strokeStyle = isKeyLink ? meta.secondary : meta.primary;
-          c.lineWidth = 1.4;
-          c.beginPath();
-          c.arc(mx, my, isKeyLink ? 4.2 : 3.2, 0, Math.PI * 2);
-          c.fill();
-          c.stroke();
-        }
-      }
-
-      // Key-link directional energy surge comet
-      if (isKeyLink && !lowDetail) {
-        const surgePh = (tSec * (hasPulse ? 1.5 : 0.95) + meta.seed) % 1;
-        const pt = pointAlongPath(x1, y1, x2, y2, mx, my, isElbow, surgePh);
-        c.save();
-        c.translate(pt[0], pt[1]);
-        c.rotate(pt[2]);
-        c.fillStyle = hasPulse ? meta.s55 : meta.s32;
-        c.beginPath();
-        c.ellipse(0, 0, 7, 3, 0, 0, Math.PI * 2);
-        c.fill();
-        c.fillStyle = '#ffffff';
-        c.beginPath();
-        c.arc(2.5, 0, 1.7, 0, Math.PI * 2);
-        c.fill();
-        c.restore();
-      }
-    }
-  }
-
-  // ==================== FOREGROUND SYNERGY RESONANCE ARCS ====================
-  function drawSynergyArcs(c, tSec, minWX, minWY, maxWX, maxWY, lowDetail, pulseById) {
-    if (cachedSynergyEdges.length === 0) return;
-
-    for (let idx = 0; idx < cachedSynergyEdges.length; idx++) {
-      const e = cachedSynergyEdges[idx];
-      if (!e.rec.cache.unlocked || !e.tRec.cache.unlocked) continue;
-      if (e.sMaxX < minWX || e.sMinX > maxWX || e.sMaxY < minWY || e.sMinY > maxWY) continue;
-
-      const sx = e.sx, sy = e.sy, ex = e.ex, ey = e.ey, midX = e.midX, midY = e.midY;
-      const hasPulse = !!(pulseById && (pulseById[e.id] || pulseById[e.tId]));
-
-      // 1) Soft golden harmonic outer glow
-      c.strokeStyle = hasPulse ? 'rgba(253, 224, 71, 0.29)' : 'rgba(253, 224, 71, 0.16)';
-      c.lineWidth = hasPulse ? 8.5 : 6.5;
+  function drawSelectedChainOverlay(c, selected, lowDetail) {
+    if (!selected || nodesById[selected]?.generation !== graphRevision) return;
+    c.font = '600 10px monospace';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    for (const edge of connections) {
+      const upstream = edge.to.id === selected;
+      if (!upstream && edge.from.id !== selected) continue;
+      const route = edge.route;
+      if (!routeInView(route, 30)) continue;
+      const color = upstream ? BLUE : GREEN;
+      c.strokeStyle = color;
+      c.lineWidth = 1.65;
       c.beginPath();
-      c.moveTo(sx, sy);
-      c.quadraticCurveTo(midX, midY, ex, ey);
+      traceRoute(c, route, 0);
       c.stroke();
 
-      // 2) Crisp animated dashed resonance beam
-      c.setLineDash([6, 6]);
-      c.lineDashOffset = -tSec * 28;
-      c.strokeStyle = hasPulse ? 'rgba(253, 224, 71, 1)' : 'rgba(253, 224, 71, 0.78)';
-      c.lineWidth = hasPulse ? 2.2 : 1.8;
+      const p = sampleRoute(route, Math.max(0, route.length - 3));
+      const { x, y, ux, uy } = p;
+      c.fillStyle = color;
       c.beginPath();
-      c.moveTo(sx, sy);
-      c.quadraticCurveTo(midX, midY, ex, ey);
-      c.stroke();
-      c.setLineDash([]);
-      c.lineDashOffset = 0;
-
-      // 3) Secondary harmonic shimmer curve (cyan/white)
-      if (!lowDetail) {
-        c.strokeStyle = hasPulse ? 'rgba(165, 243, 252, 0.46)' : 'rgba(165, 243, 252, 0.35)';
-        c.lineWidth = 1.0;
-        c.beginPath();
-        c.moveTo(sx, sy);
-        c.quadraticCurveTo(e.subMidX, e.subMidY, ex, ey);
-        c.stroke();
-      }
-
-      // 4) Diamond perimeter terminal anchors
-      c.fillStyle = '#fef08a';
-      c.beginPath();
-      c.moveTo(sx, sy - 3.6); c.lineTo(sx + 3.6, sy); c.lineTo(sx, sy + 3.6); c.lineTo(sx - 3.6, sy); c.closePath();
-      c.moveTo(ex, ey - 3.6); c.lineTo(ex + 3.6, ey); c.lineTo(ex, ey + 3.6); c.lineTo(ex - 3.6, ey); c.closePath();
+      c.moveTo(x, y);
+      c.lineTo(x - ux * 7 - uy * 3.5, y - uy * 7 + ux * 3.5);
+      c.lineTo(x - ux * 7 + uy * 3.5, y - uy * 7 - ux * 3.5);
+      c.closePath();
       c.fill();
 
-      // 5) Twin counter-flowing resonance orbs
-      const orbCount = lowDetail ? 1 : 2;
-      const orbGlow = hasPulse ? 'rgba(253, 224, 71, 0.42)' : 'rgba(253, 224, 71, 0.28)';
-      const orbR1 = hasPulse ? 6.5 : 5.2;
-      const orbR2 = hasPulse ? 3.2 : 2.6;
-      const orbSpeed = hasPulse ? 0.95 : 0.68;
-      for (let k = 0; k < orbCount; k++) {
-        const rawPh = (tSec * orbSpeed + k * 0.5) % 1;
-        const ph = k === 0 ? rawPh : 1 - rawPh;
-        const inv = 1 - ph;
-        const ox = inv * inv * sx + 2 * inv * ph * midX + ph * ph * ex;
-        const oy = inv * inv * sy + 2 * inv * ph * midY + ph * ph * ey;
+      c.strokeStyle = upstream ? '#BFD6F6' : '#A8E0C6';
+      c.lineWidth = 2.4;
+      c.beginPath();
+      drawPackets(c, edge, 76, lowDetail, true);
+      c.stroke();
+      const mid = sampleRoute(route, route.length / 2);
+      drawBadge(c, edge, mid.x, mid.y, color, false);
+    }
+    for (const edge of synergies) {
+      if (edge.to.id !== selected && edge.from.id !== selected) continue;
+      const line = edge.overlay;
+      if (!line) continue;
+      const { x1, y1, x2, y2 } = line;
+      if (!segmentInView(x1, y1, x2, y2, 30)) continue;
+      c.strokeStyle = GOLD;
+      c.lineWidth = 1.35;
+      c.beginPath();
+      c.moveTo(x1, y1); c.lineTo(x2, y2);
+      c.setLineDash(SYNERGY_DASH);
+      c.lineDashOffset = -animTime * 23 % 7;
+      c.stroke();
+      resetDash(c);
+      c.fillStyle = GOLD;
+      c.beginPath();
+      traceDiamond(c, x1, y1, 3);
+      traceDiamond(c, x2, y2, 3);
+      c.fill();
+      drawBadge(c, edge, (x1 + x2) / 2, (y1 + y2) / 2, GOLD, true);
+    }
+  }
 
-        c.fillStyle = orbGlow;
-        c.beginPath();
-        c.arc(ox, oy, orbR1, 0, Math.PI * 2);
-        c.fill();
+  function drawCube(c, x, y, w, depth, height, leftFill, rightFill, edgeColor) {
+    const top = y - height / 2;
+    const bottom = top + height;
+    c.fillStyle = leftFill;
+    c.beginPath();
+    c.moveTo(x - w, top); c.lineTo(x, top + depth);
+    c.lineTo(x, bottom + depth); c.lineTo(x - w, bottom);
+    c.closePath(); c.fill();
+    c.fillStyle = rightFill;
+    c.beginPath();
+    c.moveTo(x + w, top); c.lineTo(x, top + depth);
+    c.lineTo(x, bottom + depth); c.lineTo(x + w, bottom);
+    c.closePath(); c.fill();
 
-        c.fillStyle = k === 0 ? '#fde047' : '#a5f3fc';
-        c.beginPath();
-        c.arc(ox, oy, orbR2, 0, Math.PI * 2);
-        c.fill();
+    c.strokeStyle = edgeColor;
+    c.beginPath();
+    c.moveTo(x - w, top); c.lineTo(x, top - depth); c.lineTo(x + w, top);
+    c.lineTo(x + w, bottom); c.lineTo(x, bottom + depth); c.lineTo(x - w, bottom);
+    c.closePath();
+    c.moveTo(x - w, top); c.lineTo(x, top + depth); c.lineTo(x + w, top);
+    c.moveTo(x, top + depth); c.lineTo(x, bottom + depth);
+    c.stroke();
+  }
 
-        c.fillStyle = '#ffffff';
-        c.beginPath();
-        c.arc(ox, oy, 1.3, 0, Math.PI * 2);
-        c.fill();
+  function drawFallbackCube(c, cx, cy, t, tier, meta, lowDetail) {
+    const w = 11 + tier * 1.2;
+    const height = 7 + tier * 0.95;
+    const y = cy + Math.sin(t * 2) * 0.65;
+    c.fillStyle = SLOT;
+    c.fillRect(cx - w + 2, cy + 11, (w - 2) * 2, 1);
+    c.lineWidth = 1.05;
+    drawCube(c, cx, y, w, 4, height, meta.p24, meta.p40, meta.primary);
+
+    const top = y - height / 2;
+    c.strokeStyle = meta.secondary;
+    c.lineWidth = 0.9;
+    c.beginPath();
+    c.moveTo(cx - w, top); c.lineTo(cx, top - 4); c.lineTo(cx + w, top);
+    if (!lowDetail) {
+      for (let i = 0; i < tier; i++) {
+        const x = cx - w + 3 + i * 2;
+        const tickY = top + 4 * (x - cx + w) / w + 2;
+        c.moveTo(x, tickY); c.lineTo(x, tickY + 2);
       }
     }
+    c.stroke();
   }
 
-  function drawTileProgressBar(c, id, rec, st, x, y, tSec, meta) {
-    if (!rec.cache.unlocked) return;
-    const barY = y + 74;
-    if (rec.cache.hyper) {
+  const blueprint = getVisualMeta('');
+
+  function drawBlueprintCube(c, cx, cy, t, affordable, lowDetail) {
+    c.lineWidth = 0.85;
+    drawCube(c, cx, cy, 12, 4.5, 8, blueprint.p08, blueprint.p14, blueprint.p55);
+    if (!lowDetail) {
+      c.strokeStyle = blueprint.p45;
+      c.beginPath();
+      c.moveTo(cx - 17, cy); c.lineTo(cx + 17, cy);
+      c.moveTo(cx, cy - 11); c.lineTo(cx, cy + 11);
+      c.setLineDash(BLUEPRINT_DASH);
+      c.stroke();
+      resetDash(c);
+    }
+    if (affordable) {
       const prevAlpha = c.globalAlpha;
-      c.globalAlpha = prevAlpha * (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(tSec * 7)));
-      c.fillStyle = meta.primary;
-      c.fillRect(x + 4, barY, 72, 3);
+      c.globalAlpha = prevAlpha * (0.60 + 0.23 * Math.sin(t * 3));
+      c.strokeStyle = BLUE;
+      c.lineWidth = 1;
+      c.beginPath();
+      traceCorners(c, cx - 21, cy - 11, cx + 21, cy + 11, 5);
+      c.stroke();
       c.globalAlpha = prevAlpha;
-      return;
-    }
-
-    let progress = 0;
-    if (rec.isCiv) {
-      progress = st && st.civBlocks && st.civBlocks[id] ? st.civBlocks[id].progress : 0;
-    } else if (st && st.blocks && st.blocks[id]) {
-      const def = HB.Engine?.getBlockDef?.(id) || HB.BLOCKS?.[id];
-      progress = def && def.cycle === 0 ? 1 : st.blocks[id].progress;
-    }
-    const clamped = progress <= 0 ? 0 : (progress >= 1 ? 1 : progress);
-    if (clamped > 0.005) {
-      c.fillStyle = meta.primary;
-      c.fillRect(x + 4, barY, 72 * clamped, 3);
     }
   }
 
-  function drawTileIcon(c, id, rec, st, x, y, cx, cy, localT, tier, meta, isLod, lowDetail) {
-    if (!rec.cache.unlocked) {
-      drawBlueprintCube(c, cx, cy, localT, !!rec.cache.affordable);
-      return;
+  function drawPulses(c, cx, cy, head) {
+    const prevAlpha = c.globalAlpha;
+    for (let p = head; p; p = p.next) {
+      const t = p.progress;
+      c.globalAlpha = prevAlpha * (1 - t) * 0.78;
+      c.strokeStyle = PULSE_COLORS[p.kind] || BLUE;
+      c.lineWidth = 1.25 - t * 0.45;
+      c.beginPath();
+      if (p.kind === 'stack' || p.kind === 'click') {
+        const w = 8 + t * 16;
+        const h = 4 + t * 8;
+        traceCorners(c, cx - w, cy - h, cx + w, cy + h, 3 + t * 3);
+      } else {
+        const r = 4 + t * 6.5;
+        c.arc(cx, cy, r, 0, TAU);
+        if (p.kind === 'crit' || p.kind === 'surge') {
+          for (let i = 0; i < 4; i++) radialTick(c, cx, cy, i * TAU / 4, r + 1, r + 2);
+        }
+      }
+      c.stroke();
     }
+    c.globalAlpha = prevAlpha;
+  }
 
-    if (isLod) {
+  function drawTileProgressBar(c, x, y, info, meta, t) {
+    if (!info.unlocked || !info.progress) return;
+    const prevAlpha = c.globalAlpha;
+    if (info.hyper) c.globalAlpha = prevAlpha * (0.76 + 0.20 * Math.sin(t * 5));
+    c.fillStyle = meta.primary;
+    c.fillRect(x + 4, y + 74, 72 * info.progress, 3);
+    c.globalAlpha = prevAlpha;
+  }
+
+  function drawTile(c, node, st, lens, isLod, lowDetail) {
+    const { rec, id, meta, info } = node;
+    const cache = rec.cache;
+    const block = rec.isCiv ? st?.civBlocks?.[id] : st?.blocks?.[id];
+    info.unlocked = !!cache.unlocked;
+    info.selected = id === st?.selectedId;
+    info.hyper = !!cache.hyper;
+    info.progress = info.unlocked ? clamp01(node.def?.cycle === 0 ? 1 : block?.progress) : 0;
+    info.techLevel = rec.isCiv ? block?.techLevel || 0 : 0;
+    info.dim = !!cache.dim;
+    info.lens = lens;
+    const tier = Math.min(5, Math.max(1, Math.trunc(cache.tier) || 1));
+    const x = node.pos.left, y = node.pos.top;
+    const cx = x + 40, cy = y + (isLod ? 30 : 27.5);
+    const t = animTime + node.hyperTime + meta.phase;
+    const prevAlpha = c.globalAlpha;
+    c.globalAlpha = info.dim ? prevAlpha * (lens === 'standard' ? 0.56 : 0.30) : prevAlpha;
+    try {
       c.save();
       try {
-        c.translate(cx, cy);
-        c.scale(1.22, 1.22);
-        c.translate(-cx, -cy);
-        if (meta.archetype === 'civ_core') {
-          const techLv = st && st.civBlocks && st.civBlocks[id] ? st.civBlocks[id].techLevel : 0;
-          drawCivCore(c, cx, cy, localT, tier, meta, techLv, lowDetail);
+        const top = Math.max(y + 11, cy - 14);
+        const bottom = Math.min(y + 43, cy + 14);
+        c.beginPath();
+        c.rect(cx - 26, top, 52, bottom - top);
+        c.clip();
+        if (!info.unlocked) {
+          const affordable = cache.affordable ?? rec.el?.classList?.contains('affordable');
+          drawBlueprintCube(c, cx, cy, t, affordable, lowDetail);
         } else {
-          const drawer = ARCHETYPE_DRAWERS[meta.archetype] || drawClicker;
-          drawer(c, cx, cy, localT, tier, meta, lowDetail);
+          const drawer = DRAWERS[id] || drawFallbackCube;
+          drawer(c, cx, cy, t, tier, meta, lowDetail, info);
         }
       } finally {
         c.restore();
       }
-    } else {
-      if (meta.archetype === 'civ_core') {
-        const techLv = st && st.civBlocks && st.civBlocks[id] ? st.civBlocks[id].techLevel : 0;
-        drawCivCore(c, cx, cy, localT, tier, meta, techLv, lowDetail);
-      } else {
-        const drawer = ARCHETYPE_DRAWERS[meta.archetype] || drawClicker;
-        drawer(c, cx, cy, localT, tier, meta, lowDetail);
-      }
-      drawTierPips(c, x, y, tier, meta);
-    }
-    drawRoleMarker(c, x, y, meta, isLod);
-  }
-
-  function drawChainEdgeWithBadge(c, srcPos, dstPos, tileSize, color, label, dashed, offset) {
-    const half = (tileSize || 80) * 0.5;
-    const sx = srcPos.cx;
-    const sy = srcPos.cy;
-    const ex = dstPos.cx;
-    const ey = dstPos.cy;
-    const dx = ex - sx;
-    const dy = ey - sy;
-    const maxAbs = Math.max(Math.abs(dx), Math.abs(dy));
-    if (maxAbs < 1) return;
-    const borderScale = (half + 3) / maxAbs;
-    if (borderScale >= 0.5) return;
-    const length = Math.hypot(dx, dy);
-    const ux = dx / length;
-    const uy = dy / length;
-    const x1 = sx + dx * borderScale - uy * offset;
-    const y1 = sy + dy * borderScale + ux * offset;
-    const x2 = ex - dx * borderScale - uy * offset;
-    const y2 = ey - dy * borderScale + ux * offset;
-
-    c.save();
-    c.strokeStyle = color;
-    c.lineWidth = 1.6;
-    if (dashed) c.setLineDash([4, 3]);
-    c.beginPath();
-    c.moveTo(x1, y1);
-    c.lineTo(x2, y2);
-    c.stroke();
-    if (dashed) c.setLineDash([]);
-
-    // Arrowhead
-    c.beginPath();
-    c.moveTo(x2 - ux * 7 + uy * 4, y2 - uy * 7 - ux * 4);
-    c.lineTo(x2, y2);
-    c.lineTo(x2 - ux * 7 - uy * 4, y2 - uy * 7 + ux * 4);
-    c.stroke();
-
-    if (label) {
-      const mx = (x1 + x2) * 0.5;
-      const my = (y1 + y2) * 0.5;
-      c.font = '600 10px "Segoe UI", sans-serif';
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      const boxW = Math.ceil(c.measureText(label).width) + 8;
-      c.fillStyle = '#121417';
-      c.fillRect(mx - boxW * 0.5, my - 8, boxW, 16);
-      c.strokeStyle = '#3F4552';
-      c.lineWidth = 1;
-      c.strokeRect(mx - boxW * 0.5, my - 8, boxW, 16);
-      c.fillStyle = color;
-      c.fillText(label, mx, my);
-    }
-    c.restore();
-  }
-
-  function drawSelectedChainOverlay(c, tileDomMap, getNodePos, st, tileSize) {
-    const selectedId = st && st.selectedId;
-    if (!selectedId || !tileDomMap.has(selectedId)) return;
-    const getDef = HB.Engine?.getBlockDef;
-    if (!getDef) return;
-
-    for (const [id] of tileDomMap.entries()) {
-      const def = getDef(id);
-      if (!def || !def.parents) continue;
-      const dstPos = getNodePos(id);
-      if (!dstPos) continue;
-      for (let i = 0; i < def.parents.length; i++) {
-        const pid = def.parents[i];
-        if (id !== selectedId && pid !== selectedId) continue;
-        if (!tileDomMap.has(pid)) continue;
-        const srcPos = getNodePos(pid);
-        if (!srcPos) continue;
-        const pct = typeof HB.Engine.getChainEdgePercent === 'function'
-          ? HB.Engine.getChainEdgePercent(pid, id)
-          : 0;
-        const label = '+' + Number(pct.toFixed(2)) + '%';
-        const color = id === selectedId ? '#5B8FD9' : '#4EA87E';
-        drawChainEdgeWithBadge(c, srcPos, dstPos, tileSize, color, label, false, 0);
-      }
-      if (def.trait && def.trait.type === 'synergy') {
-        const targetId = def.trait.target;
-        if ((id === selectedId || targetId === selectedId) && tileDomMap.has(targetId)) {
-          const srcPos = getNodePos(targetId);
-          if (!srcPos) continue;
-          const count = typeof HB.Engine.getEffectiveBlockStats === 'function'
-            ? HB.Engine.getEffectiveBlockStats(targetId).effCount
-            : 0;
-          const label = '+' + Number((def.trait.perCount * count * 100).toFixed(2)) + '%';
-          const sharedEdge = def.parents.includes(targetId);
-          drawChainEdgeWithBadge(c, srcPos, dstPos, tileSize, '#D99B38', label, true, sharedEdge ? 14 : 0);
-        }
-      }
+      if (node.pulseHead) drawPulses(c, cx, cy, node.pulseHead);
+      drawTileProgressBar(c, x, y, info, meta, t);
+    } finally {
+      c.globalAlpha = prevAlpha;
     }
   }
 
-  // ==================== MAIN RENDER PASS ====================
-  function render(now, tileDomMap, getNodePos, cam, st, tileSize, lens = 'standard') {
-    if (!canvasEl || !ctx || !cam || !tileDomMap) return;
-    if (viewW <= 0 || viewH <= 0) return;
+  function setWorldTransform(c, cam, scale) {
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, viewW, viewH);
+    c.translate(cam.x, cam.y);
+    c.scale(scale, scale);
+  }
 
-    ensureGraphCache(tileDomMap, getNodePos, tileSize);
+  function render(now, tileDomMap, getNodePos, cam, st, tileSize = 80, lens = 'standard') {
+    if (!ctx || !cam || !tileDomMap || viewW <= 0 || viewH <= 0 || !Number.isFinite(now)) return;
+    const rawDt = lastFrameNow === 0 ? 0.016 : (now - lastFrameNow) * 0.001;
+    const dt = rawDt <= 0 ? 0 : (rawDt > 0.05 ? 0.05 : rawDt);
+    animTime += dt;
+    lastFrameNow = Math.max(Number.MIN_VALUE, lastFrameNow, now);
 
     const scale = cam.scale || 1;
     const isLod = scale < 0.8;
-    const tSec = now * 0.001;
-    const lowDetail = tileDomMap.size > 48;
+    view.left = -cam.x / scale;
+    view.top = -cam.y / scale;
+    view.right = (viewW - cam.x) / scale;
+    view.bottom = (viewH - cam.y) / scale;
+    ensureGraph(tileDomMap, getNodePos, tileSize);
+    prepareFrame(dt, tileSize);
+    const lowDetail = isLod || visibleNodes.length > 48;
 
-    const margin = tileSize || 80;
-    const connMargin = margin * 2;
-    const minWorldX = -cam.x / scale - margin;
-    const minWorldY = -cam.y / scale - margin;
-    const maxWorldX = (viewW - cam.x) / scale + margin;
-    const maxWorldY = (viewH - cam.y) / scale + margin;
-
-    const minConnX = -cam.x / scale - connMargin;
-    const minConnY = -cam.y / scale - connMargin;
-    const maxConnX = (viewW - cam.x) / scale + connMargin;
-    const maxConnY = (viewH - cam.y) / scale + connMargin;
-
-    const pulseNow = performance.now();
-    let pulseById = null;
-    if (activePulses.length > 0) {
-      pulseById = Object.create(null);
-      for (let i = activePulses.length - 1; i >= 0; i--) {
-        const p = activePulses[i];
-        const age = pulseNow - p.startMs;
-        if (age >= p.duration) {
-          activePulses.splice(i, 1);
-          continue;
-        }
-        if (!pulseById[p.id]) pulseById[p.id] = [];
-        pulseById[p.id].push(p);
+    if (bgCtx) {
+      bgCtx.save();
+      try {
+        setWorldTransform(bgCtx, cam, scale);
+        drawGrid(bgCtx, isLod);
+        drawZoneAmbience(bgCtx, lowDetail);
+        drawKeyBlockFields(bgCtx, tileSize, lens, lowDetail);
+        drawConnections(bgCtx, lens, lowDetail);
+      } finally {
+        bgCtx.restore();
       }
     }
 
-    // Pass 1: Background canvas (Zone Ambience + Key-Block Energy Fields + 6 Themed Connections)
-    if (bgCtx) {
-      bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      bgCtx.clearRect(0, 0, viewW, viewH);
-      bgCtx.save();
-      bgCtx.translate(cam.x, cam.y);
-      bgCtx.scale(scale, scale);
-
-      drawZoneAmbience(bgCtx, tSec, minWorldX, minWorldY, maxWorldX, maxWorldY, lowDetail);
-      drawKeyBlockFields(bgCtx, tSec, minConnX, minConnY, maxConnX, maxConnY, tileSize, lowDetail, pulseById, st);
-      drawConnections(bgCtx, tSec, minConnX, minConnY, maxConnX, maxConnY, lowDetail, pulseById);
-
-      bgCtx.restore();
-    }
-
-    // Pass 2: Foreground tile showcase canvas (18 bold icons + progress bars + role markers + tier pips + pulse rings + synergy arcs)
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, viewW, viewH);
     ctx.save();
     try {
-      ctx.translate(cam.x, cam.y);
-      ctx.scale(scale, scale);
-
-      const dimAlpha = lens === 'standard' ? 0.56 : 0.32;
-      for (const [id, rec] of tileDomMap.entries()) {
-        const pos = getNodePos(id);
-        if (!pos) continue;
-
-        if (pos.left > maxWorldX || pos.left + margin < minWorldX ||
-            pos.top > maxWorldY || pos.top + margin < minWorldY) {
-          continue;
+      setWorldTransform(ctx, cam, scale);
+      const selected = lens === 'standard' ? st?.selectedId : null;
+      const showResonance = synergies.length > 0 && lens !== 'auras' && lens !== 'build';
+      // Keep crossing routes out of card content, even when both endpoints are offscreen.
+      if (showResonance || (selected && connections.length > 0)) {
+        ctx.save();
+        try {
+          ctx.beginPath();
+          ctx.rect(view.left, view.top, view.right - view.left, view.bottom - view.top);
+          for (const { pos } of visibleNodes) ctx.rect(pos.left, pos.top, tileSize, tileSize);
+          ctx.clip('evenodd');
+          if (showResonance) drawSynergyArcs(ctx, lowDetail);
+          if (selected) drawSelectedChainOverlay(ctx, selected, lowDetail);
+        } finally {
+          ctx.restore();
         }
-
-        const tier = rec.cache.tier || 1;
-        const x = pos.left;
-        const y = pos.top;
-        const cx = x + 40;
-        const cy = isLod ? y + 30 : y + 25.5;
-        const meta = getVisualMeta(id);
-        const speedMult = rec.cache.hyper ? 1.85 : 1.0;
-        const localT = tSec * speedMult + meta.seed * 17.3;
-        const pulses = pulseById && pulseById[id];
-        ctx.globalAlpha = rec.cache.dim ? dimAlpha : 1;
-
-        // Only clip showcase window when expanding pulse rings exist
-        if (pulses) {
-          const wx = x + 6;
-          const wy = y + 6;
-          const ww = 68;
-          const wh = isLod ? 50 : 42;
-          ctx.save();
-          try {
-            ctx.beginPath();
-            ctx.rect(wx, wy, ww, wh);
-            ctx.clip();
-
-            drawTileIcon(ctx, id, rec, st, x, y, cx, cy, localT, tier, meta, isLod, lowDetail);
-
-            for (let i = 0; i < pulses.length; i++) {
-              const p = pulses[i];
-              const prog = Math.max(0, Math.min(1, (pulseNow - p.startMs) / p.duration));
-              const rr = Math.max(0.5, 6 + prog * 26);
-              const alpha = (1 - prog) * 0.85;
-              ctx.strokeStyle = rgbaStr(p.rgb, alpha);
-              ctx.lineWidth = Math.max(0.2, 2.2 * (1 - prog * 0.5));
-              ctx.beginPath();
-              ctx.arc(cx, cy, rr, 0, Math.PI * 2);
-              ctx.stroke();
-            }
-          } finally {
-            ctx.restore();
-          }
-        } else {
-          drawTileIcon(ctx, id, rec, st, x, y, cx, cy, localT, tier, meta, isLod, lowDetail);
-        }
-
-        // Draw progress bar fill outside showcase clip so it aligns cleanly with .tile-bar
-        drawTileProgressBar(ctx, id, rec, st, x, y, tSec, meta);
       }
-      ctx.globalAlpha = 1;
-
-      drawSynergyArcs(ctx, tSec, minConnX, minConnY, maxConnX, maxConnY, lowDetail, pulseById);
-      if (lens === 'standard') {
-        drawSelectedChainOverlay(ctx, tileDomMap, getNodePos, st, tileSize);
-      }
+      for (const node of visibleNodes) drawTile(ctx, node, st, lens, isLod, lowDetail);
     } finally {
       ctx.restore();
     }
   }
 
   HB.TileVFX = {
-    init,
-    resize,
-    setZones,
-    invalidateGraph,
-    render,
-    triggerPulse,
-    getVisualMeta,
-    ARCHETYPE_GROUPS
+    init, resize, setZones, invalidateGraph, render, triggerPulse, getVisualMeta,
+    registerDrawers, hasDrawer, getRegisteredIds
   };
 })(typeof window !== 'undefined' ? window : globalThis);
