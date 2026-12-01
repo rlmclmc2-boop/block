@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>高维方块纪元 · HYPER-BLOCK</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="layer-1">
+  <div id="app">
+    <!-- Top HUD -->
+    <header id="top-hud">
+      <div class="brand">
+        <button id="btn-toggle-stats" class="btn btn-ghost btn-compact" title="展开/收起左侧收入统计栏">📊 统计</button>
+        <div class="brand-logo"></div>
+        <div>
+          <div class="brand-title">HYPER-BLOCK <span class="brand-sub">微缩纪元</span></div>
+          <div class="brand-meta">
+            <span>点亮 <strong id="discovered-count">1</strong>/108</span>
+            <span class="sep">·</span>
+            <span id="layer-buff-badge">×1.00</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4 Dimension Tabs -->
+      <nav id="layer-tabs" aria-label="维度切换"></nav>
+
+      <!-- Top Actions -->
+      <div class="hud-actions">
+        <button id="btn-collapse" class="btn btn-collapse" disabled title="达成终章方块与本层能量阈值后可执行文明坍缩">
+          <span class="btn-icon">🌀</span>
+          <span id="btn-collapse-label">文明坍缩</span>
+          <span id="collapse-pct" class="pct-pill">0%</span>
+        </button>
+        <button id="btn-codex" class="btn btn-ghost" title="查看全部 108 种方块图鉴">图鉴</button>
+        <button id="btn-save" class="btn btn-ghost" title="导出 / 导入 / 重置存档">存档</button>
+      </div>
+    </header>
+
+    <!-- 3-Column Main Workspace -->
+    <main id="workspace">
+      <!-- Left Collapsible Income Statistics Sidebar -->
+      <aside id="stats-panel">
+        <div class="stats-header">
+          <span>📊 收入统计</span>
+          <span id="stats-layer-tag" class="stats-layer-tag">L1 凡世</span>
+        </div>
+
+        <div class="stats-kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">总秒产</div>
+            <div class="kpi-val" id="stat-rate">0/s</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">每分钟预估</div>
+            <div class="kpi-val" id="stat-per-min">0/m</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">本轮累计</div>
+            <div class="kpi-val" id="stat-run-earned">0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">全局倍率</div>
+            <div class="kpi-val" id="stat-mult">×1.00</div>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-head">
+            <span>最近 60s 产出波形</span>
+            <span id="chart-peak" class="chart-peak">峰值 0/s</span>
+          </div>
+          <canvas id="income-chart" width="232" height="78"></canvas>
+        </div>
+
+        <div class="mult-strip" id="stat-mult-detail">产出 ×1.00 · 速度 ×1.00</div>
+
+        <div class="ranking-head">
+          <span>产线贡献占比排行</span>
+          <span class="ranking-tip">点击定位</span>
+        </div>
+        <div id="income-ranking" class="income-ranking"></div>
+      </aside>
+
+      <!-- Center 2.5D Miniature Urban Cluster Viewport -->
+      <section id="viewport">
+        <canvas id="tile-bg-canvas"></canvas>
+        <div id="canvas-world">
+          <div id="zones-layer"></div>
+          <div id="blocks-layer"></div>
+          <div id="fx-layer"></div>
+        </div>
+        <canvas id="tile-vfx-canvas"></canvas>
+
+        <div id="tile-tooltip" class="tile-tooltip hidden"></div>
+        <div id="tile-quickbar" class="tile-quickbar hidden"></div>
+        <div id="perf-hud" class="perf-hud hidden"></div>
+
+        <!-- Bottom Floating Glass Dock -->
+        <div id="viewport-dock">
+          <div id="era-nav" class="era-nav"></div>
+          <div class="dock-sep"></div>
+          <div class="seg-group" id="buy-amount-group" title="升级购买数量">
+            <span class="seg-label">升级</span>
+            <button class="seg-btn active" data-amt="1">×1</button>
+            <button class="seg-btn" data-amt="10">×10</button>
+            <button class="seg-btn" data-amt="max">MAX</button>
+            <button class="seg-btn" data-amt="milestone">成就</button>
+          </div>
+          <div class="seg-group" id="zoom-group">
+            <button class="seg-btn" id="btn-zoom-out" title="缩小">－</button>
+            <button class="seg-btn" id="btn-center" title="居中建筑群">100%</button>
+            <button class="seg-btn" id="btn-zoom-in" title="放大">＋</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Inspector Panel -->
+      <aside id="inspector">
+        <div class="inspector-mobile-bar">
+          <span>方块详情</span>
+          <button id="btn-close-inspector" class="btn-icon-close" aria-label="关闭详情">✕</button>
+        </div>
+        <div id="inspector-content"></div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Modal Backdrop -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div id="modal-box" class="modal-box">
+      <div class="modal-header">
+        <h2 id="modal-title">弹窗标题</h2>
+        <button id="modal-close" class="btn-icon-close">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-footer" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <script src="js/bignum.js"></script>
+  <script src="js/data-blocks.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/tile-vfx.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
