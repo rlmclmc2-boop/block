@@ -1,7 +1,7 @@
 (function (global) {
   'use strict';
   const HB = (global.HB = global.HB || {});
-  const { BigInt, Math, Number } = global;
+  const { BigInt, Map, Math, Number, String } = global;
 
   const SUFFIXES = [
     '', 'K', 'M', 'B', 'T',
@@ -15,6 +15,7 @@
   const MAX_DECIMAL_DIGITS = 80;
   const MAX_DECIMAL_UNITS = 10n ** BigInt(MAX_DECIMAL_DIGITS);
   const DECIMAL_SCALES = [1n];
+  const POWERS_OF_TEN = Array.from({ length: 41 }, (_, i) => Math.pow(10, i - 20));
   const MANTISSA_EXPONENTS = Array.from({ length: MAX_DECIMAL_DIGITS }, (_, i) => 'e-' + i);
   const nativeDecimalParts = new Map();
   const DECIMAL_UNITS = Symbol('decimal units');
@@ -27,9 +28,9 @@
       return ZERO;
     }
     const integer = e === 0 && Number.isSafeInteger(m) ? m : null;
-    const log = m >= 1 && m < 10 ? 0 : Math.floor(Math.log10(m));
+    const log = m >= 1 && m < 10 ? 0 : m >= 10 && m < 99 ? 1 : Math.floor(Math.log10(m));
     if (log !== 0) {
-      m = m / Math.pow(10, log);
+      m = m / (POWERS_OF_TEN[log + 20] ?? Math.pow(10, log));
       e += log;
     }
     if (m >= 10) {
@@ -207,23 +208,29 @@
       return [BigInt(a.n * 2 ** 13) * 5n ** 13n, 13];
     }
     if (a.e < -MAX_DECIMAL_DIGITS || a.e >= 16) return null;
-    const value = a[NATIVE_VALUE] ?? a.m * Math.pow(10, a.e);
+    const value = a[NATIVE_VALUE] ?? a.m * (POWERS_OF_TEN[a.e + 20] ?? Math.pow(10, a.e));
     const cached = nativeDecimalParts.get(value);
     if (cached) return cached;
-    const [digits, exponent = '0'] = String(value).split('e');
+    const text = String(value);
+    const marker = text.indexOf('e');
+    const digits = marker < 0 ? text : text.slice(0, marker);
+    const exponent = marker < 0 ? 0 : Number(text.slice(marker + 1));
     const point = digits.indexOf('.');
     const units = BigInt(point < 0 ? digits : digits.slice(0, point) + digits.slice(point + 1));
-    const places = (point < 0 ? 0 : digits.length - point - 1) - Number(exponent);
+    const places = (point < 0 ? 0 : digits.length - point - 1) - exponent;
     const parts = places > 0 ? [units, places] : [scaleDecimal(units, -places), 0];
-    if (nativeDecimalParts.size >= 512) nativeDecimalParts.clear();
+    if (nativeDecimalParts.size >= 1024) nativeDecimalParts.clear();
     nativeDecimalParts.set(value, parts);
     return parts;
   }
 
-  function scaleDecimal(units, places) {
-    if (places <= 0) return units;
+  function decimalScale(places) {
     while (DECIMAL_SCALES.length <= places) DECIMAL_SCALES.push(DECIMAL_SCALES.at(-1) * 10n);
-    return units * DECIMAL_SCALES[places];
+    return DECIMAL_SCALES[places];
+  }
+
+  function scaleDecimal(units, places) {
+    return places > 0 ? units * (DECIMAL_SCALES[places] ?? decimalScale(places)) : units;
   }
 
   function decimalOperands(a, b, includeMixedIntegers = false) {
@@ -240,6 +247,10 @@
 
   function fromDecimal(units, places) {
     if (!places || units === 0n) return fromInteger(units);
+    if (places <= MAX_DECIMAL_DIGITS && Number.isInteger(places) && places > 0) {
+      const scale = DECIMAL_SCALES[places] ?? decimalScale(places);
+      if (units % scale === 0n) return fromInteger(units / scale);
+    }
     let digits = units.toString();
     let end = digits.length;
     while (places && digits[end - 1] === '0') { end--; places--; }
@@ -276,7 +287,7 @@
     if (a.m === 0) return b;
     if (b.m === 0) return a;
     const sum = a.i + b.i;
-    if (Number.isSafeInteger(sum)) return from(sum);
+    if (Number.isSafeInteger(sum)) return normalize(sum, 0);
     const exact = decimalOperands(a, b, true);
     if (exact) {
       const [left, right, scaleA, scaleB] = exact;
@@ -286,17 +297,29 @@
       const ai = asExactInteger(a), bi = asExactInteger(b);
       if (ai !== null && bi !== null) return fromInteger(ai + bi);
     }
+    return addMantissas(a, b);
+  }
+
+  function addMantissas(a, b) {
     if (a.e < b.e) {
       const t = a; a = b; b = t;
     }
     const diff = a.e - b.e;
     if (diff > 17) return a;
-    return normalize(a.m + b.m * Math.pow(10, -diff), a.e);
+    return normalize(a.m + b.m * (POWERS_OF_TEN[20 - diff] ?? Math.pow(10, -diff)), a.e);
+  }
+
+  function isLargeMantissa(amount) {
+    return amount.e >= 16 && amount.e < MAX_EXP - 32 && amount.m >= 1 && amount.m < 10 &&
+      amount.d === undefined && amount.x === undefined && amount.i === undefined;
   }
 
   function canDeferDecimal(units, places) {
+    // Extra trailing zeros are harmless while the result still represents a
+    // fractional decimal. An exact integer can take a different path in add().
     return places > 0 && places <= MAX_DECIMAL_DIGITS &&
-      units < MAX_DECIMAL_UNITS && units % 10n !== 0n;
+      units > 0n && units < MAX_DECIMAL_UNITS &&
+      (units % 10n !== 0n || units % (DECIMAL_SCALES[places] ?? decimalScale(places)) !== 0n);
   }
 
   function sumProducts(initial, terms) {
@@ -305,31 +328,43 @@
     for (let i = 0; i < terms.length; i += 2) {
       let amount = terms[i];
       if (amount.m === 0) continue;
-      let product;
-      if (terms[i + 1] !== 1) {
-        const factor = from(terms[i + 1]);
-        const operands = factor.m && amount.i !== 1 && decimalOperands(amount, factor, true);
-        if (operands) {
-          const [left, right, scaleA, scaleB] = operands;
-          const coefficient = left * right;
-          const scale = scaleA + scaleB;
-          // Keep canonical exact products as units when they feed the next sum directly.
-          if (canDeferDecimal(coefficient, scale)) product = [coefficient, scale];
-          else amount = fromDecimal(coefficient, scale);
+      let productUnits, productPlaces;
+      const multiplier = terms[i + 1];
+      const integerFactor = Number.isSafeInteger(multiplier) && multiplier > 1;
+      if (multiplier !== 1) {
+        if (integerFactor && amount.d !== undefined && amount.i === undefined) {
+          const decimal = exactDecimal(amount);
+          productUnits = decimal[0] * BigInt(multiplier);
+          productPlaces = decimal[1];
         } else {
-          amount = mul(amount, factor);
+          const factor = from(multiplier);
+          const operands = factor.m && amount.i !== 1 && decimalOperands(amount, factor, true);
+          if (operands) {
+            const [left, right, scaleA, scaleB] = operands;
+            productUnits = left * right;
+            productPlaces = scaleA + scaleB;
+          } else {
+            amount = mul(amount, factor);
+          }
+        }
+        if (productPlaces !== undefined && !canDeferDecimal(productUnits, productPlaces)) {
+          amount = fromDecimal(productUnits, productPlaces);
+          productPlaces = undefined;
         }
       }
-      if (product && !places && total.m === 0) {
-        [units, places] = product;
+      if (productPlaces !== undefined && !places && total.m === 0) {
+        units = productUnits;
+        places = productPlaces;
         continue;
       }
-      const left = !places && product ? exactDecimal(total) : null;
+      const left = !places && productPlaces !== undefined ? exactDecimal(total) : null;
       if (places || left) {
-        const right = product || exactDecimal(amount);
-        if (right) {
-          const [leftUnits, leftPlaces] = left || [units, places];
-          const [rightUnits, rightPlaces] = right;
+        const right = productPlaces === undefined ? exactDecimal(amount) : null;
+        if (productPlaces !== undefined || right) {
+          const leftUnits = left ? left[0] : units;
+          const leftPlaces = left ? left[1] : places;
+          const rightUnits = right ? right[0] : productUnits;
+          const rightPlaces = right ? right[1] : productPlaces;
           const next = scaleDecimal(leftUnits, rightPlaces - leftPlaces) + scaleDecimal(rightUnits, leftPlaces - rightPlaces);
           const nextPlaces = Math.max(leftPlaces, rightPlaces);
           if (canDeferDecimal(next, nextPlaces)) {
@@ -344,8 +379,12 @@
         total = fromDecimal(units, places);
         places = 0;
       }
-      if (product) {
-        total = add(total, fromDecimal(...product));
+      if (productPlaces !== undefined) {
+        total = add(total, fromDecimal(productUnits, productPlaces));
+        continue;
+      }
+      if (total.e >= 16 && total.d === undefined && total.x === undefined && total.i === undefined && amount.m > 0) {
+        total = addMantissas(total, amount);
         continue;
       }
       const exact = total.m && decimalOperands(total, amount, true);
@@ -396,7 +435,7 @@
     if (a.i === 1) return b;
     if (b.i === 1) return a;
     const product = a.i * b.i;
-    if (Number.isSafeInteger(product)) return from(product);
+    if (Number.isSafeInteger(product)) return normalize(product, 0);
     const exact = decimalOperands(a, b, true);
     if (exact) {
       const [left, right, scaleA, scaleB] = exact;

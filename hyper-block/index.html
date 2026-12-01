@@ -11,7 +11,7 @@
     <!-- Top HUD -->
     <header id="top-hud">
       <div class="brand">
-        <button id="btn-toggle-stats" class="btn btn-ghost btn-compact" title="展开/收起左侧收入统计栏">📊 统计</button>
+        <button id="btn-toggle-stats" class="btn btn-ghost btn-compact" aria-controls="stats-panel" aria-expanded="true">情报台</button>
         <div class="brand-logo"></div>
         <div>
           <div class="brand-title">HYPER-BLOCK <span class="brand-sub">微缩纪元</span></div>
@@ -29,7 +29,6 @@
       <!-- Top Actions -->
       <div class="hud-actions">
         <button id="btn-collapse" class="btn btn-collapse" disabled title="达成终章方块与本层能量阈值后可执行文明坍缩">
-          <span class="btn-icon">🌀</span>
           <span id="btn-collapse-label">文明坍缩</span>
           <span id="collapse-pct" class="pct-pill">0%</span>
         </button>
@@ -43,10 +42,16 @@
       <!-- Left Collapsible Income Statistics Sidebar -->
       <aside id="stats-panel">
         <div class="stats-header">
-          <span>📊 收入统计</span>
+          <span>情报台</span>
           <span id="stats-layer-tag" class="stats-layer-tag">L1 凡世</span>
         </div>
+        <nav id="intel-tabs" class="seg-group" aria-label="情报视图">
+          <button class="seg-btn active" data-intel="production" aria-pressed="true">产线</button>
+          <button class="seg-btn" data-intel="auras" aria-pressed="false">光环</button>
+          <button class="seg-btn" data-intel="chain" aria-pressed="false">链路</button>
+        </nav>
 
+        <div id="intel-production" class="intel-content">
         <div class="stats-kpi-grid">
           <div class="kpi-card">
             <div class="kpi-label">总秒产</div>
@@ -81,6 +86,9 @@
           <span class="ranking-tip">点击定位</span>
         </div>
         <div id="income-ranking" class="income-ranking"></div>
+        </div>
+        <div id="intel-auras" class="intel-content" hidden></div>
+        <div id="intel-chain" class="intel-content" hidden></div>
       </aside>
 
       <!-- Center 2.5D Miniature Urban Cluster Viewport -->
@@ -94,14 +102,19 @@
         <canvas id="tile-vfx-canvas"></canvas>
 
         <div id="tile-tooltip" class="tile-tooltip hidden"></div>
-        <div id="tile-quickbar" class="tile-quickbar hidden"></div>
         <div id="perf-hud" class="perf-hud hidden"></div>
+        <nav id="view-lens" class="seg-group" aria-label="画布透视">
+          <button class="seg-btn active" data-lens="standard" aria-pressed="true">标准</button>
+          <button class="seg-btn" data-lens="auras" aria-pressed="false">光环</button>
+          <button class="seg-btn" data-lens="production" aria-pressed="false">产线</button>
+          <button class="seg-btn" data-lens="build" aria-pressed="false">可建</button>
+        </nav>
 
-        <!-- Bottom Floating Glass Dock -->
+        <!-- Canvas controls -->
         <div id="viewport-dock">
           <div id="era-nav" class="era-nav"></div>
           <div class="dock-sep"></div>
-          <div class="seg-group" id="buy-amount-group" title="升级购买数量">
+          <div class="seg-group" id="buy-amount-group" data-buy-controls aria-label="画布升级倍率">
             <span class="seg-label">升级</span>
             <button class="seg-btn active" data-amt="1">×1</button>
             <button class="seg-btn" data-amt="10">×10</button>
@@ -119,8 +132,13 @@
       <!-- Right Inspector Panel -->
       <aside id="inspector">
         <div class="inspector-mobile-bar">
-          <span>方块详情</span>
+          <span>操作台</span>
           <button id="btn-close-inspector" class="btn-icon-close" aria-label="关闭详情">✕</button>
+        </div>
+        <div id="wallet" aria-label="当前层钱包">
+          <div class="wallet-label"><span id="wallet-caption">当前层余额</span><span id="wallet-layer"></span></div>
+          <div class="wallet-balance"><strong id="wallet-balance">0</strong><span id="wallet-unit"></span></div>
+          <div class="wallet-rate"><span>净秒产</span><strong id="wallet-rate">0/s</strong></div>
         </div>
         <div id="inspector-content"></div>
       </aside>

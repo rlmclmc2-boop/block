@@ -22,13 +22,18 @@
   const blocksLayer = document.getElementById('blocks-layer');
   const fxLayer = document.getElementById('fx-layer');
   const tooltipEl = document.getElementById('tile-tooltip');
-  const quickbarEl = document.getElementById('tile-quickbar');
   const perfHudEl = document.getElementById('perf-hud');
   const layerTabsEl = document.getElementById('layer-tabs');
   const eraNavEl = document.getElementById('era-nav');
   const inspectorPanel = document.getElementById('inspector');
   const btnCloseInspector = document.getElementById('btn-close-inspector');
   const inspectorEl = document.getElementById('inspector-content');
+  const intelTabs = document.getElementById('intel-tabs');
+  const lensControls = document.getElementById('view-lens');
+  const intelChain = document.getElementById('intel-chain');
+  const intelAuras = document.getElementById('intel-auras');
+  const wallet = Object.fromEntries(['caption', 'layer', 'balance', 'unit', 'rate']
+    .map(key => [key, document.getElementById('wallet-' + key)]));
 
   // Stats Panel Elements
   const statsPanel = document.getElementById('stats-panel');
@@ -68,12 +73,13 @@
 
   function openMobileInspector() {
     if (isMobileLayout() && inspectorPanel) {
-      statsPanel.classList.add('collapsed');
+      setStatsCollapsed(true);
       inspectorPanel.classList.remove('mobile-closed');
     }
   }
 
   let lastWasMobile = isMobileLayout();
+  let desktopStatsCollapsed = false;
   let viewportRect = null;
   function getViewportRect() {
     if (!viewportRect) viewportRect = viewport.getBoundingClientRect();
@@ -81,7 +87,6 @@
   }
   function invalidateViewportLayout() {
     viewportRect = null;
-    positionQuickbar();
     if (hoveredId) moveTooltip();
     if (HB.TileVFX && typeof ResizeObserver !== 'function') HB.TileVFX.resize();
   }
@@ -90,10 +95,12 @@
     if (nowMobile !== lastWasMobile) {
       lastWasMobile = nowMobile;
       if (nowMobile) {
-        statsPanel.classList.add('collapsed');
+        setStatsCollapsed(true);
         if (inspectorPanel) inspectorPanel.classList.add('mobile-closed');
       } else {
+        setStatsCollapsed(desktopStatsCollapsed);
         if (inspectorPanel) inspectorPanel.classList.remove('mobile-closed');
+        if (startupComplete) renderStatsPanel(false);
       }
     }
     invalidateViewportLayout();
@@ -113,10 +120,25 @@
   };
 
   let renderedLayer = 0;
+  let lens = 'standard';
+  let intelTab = 'production';
+  let armedTileId = null;
+  let revealedTileId = null;
+  const roleMarks = {
+    global_mult: '产环', global_speed: '提速', synergy: '联动',
+    crit: '暴击', surge: '涌动', hub: '枢纽', capstone: '枢纽', final_capstone: '枢纽',
+    clicker: '原点', civ: '原点'
+  };
+  const synergyDependents = new Map();
+  for (const def of HB.BLOCK_LIST) {
+    if (def.trait?.type !== 'synergy') continue;
+    const source = def.trait.target;
+    if (!synergyDependents.has(source)) synergyDependents.set(source, []);
+    synergyDependents.get(source).push(def.id);
+  }
   let sceneDirty = false;
   const tileDomMap = new Map();
   let lastInspectorSig = '';
-  let inspRefs = null; // Targeted refs for in-place dynamic updates
   let hoveredId = null;
   let tooltipX = 0, tooltipY = 0;
 
@@ -181,15 +203,16 @@
     let pos = nodePosCache[id];
     if (pos) return pos;
     const def = HB.CIV_BLOCKS[id] || Engine.getBlockDef(id);
-    const cx = ORIGIN_X + def.gx * GRID_X;
-    const cy = ORIGIN_Y + def.gy * GRID_Y;
+    const { gx, gy } = def;
+    const cx = ORIGIN_X + gx * GRID_X;
+    const cy = ORIGIN_Y + gy * GRID_Y;
     pos = {
       cx,
       cy,
       left: cx - TILE_SIZE / 2,
       top: cy - TILE_SIZE / 2,
       size: TILE_SIZE,
-      gy: def.gy
+      gy
     };
     nodePosCache[id] = pos;
     return pos;
@@ -198,19 +221,9 @@
   function applyCamera(layerId) {
     const cam = cameras[layerId];
     canvasWorld.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.scale})`;
-    const cellW = GRID_X * cam.scale;
-    const cellH = GRID_Y * cam.scale;
-    const ox = cam.x + (ORIGIN_X - GRID_X / 2) * cam.scale;
-    const oy = cam.y + (ORIGIN_Y - GRID_Y / 2) * cam.scale;
-    viewport.style.setProperty('--grid-w', cellW.toFixed(3) + 'px');
-    viewport.style.setProperty('--grid-h', cellH.toFixed(3) + 'px');
-    viewport.style.setProperty('--grid-ox', ox.toFixed(3) + 'px');
-    viewport.style.setProperty('--grid-oy', oy.toFixed(3) + 'px');
     viewport.classList.toggle('zoom-lod', cam.scale < 0.8);
     btnCenter.textContent = Math.round(cam.scale * 100) + '%';
-    if (quickbarId && !quickbarEl.classList.contains('hidden') && !isMobileLayout()) {
-      positionQuickbar();
-    }
+
   }
 
   function centerOnNode(id) {
@@ -218,10 +231,11 @@
     if (!def) return;
     const pos = getNodePos(id);
     const rect = getViewportRect();
-    const cam = cameras[def.layer];
-    cam.x = rect.width * (isMobileLayout() ? 0.5 : 0.38) - pos.cx * cam.scale;
-    cam.y = rect.height * (isMobileLayout() ? 0.44 : 0.45) - pos.cy * cam.scale;
-    applyCamera(def.layer);
+    const layerId = Engine.getState().activeLayer;
+    const cam = cameras[layerId];
+    cam.x = rect.width * 0.5 - pos.cx * cam.scale;
+    cam.y = rect.height * (isMobileLayout() ? 0.29 : 0.48) - pos.cy * cam.scale;
+    applyCamera(layerId);
   }
 
   function getTierForCount(count) {
@@ -252,7 +266,7 @@
     }
 
     const visibleIds = [];
-    for (const cid of Object.keys(HB.CIV_BLOCKS)) {
+    for (const cid of isBenchMode && layerId === 1 ? [] : Object.keys(HB.CIV_BLOCKS)) {
       const cDef = HB.CIV_BLOCKS[cid];
       if (cDef.layer === layerId && st.civBlocks[cid].unlocked) {
         visibleIds.push(cid);
@@ -261,7 +275,7 @@
     const layerBlocks = Engine.getLayerBlocks(layerId);
     for (let i = 0; i < layerBlocks.length; i++) {
       const b = layerBlocks[i];
-      if (Engine.isBlockVisible(b.id)) {
+      if (Engine.isBlockVisible(b.id) || b.id === revealedTileId) {
         visibleIds.push(b.id);
       }
     }
@@ -288,10 +302,7 @@
 
   function renderZonePlates(layerId, visibleIds) {
     zonesLayer.innerHTML = '';
-    if (visibleIds.length === 0) {
-      if (HB.TileVFX && HB.TileVFX.setZones) HB.TileVFX.setZones([]);
-      return;
-    }
+    if (visibleIds.length === 0) return;
 
     if (isBenchMode) {
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -308,17 +319,12 @@
       plate.style.top = (minY - 14) + 'px';
       plate.style.width = (maxX - minX + 28) + 'px';
       plate.style.height = (maxY - minY + 28) + 'px';
-      plate.style.borderColor = 'rgba(0, 240, 255, 0.25)';
 
       const lbl = document.createElement('div');
       lbl.className = 'zone-label';
-      lbl.style.setProperty('--zone-color', '#00f0ff');
-      lbl.textContent = 'BENCH // 108 FULL MATRIX';
+      lbl.textContent = '压测矩阵';
       plate.appendChild(lbl);
       zonesLayer.appendChild(plate);
-      if (HB.TileVFX && HB.TileVFX.setZones) {
-        HB.TileVFX.setZones([{ eraId: 0, color: '#00f0ff', minX: minX - 14, minY: minY - 14, maxX: maxX + 14, maxY: maxY + 14, isBench: true }]);
-      }
       return;
     }
 
@@ -332,7 +338,6 @@
     }
 
     const st = Engine.getState();
-    const zoneList = [];
     for (const era of eras) {
       const eraBlocks = visibleIds.filter(id => {
         const b = Engine.getBlockDef(id);
@@ -369,33 +374,79 @@
       plate.style.top = y0 + 'px';
       plate.style.width = (x1 - x0) + 'px';
       plate.style.height = (y1 - y0) + 'px';
-      plate.style.borderColor = era.color + '40';
 
       const hasTopNeighbor = occupiedCells.has(`${minGx},${minGy - 1}`) || occupiedCells.has(`${minGx + 1},${minGy - 1}`);
       const lbl = document.createElement('div');
       lbl.className = hasTopNeighbor ? 'zone-label bottom-tab' : 'zone-label';
-      lbl.style.setProperty('--zone-color', era.color);
       lbl.textContent = `${era.zoneCode} // ${era.zoneTitle}`;
       plate.appendChild(lbl);
 
       zonesLayer.appendChild(plate);
-      zoneList.push({ eraId: era.id, color: era.color, minX: x0, minY: y0, maxX: x1, maxY: y1, isBench: false });
     }
-    if (HB.TileVFX && HB.TileVFX.setZones) HB.TileVFX.setZones(zoneList);
   }
 
-  let quickbarId = null;
-  let quickbarSig = '';
-  let qbRefs = null;
-  let quickbarHideTimer = null;
   let suppressClickUntil = 0;
+
+  function nodeDef(id) {
+    return HB.CIV_BLOCKS[id] || Engine.getBlockDef(id);
+  }
+
+  function setStatsCollapsed(collapsed) {
+    if (!isMobileLayout()) desktopStatsCollapsed = collapsed;
+    statsPanel.classList.toggle('collapsed', collapsed);
+    btnToggleStats.setAttribute('aria-expanded', String(!collapsed));
+  }
+
+  function selectNode(id, { center = false, open = true, arm = false } = {}) {
+    const def = nodeDef(id);
+    const st = Engine.getState();
+    if (!def || !st.layers[def.layer].unlocked) return;
+    armedTileId = arm ? id : null;
+    const crossLayer = st.activeLayer !== def.layer;
+    if (crossLayer) {
+      st.activeLayer = def.layer;
+      renderLayerTabs();
+    }
+    st.selectedId = id;
+    if (open) openMobileInspector();
+    const previousReveal = revealedTileId;
+    revealedTileId = !Engine.isBlockVisible(id) && !HB.CIV_BLOCKS[id] ? id : null;
+    if (renderedLayer !== st.activeLayer || !tileDomMap.has(id) || (previousReveal && previousReveal !== revealedTileId)) {
+      rebuildLayerScene(renderedLayer !== st.activeLayer);
+    } else {
+      updateTilesMeta();
+    }
+    renderInspector(false);
+    renderStatsPanel(false);
+    if (center) centerOnNode(id);
+  }
+
+  function performAction(id, action) {
+    let changed;
+    if (action === 'upgrade') changed = Engine.upgradeBlock(id);
+    else if (action === 'tech') changed = Engine.buyConvergenceTech(id);
+    else if (action === 'pulse') {
+      Engine.clickBlock(id, false);
+      changed = true;
+    }
+    else changed = Engine.unlockOrExpandBlock(id);
+    if (!changed) return;
+    const tile = tileDomMap.get(id);
+    if (tile) bounceTile(tile.el);
+    if (action === 'tech') renderLayerTabs();
+    updateTilesMeta();
+    updateHud();
+    renderInspector(false);
+    if (action !== 'pulse') renderStatsPanel(false);
+  }
 
   function createTileElement(id) {
     const isCiv = !!HB.CIV_BLOCKS[id];
     const def = isCiv ? HB.CIV_BLOCKS[id] : Engine.getBlockDef(id);
     const pos = getNodePos(id);
 
-    const el = document.createElement('div');
+    const el = document.createElement('button');
+    el.type = 'button';
     el.className = `tile ${isCiv ? 'civ-origin' : ''}`;
     el.style.left = pos.left + 'px';
     el.style.top = pos.top + 'px';
@@ -403,140 +454,46 @@
     el.dataset.id = id;
     el.dataset.era = isCiv ? '0' : String(def.era);
 
-    const tType = def.trait ? def.trait.type : '';
-    let role = 'prod';
-    if (isCiv || tType === 'clicker') role = 'core';
-    else if (tType === 'hub' || id === 'b042' || id === 'b066' || id === 'b088' || id === 'b108') role = 'hub';
-    else if (tType === 'global_mult' || tType === 'global_speed') role = 'aura';
-    else if (tType === 'crit' || tType === 'surge') role = 'burst';
-    else if (tType === 'synergy') role = 'synergy';
+    const role = isCiv ? 'civ' : def.trait?.type || 'production';
     el.dataset.role = role;
 
     el.innerHTML = `
-      <div class="tile-dots"><span class="tile-dot-up"></span><span class="tile-dot-exp"></span></div>
-      <div class="tile-liquid"></div>
+      <span class="tile-role">${roleMarks[role] || ''}</span>
       <span class="tile-badge"></span>
-      <div class="tile-icon">${def.icon}</div>
-      <div class="tile-name">${def.name}</div>
-      <div class="tile-cost"></div>
-      <div class="tile-bar"><div class="tile-bar-fill"></div></div>
+      <span class="tile-name">${def.name}</span>
+      <span class="tile-cost"></span>
+      <span class="tile-bar"><span class="tile-bar-fill"></span></span>
+      <span class="tile-lens"></span>
+      <span class="tile-selection"></span>
     `;
 
-    el.addEventListener('click', (e) => {
+    el.addEventListener('click', event => {
       if (performance.now() < suppressClickUntil) return;
-      e.stopPropagation();
+      event.stopPropagation();
       const st = Engine.getState();
-      st.selectedId = id;
-
-      if (isTouchDevice()) {
-        if ((isCiv && st.civBlocks[id].techLevel >= 10) || id === 'b001') {
-          Engine.clickBlock(id, false);
-          bounceTile(el);
-        } else if (!isCiv && !st.blocks[id].unlocked) {
-          if (Engine.canUnlockBlock(id) && quickbarId === id) {
-            if (Engine.unlockOrExpandBlock(id)) {
-              bounceTile(el);
-              renderStatsPanel();
-            }
-          }
-        }
-        showQuickbar(id, true);
-        updateTilesMeta();
-        renderInspector(true);
-        return;
-      }
-
-      // Desktop direct left-click interaction
-      if (isCiv) {
-        if (st.civBlocks[id].techLevel >= 10) {
-          Engine.clickBlock(id, false);
-          bounceTile(el);
-        } else if (Engine.buyConvergenceTech(id)) {
-          bounceTile(el);
-          spawnFloatingText(id, '收敛 +1!', 'surge', true);
-          renderLayerTabs();
-          renderStatsPanel();
-        }
-      } else if (id === 'b001') {
-        Engine.clickBlock(id, false);
-        bounceTile(el);
-      } else if (!st.blocks[id].unlocked) {
-        if (Engine.unlockOrExpandBlock(id)) {
-          bounceTile(el);
-          renderStatsPanel();
-        }
-      } else {
-        const prevLv = st.blocks[id].level;
-        if (Engine.upgradeBlock(id)) {
-          const gained = st.blocks[id].level - prevLv;
-          bounceTile(el);
-          spawnFloatingText(id, `Lv.+${gained}`, 'surge', true);
-          renderStatsPanel();
-        }
-      }
-
-      updateTilesMeta();
-      renderInspector(true);
-      if (hoveredId === id) {
-        renderTooltipContent();
-        moveTooltip(e);
-      }
-      showQuickbar(id, true);
+      const freePulse = id === 'b001' || (isCiv && st.civBlocks[id].techLevel >= 10);
+      const repeat = st.selectedId === id && armedTileId === id;
+      const touch = event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents;
+      const canArm = !isCiv && !freePulse && !touch && (event.pointerType === 'mouse' || !coarseQuery.matches);
+      selectNode(id, { arm: canArm });
+      if (freePulse) performAction(id, 'pulse');
+      else if (canArm && repeat) performAction(id, st.blocks[id].unlocked ? 'upgrade' : 'build');
     });
-
-    el.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const st = Engine.getState();
-      st.selectedId = id;
-
-      if (!isCiv && !st.blocks[id].unlocked) {
-        if (Engine.unlockOrExpandBlock(id)) {
-          bounceTile(el);
-          renderStatsPanel();
-        }
-      } else if (!isCiv && id !== 'b001' && st.blocks[id].unlocked) {
-        if (Engine.unlockOrExpandBlock(id)) {
-          bounceTile(el);
-          spawnFloatingText(id, `扩建 ×${st.blocks[id].count}!`, 'stack', true);
-          renderStatsPanel();
-        }
-      } else if (id === 'b001' || (isCiv && st.civBlocks[id].techLevel >= 10)) {
-        const prevLv = isCiv ? st.civBlocks[id].level : st.blocks[id].level;
-        if (Engine.upgradeBlock(id)) {
-          const curLv = isCiv ? st.civBlocks[id].level : st.blocks[id].level;
-          bounceTile(el);
-          spawnFloatingText(id, `Lv.+${curLv - prevLv}`, 'surge', true);
-          renderStatsPanel();
-        }
-      }
-
-      updateTilesMeta();
-      renderInspector(true);
-      if (hoveredId === id) {
-        renderTooltipContent();
-        moveTooltip(e);
-      }
-      showQuickbar(id, true);
+    el.addEventListener('contextmenu', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      selectNode(id, { center: true });
     });
-
-    el.addEventListener('mouseenter', (e) => {
+    el.addEventListener('mouseenter', event => {
       if (isTouchDevice()) return;
       hoveredId = id;
-      cancelHideQuickbar();
       renderTooltipContent();
-      moveTooltip(e);
-      showQuickbar(id, false);
+      moveTooltip(event);
     });
-    el.addEventListener('mousemove', (e) => {
-      if (isTouchDevice()) return;
-      moveTooltip(e);
-    });
+    el.addEventListener('mousemove', moveTooltip);
     el.addEventListener('mouseleave', () => {
-      if (isTouchDevice()) return;
       hoveredId = null;
       tooltipEl.classList.add('hidden');
-      scheduleHideQuickbar();
     });
 
     blocksLayer.appendChild(el);
@@ -546,59 +503,11 @@
       barFill: el.querySelector('.tile-bar-fill'),
       badge: el.querySelector('.tile-badge'),
       costEl: el.querySelector('.tile-cost'),
+      lensEl: el.querySelector('.tile-lens'),
+      selectionEl: el.querySelector('.tile-selection'),
       lastBarPct: -1,
-      cache: {
-        unlocked: null,
-        affordable: null,
-        selected: null,
-        tier: null,
-        hyper: null,
-        badge: null,
-        cost: null,
-        canUp: null,
-        canExp: null
-      }
+      cache: {}
     });
-  }
-
-  function renderTooltipContent() {
-    if (!hoveredId || isTouchDevice()) return;
-    const st = Engine.getState();
-    const isCiv = !!HB.CIV_BLOCKS[hoveredId];
-    const def = isCiv ? HB.CIV_BLOCKS[hoveredId] : Engine.getBlockDef(hoveredId);
-    if (!def) return;
-
-    const lDef = Engine.getLayerDef(st.activeLayer);
-    const mods = Engine.getCachedMods(st.activeLayer);
-    let html = '';
-
-    if (isCiv) {
-      const cState = st.civBlocks[hoveredId];
-      const converged = cState.techLevel >= 10;
-      const cyc = Engine.getBlockCycle(hoveredId, mods);
-      const y = Engine.getBlockYield(hoveredId, mods);
-      if (converged) {
-        html = `<strong>${def.icon} ${def.name}</strong> · 叠层 ×${cState.stacks} (Lv.${cState.level})<br/>自动: +${BN.format(y.auto)} / ${cyc.toFixed(1)}s · 点击: +${BN.format(y.click)}<div class="tooltip-hint">左键脉冲充能 · 右键直接升级</div>`;
-      } else {
-        html = `<strong>${def.icon} ${def.name}</strong> · 收敛进度 ${cState.techLevel}/10<br/>持有: ${BN.format(st.layers[def.layer].currency)} ${lDef.currencyUnit}<div class="tooltip-hint">左键研发下一阶收敛科技</div>`;
-      }
-    } else {
-      const bState = st.blocks[hoveredId];
-      if (!bState.unlocked) {
-        html = `<strong>🔒 ${def.name}</strong><br/>建造消耗: ${BN.format(Engine.getBlockUnlockCost(hoveredId))} ${lDef.currencyUnit}<div class="tooltip-hint">左键直接建造</div>`;
-      } else if (def.cycle === 0) {
-        const y = Engine.getBlockYield(hoveredId, mods);
-        html = `<strong>${def.icon} ${def.name}</strong> · Lv.${bState.level}<br/>点击产出: +${BN.format(y)} ${lDef.currencyUnit}<div class="tooltip-hint">左键点击产出 · 右键直接升级</div>`;
-      } else {
-        const y = Engine.getBlockYield(hoveredId, mods);
-        const cyc = Engine.getBlockCycle(hoveredId, mods);
-        const r = BN.div(y, BN.from(cyc));
-        html = `<strong>${def.icon} ${def.name}</strong> ×${bState.count} · Lv.${bState.level}<br/>单次 +${BN.format(y)} (${cyc.toFixed(1)}s) · ${BN.format(r)}/s<div class="tooltip-hint">左键直接升级 · 右键加盖扩建</div>`;
-      }
-    }
-
-    tooltipEl.innerHTML = html;
-    tooltipEl.classList.remove('hidden');
   }
 
   function moveTooltip(e) {
@@ -616,340 +525,18 @@
     tooltipEl.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
   }
 
-  // ==================== FLOATING / BOTTOM TILE QUICK-ACTION BAR ====================
-  function cancelHideQuickbar() {
-    if (quickbarHideTimer) {
-      clearTimeout(quickbarHideTimer);
-      quickbarHideTimer = null;
-    }
-  }
-
-  function scheduleHideQuickbar() {
-    cancelHideQuickbar();
-    quickbarHideTimer = setTimeout(() => {
-      quickbarHideTimer = null;
-      if (!hoveredId) hideQuickbar();
-    }, 170);
-  }
-
-  function hideQuickbar() {
-    cancelHideQuickbar();
-    quickbarId = null;
-    quickbarSig = '';
-    qbRefs = null;
-    if (quickbarEl) quickbarEl.classList.add('hidden');
-  }
-
-  function showQuickbar(id, force) {
-    if (!quickbarEl) return;
-    const def = HB.CIV_BLOCKS[id] || Engine.getBlockDef(id);
-    if (!def || def.layer !== Engine.getState().activeLayer) {
-      hideQuickbar();
-      return;
-    }
-    cancelHideQuickbar();
-    quickbarId = id;
-    renderQuickbar(!!force);
-    quickbarEl.classList.remove('hidden');
-    positionQuickbar();
-  }
-
-  function positionQuickbar() {
-    if (!quickbarEl || !quickbarId || quickbarEl.classList.contains('hidden')) return;
-    if (isMobileLayout()) {
-      quickbarEl.style.transform = '';
-      return;
-    }
-    const def = HB.CIV_BLOCKS[quickbarId] || Engine.getBlockDef(quickbarId);
+  function renderTooltipContent() {
+    if (!hoveredId || isTouchDevice()) return;
+    const id = hoveredId;
+    const def = nodeDef(id);
     const st = Engine.getState();
-    if (!def || def.layer !== st.activeLayer) {
-      hideQuickbar();
-      return;
-    }
-    const pos = getNodePos(quickbarId);
-    const cam = cameras[st.activeLayer];
-    const vRect = getViewportRect();
-
-    const tileScreenCx = cam.x + pos.cx * cam.scale;
-    const tileScreenTop = cam.y + pos.top * cam.scale;
-    const tileScreenBottom = cam.y + (pos.top + TILE_SIZE) * cam.scale;
-
-    const qbWidth = quickbarEl.offsetWidth || 210;
-    const qbHeight = quickbarEl.offsetHeight || 36;
-
-    let x = tileScreenCx - qbWidth / 2;
-    let y = tileScreenBottom + 8;
-
-    const bottomLimit = vRect.height - 68;
-    if (y + qbHeight > bottomLimit) {
-      y = tileScreenTop - qbHeight - 8;
-    }
-    if (x < 8) x = 8;
-    if (x + qbWidth > vRect.width - 8) x = Math.max(8, vRect.width - qbWidth - 8);
-    if (y < 8) y = 8;
-
-    quickbarEl.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
-  }
-
-  function quickbarSubtitle(id, st) {
-    if (HB.CIV_BLOCKS[id]) {
-      const civ = st.civBlocks[id];
-      return civ.techLevel >= 10 ? `×${civ.stacks} · Lv.${civ.level}` : `收敛 ${civ.techLevel}/10`;
-    }
-    const block = st.blocks[id];
-    if (!block.unlocked) return '规划地基';
-    return id === 'b001' ? `Lv.${block.level}` : `×${block.count} · Lv.${block.level}`;
-  }
-
-  function formatQuickbarUpgradeLabel(upInfo) {
-    if (upInfo && upInfo.targetLevel != null) {
-      return `⬆️ Lv.${upInfo.targetLevel} (+${upInfo.count})`;
-    }
-    return `⬆️ 升级 +${upInfo.count}`;
-  }
-
-  function formatInspectorUpgradeLabel(isCiv, upInfo) {
-    if (upInfo && upInfo.targetLevel != null) {
-      return `⬆️ 升至 Lv.${upInfo.targetLevel} (+${upInfo.count})`;
-    }
-    return isCiv ? `⬆️ 升级核心 (+${upInfo.count})` : `⬆️ 升级所有同类 (+${upInfo.count})`;
-  }
-
-  function renderQuickbar(force) {
-    if (!quickbarEl || !quickbarId) return;
-    const st = Engine.getState();
-    const id = quickbarId;
     const isCiv = !!HB.CIV_BLOCKS[id];
-    const def = isCiv ? HB.CIV_BLOCKS[id] : Engine.getBlockDef(id);
-    if (!def || def.layer !== st.activeLayer) {
-      hideQuickbar();
-      return;
-    }
-
-    const lDef = Engine.getLayerDef(st.activeLayer);
-    const sig = `${id}|${isCiv ? st.civBlocks[id].techLevel : st.blocks[id].unlocked}`;
-
-    if (!force && sig === quickbarSig && qbRefs) {
-      updateQuickbarDynamic();
-      return;
-    }
-    quickbarSig = sig;
-
-    let actionsHtml = '';
-    if (isCiv) {
-      const cState = st.civBlocks[id];
-      if (cState.techLevel < 10) {
-        const check = Engine.canBuyConvergenceTech(id);
-        actionsHtml = `
-          <button class="qb-btn qb-btn--up" id="qb-btn-up" ${check.ok ? '' : 'disabled'}>
-            <span>🔬 研发 ${cState.techLevel + 1}/10</span>
-            <span class="qb-cost" id="qb-up-cost">1 ${lDef.currencyUnit}</span>
-          </button>
-          <button class="qb-btn qb-btn--exp" id="qb-btn-exp">
-            <span>🔭 返回 L${def.sourceLayer}</span>
-          </button>
-        `;
-      } else {
-        const upInfo = Engine.getUpgradeCost(id, st.buyAmount);
-        actionsHtml = `
-          <button class="qb-btn qb-btn--up" id="qb-btn-up" ${upInfo.affordable ? '' : 'disabled'}>
-            <span id="qb-up-lbl">${formatQuickbarUpgradeLabel(upInfo)}</span>
-            <span class="qb-cost" id="qb-up-cost">${BN.format(upInfo.cost)}</span>
-          </button>
-          <button class="qb-btn qb-btn--exp" id="qb-btn-exp">
-            <span>🔭 进入 L${def.sourceLayer}</span>
-          </button>
-        `;
-      }
-    } else {
-      const bState = st.blocks[id];
-      if (!bState.unlocked) {
-        const can = Engine.canUnlockBlock(id);
-        actionsHtml = `
-          <button class="qb-btn qb-btn--exp" id="qb-btn-exp" ${can ? '' : 'disabled'}>
-            <span>🏗️ 建造</span>
-            <span class="qb-cost" id="qb-exp-cost">${BN.format(Engine.getBlockUnlockCost(id))}</span>
-          </button>
-        `;
-      } else {
-        const eff = Engine.getEffectiveBlockStats(id);
-        const upInfo = Engine.getUpgradeCost(id, st.buyAmount);
-        const expCost = id === 'b001' ? null : Engine.getExpandCost(id);
-        const canExp = expCost ? BN.gte(st.layers[def.layer].currency, expCost) : false;
-        actionsHtml = `
-          <button class="qb-btn qb-btn--up" id="qb-btn-up" ${upInfo.affordable ? '' : 'disabled'}>
-            <span id="qb-up-lbl">${formatQuickbarUpgradeLabel(upInfo)}</span>
-            <span class="qb-cost" id="qb-up-cost">${BN.format(upInfo.cost)}</span>
-          </button>
-          ${id !== 'b001' ? `
-            <button class="qb-btn qb-btn--exp" id="qb-btn-exp" ${canExp ? '' : 'disabled'}>
-              <span id="qb-exp-lbl">🏢 扩建 ×${eff.effCount + 1}</span>
-              <span class="qb-cost" id="qb-exp-cost">${BN.format(expCost)}</span>
-            </button>
-          ` : ''}
-        `;
-      }
-    }
-
-    quickbarEl.innerHTML = `
-      <div class="qb-header">
-        <div class="qb-title">
-          <span>${def.icon} ${def.name}</span>
-          <span class="qb-sub">${quickbarSubtitle(id, st)}</span>
-        </div>
-        <div class="qb-header-actions">
-          <button class="qb-mini-btn" id="qb-btn-detail">详情</button>
-          <button class="qb-mini-btn" id="qb-btn-close" aria-label="关闭快捷栏">✕</button>
-        </div>
-      </div>
-      <div class="qb-actions">${actionsHtml}</div>
-    `;
-
-    qbRefs = {
-      id,
-      isCiv,
-      sub: quickbarEl.querySelector('.qb-sub'),
-      upBtn: document.getElementById('qb-btn-up'),
-      upLbl: document.getElementById('qb-up-lbl'),
-      upCost: document.getElementById('qb-up-cost'),
-      expBtn: document.getElementById('qb-btn-exp'),
-      expLbl: document.getElementById('qb-exp-lbl'),
-      expCost: document.getElementById('qb-exp-cost')
-    };
-
-    const detailBtn = document.getElementById('qb-btn-detail');
-    if (detailBtn) {
-      detailBtn.onclick = (e) => {
-        e.stopPropagation();
-        Engine.getState().selectedId = id;
-        renderInspector(true);
-        openMobileInspector();
-        hideQuickbar();
-      };
-    }
-    const closeBtn = document.getElementById('qb-btn-close');
-    if (closeBtn) {
-      closeBtn.onclick = (e) => {
-        e.stopPropagation();
-        hideQuickbar();
-      };
-    }
-
-    if (qbRefs.upBtn) {
-      qbRefs.upBtn.onclick = (e) => {
-        e.stopPropagation();
-        const curState = Engine.getState();
-        curState.selectedId = id;
-        const rec = tileDomMap.get(id);
-        if (isCiv && curState.civBlocks[id].techLevel < 10) {
-          if (Engine.buyConvergenceTech(id)) {
-            if (rec) bounceTile(rec.el);
-            spawnFloatingText(id, '收敛 +1!', 'surge', true);
-            updateTilesMeta();
-            renderLayerTabs();
-            renderStatsPanel();
-            renderInspector(true);
-            renderQuickbar(true);
-          }
-          return;
-        }
-        const prevLv = isCiv ? curState.civBlocks[id].level : curState.blocks[id].level;
-        if (Engine.upgradeBlock(id)) {
-          const curLv = isCiv ? curState.civBlocks[id].level : curState.blocks[id].level;
-          if (rec) bounceTile(rec.el);
-          spawnFloatingText(id, `Lv.+${curLv - prevLv}`, 'surge', true);
-          updateTilesMeta();
-          renderStatsPanel();
-          renderInspector(true);
-          renderQuickbar(true);
-          positionQuickbar();
-        }
-      };
-    }
-
-    if (qbRefs.expBtn) {
-      qbRefs.expBtn.onclick = (e) => {
-        e.stopPropagation();
-        if (isCiv) {
-          hideQuickbar();
-          switchLayer(def.sourceLayer);
-          return;
-        }
-        const curState = Engine.getState();
-        curState.selectedId = id;
-        const wasUnlocked = curState.blocks[id].unlocked;
-        if (Engine.unlockOrExpandBlock(id)) {
-          const rec = tileDomMap.get(id);
-          if (rec) bounceTile(rec.el);
-          if (wasUnlocked) {
-            spawnFloatingText(id, `扩建 ×${curState.blocks[id].count}!`, 'stack', true);
-          }
-          updateTilesMeta();
-          renderStatsPanel();
-          renderInspector(true);
-          renderQuickbar(true);
-          positionQuickbar();
-        }
-      };
-    }
-  }
-
-  function updateQuickbarDynamic() {
-    if (!qbRefs || !quickbarId || quickbarEl.classList.contains('hidden')) return;
-    const st = Engine.getState();
-    const id = qbRefs.id;
-    const def = qbRefs.isCiv ? HB.CIV_BLOCKS[id] : Engine.getBlockDef(id);
-    if (!def || def.layer !== st.activeLayer) {
-      hideQuickbar();
-      return;
-    }
-    const sig = `${id}|${qbRefs.isCiv ? st.civBlocks[id].techLevel : st.blocks[id].unlocked}`;
-    if (sig !== quickbarSig) {
-      renderQuickbar(false);
-      return;
-    }
-    const subtitle = quickbarSubtitle(id, st);
-    if (qbRefs.sub.textContent !== subtitle) qbRefs.sub.textContent = subtitle;
-
-    if (qbRefs.isCiv) {
-      const cState = st.civBlocks[id];
-      if (cState.techLevel < 10) {
-        if (qbRefs.upBtn) qbRefs.upBtn.disabled = !Engine.canBuyConvergenceTech(id).ok;
-      } else if (qbRefs.upBtn) {
-        const upInfo = Engine.getUpgradeCost(id, st.buyAmount);
-        qbRefs.upBtn.disabled = !upInfo.affordable;
-        if (qbRefs.upLbl) qbRefs.upLbl.textContent = formatQuickbarUpgradeLabel(upInfo);
-        if (qbRefs.upCost) qbRefs.upCost.textContent = BN.format(upInfo.cost);
-      }
-      return;
-    }
-
-    const bState = st.blocks[id];
-    if (!bState.unlocked) {
-      if (qbRefs.expBtn) qbRefs.expBtn.disabled = !Engine.canUnlockBlock(id);
-      return;
-    }
-    if (qbRefs.upBtn) {
-      const upInfo = Engine.getUpgradeCost(id, st.buyAmount);
-      qbRefs.upBtn.disabled = !upInfo.affordable;
-      if (qbRefs.upLbl) qbRefs.upLbl.textContent = formatQuickbarUpgradeLabel(upInfo);
-      if (qbRefs.upCost) qbRefs.upCost.textContent = BN.format(upInfo.cost);
-    }
-    if (qbRefs.expBtn && id !== 'b001') {
-      const expCost = Engine.getExpandCost(id);
-      qbRefs.expBtn.disabled = !BN.gte(st.layers[def.layer].currency, expCost);
-      if (qbRefs.expCost) qbRefs.expCost.textContent = BN.format(expCost);
-      if (qbRefs.expLbl) qbRefs.expLbl.textContent = `🏢 扩建 ×${Engine.getEffectiveBlockStats(id).effCount + 1}`;
-    }
-  }
-
-  if (quickbarEl) {
-    quickbarEl.addEventListener('mouseenter', cancelHideQuickbar);
-    quickbarEl.addEventListener('mouseleave', () => {
-      if (!isTouchDevice()) scheduleHideQuickbar();
-    });
-    quickbarEl.addEventListener('click', (e) => e.stopPropagation());
-    quickbarEl.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+    const free = id === 'b001' || (isCiv && st.civBlocks[id].techLevel >= 10);
+    const unlocked = Engine.isNodeUnlocked(id);
+    const hint = free ? '点击免费产出' : isCiv ? '在操作台研发收敛科技' :
+      armedTileId === id ? (unlocked ? '再次左键升级' : '再次左键建造') : '左键选择 · 右键定位';
+    tooltipEl.innerHTML = `<strong>${def.name}</strong><div class="tooltip-hint">${hint}</div>`;
+    tooltipEl.classList.remove('hidden');
   }
 
   function bounceTile(el) {
@@ -989,7 +576,6 @@
     const step = tileDomMap.size > 48 ? 2 : 1;
 
     for (const [id, rec] of tileDomMap.entries()) {
-      if (rec.cache.hyper) continue;
       if (hasCull) {
         const pos = getNodePos(id);
         if (pos && (pos.left > maxWX || pos.left + TILE_SIZE < minWX ||
@@ -1018,102 +604,92 @@
     }
   }
 
-  // Dirty-checked metadata update (runs at ~200ms or immediately after user action)
-  function updateTilesMeta() {
-    const st = Engine.getState();
-    const mods = Engine.getCachedMods(st.activeLayer);
-    const indicatorAmount = st.buyAmount === 'max' ? 1 : st.buyAmount;
-
-    for (const [id, rec] of tileDomMap.entries()) {
-      const c = rec.cache;
-      const selected = st.selectedId === id;
-      if (c.selected !== selected) {
-        c.selected = selected;
-        rec.el.classList.toggle('selected', selected);
-      }
-
-      if (rec.isCiv) {
-        const cState = st.civBlocks[id];
-        const converged = cState.techLevel >= 10;
-        const tier = getTierForCount(Math.ceil((converged ? cState.stacks : cState.techLevel + 1) / 2));
-        const hyper = converged && Engine.getBlockCycle(id, mods) < 0.45;
-        const badge = converged ? `×${cState.stacks}` : `收敛${cState.techLevel}/10`;
-        const costText = converged ? `+${BN.format(Engine.getBlockYield(id, mods).auto)}` : '收敛中';
-        const canUp = converged
-          ? Engine.getUpgradeCost(id, indicatorAmount).affordable
-          : Engine.canBuyConvergenceTech(id).ok;
-        const canExp = false;
-
-        if (c.unlocked !== true) {
-          c.unlocked = true;
-          rec.el.classList.add('unlocked');
-          rec.el.classList.remove('locked', 'affordable');
-          rec.costEl.style.color = 'var(--accent)';
-        }
-        if (c.tier !== tier) { c.tier = tier; rec.el.dataset.tier = tier; }
-        if (c.hyper !== hyper) { c.hyper = hyper; rec.el.classList.toggle('hyper-speed', hyper); }
-        if (c.converged !== converged) { c.converged = converged; rec.el.classList.toggle('civ-converged', converged); }
-        if (c.badge !== badge) { c.badge = badge; rec.badge.textContent = badge; }
-        if (c.cost !== costText) { c.cost = costText; rec.costEl.textContent = costText; }
-        if (c.canUp !== canUp) { c.canUp = canUp; rec.el.classList.toggle('can-upgrade', canUp); }
-        if (c.canExp !== canExp) { c.canExp = canExp; rec.el.classList.toggle('can-expand', canExp); }
-        continue;
-      }
-
-      const def = Engine.getBlockDef(id);
-      const bState = st.blocks[id];
-
-      if (bState.unlocked) {
-        const eff = Engine.getEffectiveBlockStats(id);
-        const tier = getTierForCount(eff.effCount);
-        const hyper = def.cycle > 0 && Engine.getBlockCycle(id, mods) < 0.45;
-        const badge = id === 'b001' ? '核心' : `×${eff.effCount}`;
-        const costText = `+${BN.format(Engine.getBlockYield(id, mods))}`;
-        const canUp = Engine.getUpgradeCost(id, indicatorAmount).affordable;
-        const canExp = id !== 'b001' && BN.gte(st.layers[def.layer].currency, Engine.getExpandCost(id));
-
-        if (c.unlocked !== true) {
-          c.unlocked = true;
-          c.affordable = false;
-          rec.el.classList.add('unlocked');
-          rec.el.classList.remove('locked', 'affordable');
-          rec.costEl.style.color = 'var(--accent)';
-        }
-        if (c.tier !== tier) { c.tier = tier; rec.el.dataset.tier = tier; }
-        if (c.hyper !== hyper) { c.hyper = hyper; rec.el.classList.toggle('hyper-speed', hyper); }
-        if (c.badge !== badge) { c.badge = badge; rec.badge.textContent = badge; }
-        if (c.cost !== costText) { c.cost = costText; rec.costEl.textContent = costText; }
-        if (c.canUp !== canUp) { c.canUp = canUp; rec.el.classList.toggle('can-upgrade', canUp); }
-        if (c.canExp !== canExp) { c.canExp = canExp; rec.el.classList.toggle('can-expand', canExp); }
-      } else {
-        const can = Engine.canUnlockBlock(id);
-        const costText = `${BN.format(Engine.getBlockUnlockCost(id))}`;
-        if (c.unlocked !== false) {
-          c.unlocked = false;
-          c.tier = null;
-          c.hyper = false;
-          rec.el.classList.add('locked');
-          rec.el.classList.remove('unlocked', 'hyper-speed');
-          delete rec.el.dataset.tier;
-          rec.costEl.style.color = '';
-          rec.barFill.style.transform = 'scaleX(0)';
-          rec.lastBarPct = 0;
-        }
-        if (c.affordable !== can) {
-          c.affordable = can;
-          rec.el.classList.toggle('affordable', can);
-        }
-        if (c.canUp !== false) { c.canUp = false; rec.el.classList.remove('can-upgrade'); }
-        if (c.canExp !== false) { c.canExp = false; rec.el.classList.remove('can-expand'); }
-        if (c.badge !== '🔒') { c.badge = '🔒'; rec.badge.textContent = '🔒'; }
-        if (c.cost !== costText) { c.cost = costText; rec.costEl.textContent = costText; }
-      }
-    }
+  function percent(value) {
+    return Number(value.toFixed(2)) + '%';
   }
 
-  // ==================== LEFT INCOME STATISTICS PANEL ====================
-  let cachedChartGrad = null;
-  let cachedChartAccent = '';
+  function incomeShare(value) {
+    return value > 0 && value < 0.1 ? '<0.1%' : value.toFixed(1) + '%';
+  }
+
+  function updateTilesMeta() {
+    const st = Engine.getState();
+    const selected = st.selectedId;
+    const selectedDef = nodeDef(selected);
+    const linked = new Set([selected, ...(selectedDef?.parents || []), ...(HB.CHILDREN[selected] || []),
+      ...(synergyDependents.get(selected) || [])]);
+    if (selectedDef?.trait?.type === 'synergy') linked.add(selectedDef.trait.target);
+    const rates = lens === 'production' ? Engine.getLayerIncomeBreakdown(st.activeLayer).items : [];
+    const mainShare = rates[0]?.pct || 0;
+    const shares = new Map(rates.map(item => [item.id, item.pct]));
+    const auras = new Map();
+    if (lens === 'auras') {
+      const { production, speed } = Engine.getLayerAuraBreakdown(st.activeLayer);
+      for (const item of [...production, ...speed]) auras.set(item.id, item.current);
+    }
+
+    for (const [id, rec] of tileDomMap) {
+      const def = nodeDef(id);
+      const block = rec.isCiv ? st.civBlocks[id] : st.blocks[id];
+      const unlocked = block.unlocked;
+      const mods = Engine.getCachedMods(def.layer);
+      const isSelected = id === selected;
+      const affordable = !rec.isCiv && !unlocked && Engine.canUnlockBlock(id);
+      const eff = rec.isCiv ? null : Engine.getEffectiveBlockStats(id);
+      const converged = rec.isCiv && block.techLevel >= 10;
+      const tier = unlocked ? getTierForCount(rec.isCiv ? Math.ceil(block.stacks / 2) : eff.effCount) : 0;
+      const hyper = unlocked && (rec.isCiv ? converged : def.cycle > 0) && Engine.getBlockCycle(id, mods) < 0.45;
+      const badge = rec.isCiv ? (converged ? '×' + block.stacks : block.techLevel + '/10') :
+        unlocked && id !== 'b001' ? '×' + eff.effCount : '';
+      const yieldValue = unlocked ? Engine.getBlockYield(id, mods) : Engine.getBlockUnlockCost(id);
+      const cost = rec.isCiv ? (converged ? '+' + BN.format(yieldValue.auto) : '收敛中') :
+        (unlocked ? '+' : '') + BN.format(yieldValue);
+      let emphasis = false;
+      let dim = false;
+      let mark = '';
+      let share = 0;
+      if (lens === 'standard') {
+        dim = !!selected && !linked.has(id);
+      } else if (lens === 'auras') {
+        const isAura = def.trait?.type === 'global_mult' || def.trait?.type === 'global_speed';
+        emphasis = isAura && unlocked;
+        dim = !isAura;
+        if (isAura) mark = unlocked ? '+' + percent((auras.get(id) || 0) * 100) : '未建';
+      } else if (lens === 'production') {
+        share = shares.get(id) || 0;
+        emphasis = share > 0 && share >= mainShare * 0.15;
+        dim = !emphasis;
+        if (unlocked) mark = incomeShare(share);
+      } else {
+        const next = !rec.isCiv && unlocked ? Engine.getNextLevelMilestone(id) : null;
+        const closeMilestone = next != null && next - eff.effLevel <= 3;
+        emphasis = affordable || closeMilestone;
+        dim = !emphasis;
+        if (affordable) mark = '可建造';
+        else if (closeMilestone) mark = 'Lv.' + next + ' · 差' + (next - eff.effLevel);
+      }
+      const selection = isSelected ? (id === armedTileId ?
+        '已选中 · 再点' + (unlocked ? '升级' : '建造') : '已选中') : '';
+      const signature = [lens, isSelected, unlocked, affordable, tier, hyper, badge, cost, emphasis, dim, mark, share, selection].join('|');
+      if (rec.cache.signature === signature) continue;
+      rec.cache = { signature, unlocked, tier, hyper, dim: dim && !isSelected };
+      rec.el.classList.toggle('selected', isSelected);
+      rec.el.classList.toggle('locked', !unlocked);
+      rec.el.classList.toggle('unlocked', unlocked);
+      rec.el.classList.toggle('affordable', affordable);
+      rec.el.classList.toggle('lens-dim', rec.cache.dim);
+      rec.el.classList.toggle('lens-highlight', emphasis);
+      rec.el.setAttribute('aria-pressed', String(isSelected));
+      rec.el.dataset.tier = tier;
+      rec.el.style.setProperty('--share', (Math.sqrt(share / 100) * 75).toFixed(1) + '%');
+      rec.badge.textContent = badge;
+      rec.costEl.textContent = cost;
+      rec.lensEl.textContent = mark;
+      rec.selectionEl.textContent = selection;
+    }
+    if (hoveredId) renderTooltipContent();
+    HB.TileVFX?.invalidateGraph();
+  }
 
   function drawIncomeChart(history, accentColor) {
     const w = chartCanvas.width;
@@ -1160,19 +736,12 @@
       pts.push({ x, y });
     }
 
-    if (cachedChartAccent !== accentColor || !cachedChartGrad) {
-      cachedChartAccent = accentColor;
-      cachedChartGrad = chartCtx.createLinearGradient(0, 0, 0, h);
-      cachedChartGrad.addColorStop(0, accentColor + '55');
-      cachedChartGrad.addColorStop(1, accentColor + '00');
-    }
-
     chartCtx.beginPath();
     chartCtx.moveTo(pts[0].x, h);
     for (let i = 0; i < pts.length; i++) chartCtx.lineTo(pts[i].x, pts[i].y);
     chartCtx.lineTo(pts[pts.length - 1].x, h);
     chartCtx.closePath();
-    chartCtx.fillStyle = cachedChartGrad;
+    chartCtx.fillStyle = '#4EA87E20';
     chartCtx.fill();
 
     chartCtx.beginPath();
@@ -1199,7 +768,8 @@
   function initRankingPool() {
     rankingEl.innerHTML = '';
     for (let i = 0; i < RANK_POOL_SIZE; i++) {
-      const item = document.createElement('div');
+      const item = document.createElement('button');
+      item.type = 'button';
       item.className = 'rank-item';
       item.style.display = 'none';
       item.innerHTML = `
@@ -1235,15 +805,85 @@
     if (!item) return;
     const targetId = item.dataset.id;
     if (!targetId) return;
-    Engine.getState().selectedId = targetId;
-    centerOnNode(targetId);
-    updateTilesMeta();
-    renderInspector(true);
-    if (isMobileLayout()) {
-      statsPanel.classList.add('collapsed');
-      showQuickbar(targetId, true);
-    }
+    selectNode(targetId, { center: true });
   });
+
+  function jumpRow(id, description, value, tone = '') {
+    const def = nodeDef(id);
+    return `<button class="jump-row ${tone}" data-jump="${id}"><span><strong>${def.name}</strong><small>${description}</small></span><span class="jump-value">${value} <b>↗</b></span></button>`;
+  }
+
+  function renderAuraDetails(layerId) {
+    const { production, speed, nearest, speedPool, milestoneCount, milestonePercent } = Engine.getLayerAuraBreakdown(layerId);
+    const buildRows = (items, isSpeed) => items.map(item => {
+      const current = '+' + percent(item.current * 100);
+      const next = '+' + percent(item.delta * 100);
+      const note = item.unlocked ? (isSpeed ? `扩建 ${item.expansions} 次 · 速度池贡献` :
+        `扩建 ${item.expansions} 次 · 下次扩建 ${next}`) : `未建造 · 建成 ${next}`;
+      return jumpRow(item.id, note, current, item.unlocked ? (isSpeed ? 'clay' : 'green') : 'is-planned');
+    }).join('') || '<p class="empty-note">本层无此类光环</p>';
+    return `
+      <section class="intel-section"><h2>产出光环</h2>${buildRows(production, false)}</section>
+      <section class="intel-section"><h2>速度光环</h2>
+        <div class="gauge-caption"><span>速度池</span><strong>${speedPool.toFixed(2)}× / 3.00×</strong></div>
+        <div class="speed-gauge" role="meter" aria-label="速度光环倍率" aria-valuemin="1" aria-valuemax="3" aria-valuenow="${speedPool}">
+          <span style="width:${(speedPool - 1) * 50}%"></span>
+        </div><div class="gauge-ticks"><span>1.00×</span><span>2.00×</span><span>3.00×</span></div>
+        ${buildRows(speed, true)}
+      </section>
+      <section class="intel-section"><h2>里程碑底蕴</h2>
+        <div class="gauge-caption"><span>已达 ${milestoneCount} 项</span><strong class="green">全层 +${milestonePercent}%</strong></div>
+        ${nearest ? jumpRow(nearest.id, '距下一档最近', `Lv.${nearest.level} · 差 ${nearest.remaining} 级`) :
+          '<p class="empty-note">当前无待达成等级里程碑</p>'}
+      </section>`;
+  }
+
+  function chainRows(id, upstream, deep) {
+    const rows = [];
+    const queue = [id];
+    const visited = new Set([id]);
+    for (const entry of queue) {
+      const links = upstream ? nodeDef(entry)?.parents : HB.CHILDREN[entry];
+      for (const link of links || []) {
+        const source = upstream ? link : entry;
+        const target = upstream ? entry : link;
+        const delta = '+' + percent(Engine.getChainEdgePercent(source, target));
+        const direction = upstream ? '供给 ' : '来自 ';
+        const status = Engine.isNodeUnlocked(link) ? '' : ' · 未建';
+        rows.push(jumpRow(link, direction + nodeDef(entry).name + status, delta, upstream ? 'blue' : 'green'));
+        if (deep && !visited.has(link)) {
+          visited.add(link);
+          queue.push(link);
+        }
+      }
+    }
+    return rows.join('') || '<p class="empty-note">无</p>';
+  }
+
+  function synergyRows(id) {
+    const def = nodeDef(id);
+    const links = [];
+    if (def?.trait?.type === 'synergy') links.push({ source: def.trait.target, target: id });
+    for (const target of synergyDependents.get(id) || []) links.push({ source: id, target });
+    return links.map(({ source, target }) => {
+      const delta = Engine.getEffectiveBlockStats(source).effCount * nodeDef(target).trait.perCount;
+      return jumpRow(source === id ? target : source, source === id ? '联动受惠' : '联动来源', '+' + percent(delta * 100), 'gold');
+    }).join('');
+  }
+
+  function renderChain(id, deep) {
+    const synergy = synergyRows(id);
+    return `<section class="intel-section"><h2>上游供给</h2>${chainRows(id, true, deep)}</section>
+      <section class="intel-section"><h2>下游受惠</h2>${chainRows(id, false, deep)}</section>
+      ${synergy ? `<section class="intel-section"><h2>方块联动</h2>${synergy}</section>` : ''}`;
+  }
+
+  function setPanelMarkup(element, markup) {
+    if (element.renderedMarkup !== markup) {
+      element.renderedMarkup = markup;
+      element.innerHTML = markup;
+    }
+  }
 
   function renderStatsPanel(force) {
     if (!force && statsPanel.classList.contains('collapsed')) return;
@@ -1251,9 +891,18 @@
 
     const st = Engine.getState();
     const lDef = Engine.getLayerDef(st.activeLayer);
-    const data = Engine.getLayerIncomeBreakdown(st.activeLayer);
-
     statsLayerTag.textContent = `${lDef.code} ${lDef.shortName}`;
+    if (intelTab === 'auras') {
+      setPanelMarkup(intelAuras, renderAuraDetails(st.activeLayer));
+      return;
+    }
+    const data = Engine.getLayerIncomeBreakdown(st.activeLayer);
+    if (intelTab === 'chain') {
+      const id = st.selectedId || data.items[0]?.id || Engine.getOriginIdOfLayer(st.activeLayer);
+      setPanelMarkup(intelChain, `<p class="chain-rule">每多 1 座上游建筑，直接下游产出 +12%。上游每 5 级再 +4%。多路输入相加，再乘收敛传导倍率。</p>
+        <div class="chain-subject">${nodeDef(id).name}</div>${renderChain(id, true)}`);
+      return;
+    }
     statRateEl.textContent = `${BN.format(data.totalRate)}/s`;
     statPerMinEl.textContent = `${BN.format(data.perMin)}/m`;
     statRunEarnedEl.textContent = `${BN.format(data.runEarned)} ${lDef.currencyUnit}`;
@@ -1263,7 +912,7 @@
       : '';
     statMultDetailEl.textContent = `光环 ×${BN.format(data.mods.auraMult)} · 底蕴 ×${BN.format(data.mods.msLayerMult)}(${data.mods.totalMilestones}项)${compPart} · 速度 ${formatSpeed(data.mods.speedMult)}`;
 
-    drawIncomeChart(data.history, lDef.accent);
+    drawIncomeChart(data.history, '#4EA87E');
 
     if (data.items.length === 0) {
       for (let i = 0; i < RANK_POOL_SIZE; i++) rankPool[i].el.style.display = 'none';
@@ -1280,7 +929,7 @@
         slot.el.style.display = '';
         slot.el.dataset.id = it.id;
         slot.fill.style.transform = `scaleX(${(Math.max(0, Math.min(100, it.pct)) / 100).toFixed(3)})`;
-        slot.name.textContent = `${i + 1}. ${it.icon} ${it.name}`;
+        slot.name.textContent = it.name;
         slot.val.textContent = `${it.pct.toFixed(1)}%`;
         slot.subLeft.textContent = it.isCiv ? `叠层 ×${it.count}` : `×${it.count} · Lv.${it.level}`;
         slot.subRight.textContent = `+${BN.format(it.rate)}/s`;
@@ -1298,51 +947,28 @@
   }
 
   // ==================== HUD & NAVIGATION ====================
-  let tabDomCache = [];
-
   function renderLayerTabs() {
     const st = Engine.getState();
-    let html = '';
-    for (const l of HB.LAYERS) {
-      const lState = st.layers[l.id];
-      const active = st.activeLayer === l.id;
-      const civDef = Engine.getCivBlockForLayer(l.id - 1);
-      const loopActive = civDef && st.civBlocks[civDef.id].automations.auto_loop;
-
-      html += `
-        <button class="layer-tab ${active ? 'active' : ''} ${lState.unlocked ? '' : 'locked'}"
-          data-layer="${l.id}" style="--tab-color:${l.accent}">
-          <div class="layer-tab-top">
-            <span>${l.code} ${l.shortName}</span>
-            ${loopActive ? '<span class="auto-loop-dot" title="底层自循环协议运行中"></span>' : (!lState.unlocked ? '<span>🔒</span>' : '')}
-          </div>
-          <div class="layer-tab-val">${lState.unlocked ? BN.format(lState.currency) + ' ' + l.currencyName : '未跃迁'}</div>
-          <div class="layer-tab-rate">${lState.unlocked ? '+' + BN.format(lState.ratePerSec) + '/s' : '需要上层坍缩'}</div>
-        </button>
-      `;
-    }
-    layerTabsEl.innerHTML = html;
-
-    tabDomCache = [];
-    layerTabsEl.querySelectorAll('.layer-tab').forEach(btn => {
-      const lid = Number(btn.dataset.layer);
-      tabDomCache.push({
-        lid,
-        tab: btn,
-        valEl: btn.querySelector('.layer-tab-val'),
-        rateEl: btn.querySelector('.layer-tab-rate')
-      });
-      btn.addEventListener('click', () => {
-        if (!Engine.getState().layers[lid].unlocked) return;
-        switchLayer(lid);
-      });
-    });
+    layerTabsEl.innerHTML = HB.LAYERS.map(layer => {
+      const unlocked = st.layers[layer.id].unlocked;
+      const active = st.activeLayer === layer.id;
+      const core = Engine.getCivBlockForLayer(layer.id - 1);
+      const looping = core && st.civBlocks[core.id].automations.auto_loop;
+      return `<button class="layer-tab ${active ? 'active' : ''}" data-layer="${layer.id}" aria-pressed="${active}" ${unlocked ? '' : 'disabled'}>
+        <span class="layer-code">${layer.code}</span><strong>${layer.shortName}</strong>
+        ${looping ? '<span class="auto-loop-dot" title="自循环运行中"></span>' : unlocked ? '' : '<small>锁定</small>'}
+      </button>`;
+    }).join('');
   }
+  layerTabsEl.addEventListener('click', event => {
+    const button = event.target.closest('[data-layer]');
+    if (button) switchLayer(Number(button.dataset.layer));
+  });
 
   function switchLayer(layerId) {
     const st = Engine.getState();
     if (!st.layers[layerId].unlocked) return;
-    hideQuickbar();
+    armedTileId = revealedTileId = null;
     st.activeLayer = layerId;
     st.selectedId = Engine.getOriginIdOfLayer(layerId);
     rebuildLayerScene(true);
@@ -1356,18 +982,14 @@
     const st = Engine.getState();
     const eras = HB.ERAS.filter(e => e.layer === st.activeLayer);
     eraNavEl.innerHTML = eras.map(e =>
-      `<button class="era-pill" data-focus="${e.focusId}" style="border-left:3px solid ${e.color}">${e.zoneTitle}</button>`
+      `<button class="era-pill" data-focus="${e.focusId}">${e.zoneTitle}</button>`
     ).join('');
 
     eraNavEl.querySelectorAll('.era-pill').forEach(btn => {
       btn.addEventListener('click', () => {
         const fid = btn.dataset.focus;
         centerOnNode(fid);
-        if (Engine.isBlockVisible(fid)) {
-          Engine.getState().selectedId = fid;
-          updateTilesMeta();
-          renderInspector(true);
-        }
+        if (Engine.isBlockVisible(fid)) selectNode(fid, { center: true, open: false });
       });
     });
   }
@@ -1379,516 +1001,231 @@
     layerBuffBadge.textContent = `产出 ×${BN.format(mods.prodMult)} · 速度 ${formatSpeed(mods.speedMult)}`;
 
     const lDef = Engine.getLayerDef(st.activeLayer);
+    renderWallet();
     if (!lDef.collapseTarget) {
+      const complete = Engine.isNodeUnlocked('b108');
       btnCollapse.disabled = true;
       btnCollapse.classList.remove('ready');
       btnCollapseLabel.textContent = '永恒创世';
-      collapsePct.textContent = Engine.isNodeUnlocked('b108') ? '100%' : '终层';
+      collapsePct.textContent = complete ? '100%' : '终层';
+      btnCollapse.style.setProperty('--collapse-progress', complete ? '100%' : '0%');
     } else {
       const ready = Engine.canCollapse(st.activeLayer);
       const pct = Math.floor(Engine.getCollapseProgress(st.activeLayer) * 100);
+      btnCollapse.style.setProperty('--collapse-progress', pct + '%');
       btnCollapse.disabled = !ready;
       btnCollapse.classList.toggle('ready', ready);
       btnCollapseLabel.textContent = lDef.collapseName;
       collapsePct.textContent = ready ? '可坍缩!' : `${pct}%`;
     }
 
-    if (tabDomCache.length !== HB.LAYERS.length) {
-      renderLayerTabs();
-      return;
-    }
-    for (let i = 0; i < tabDomCache.length; i++) {
-      const item = tabDomCache[i];
-      const l = HB.LAYERS[item.lid - 1];
-      const lState = st.layers[item.lid];
-      item.tab.classList.toggle('active', st.activeLayer === item.lid);
-      item.tab.classList.toggle('locked', !lState.unlocked);
-      if (lState.unlocked) {
-        item.valEl.textContent = `${BN.format(lState.currency)} ${l.currencyName}`;
-        item.rateEl.textContent = `+${BN.format(lState.ratePerSec)}/s`;
-      }
-    }
   }
 
-  // ==================== RIGHT INSPECTOR (Structural Rebuild + In-Place Dynamic Update) ====================
-  function getCivIncomeRateText(id) {
-    const rate = BN.format(Engine.getBlockIncomeRate(id)).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
-    return `+${rate}/s`;
-  }
-
-  function getBlockSharePctStr(id) {
+  function renderWallet() {
     const st = Engine.getState();
-    const layerId = st.activeLayer;
-    const totalRate = st.layers[layerId].ratePerSec;
-    if (BN.isZero(totalRate)) return '0%';
-    const rate = Engine.getBlockIncomeRate(id);
-    const ratio = BN.toNumber(BN.div(rate, totalRate));
-    if (!Number.isFinite(ratio)) return '0%';
-    return `${Math.max(0, Math.min(100, ratio * 100)).toFixed(1)}%`;
+    const layer = Engine.getLayerDef(st.activeLayer);
+    const account = st.layers[layer.id];
+    wallet.caption.textContent = layer.currencyName + '余额';
+    wallet.layer.textContent = layer.code + ' ' + layer.shortName;
+    wallet.balance.textContent = BN.format(account.currency);
+    wallet.unit.textContent = layer.currencyUnit;
+    wallet.rate.textContent = BN.format(Engine.getLayerIncomeRate(layer.id)) + '/s';
   }
+
+  function actionButton(action, primary) {
+    return `<button id="insp-${action === 'build' ? 'unlock' : action}" data-action="${action}" class="purchase-btn ${primary ? 'btn-primary' : 'btn-secondary'}">
+      <span class="purchase-head"><strong data-action-label></strong><span data-action-cost class="cost-tag"></span></span>
+      <span class="purchase-meta"><span data-action-balance></span><span data-action-preview class="green"></span></span>
+      <span class="purchase-track" hidden><span></span></span>
+    </button>`;
+  }
+
+  function buyControlsHtml() {
+    return `<div class="seg-group inspector-buy" data-buy-controls aria-label="操作台升级倍率">
+      ${Object.keys(BUY_AMOUNT_META).map(key => `<button class="seg-btn" data-amt="${key}"></button>`).join('')}
+    </div>`;
+  }
+
+  function inspectorHeading(def, description) {
+    return `<div class="insp-header"><span class="insp-icon">${def.id.toUpperCase().replace('CIV_', '')}</span>
+      <div><h1 class="insp-title">${def.name}</h1><div class="insp-sub">${description}</div></div></div>`;
+  }
+
+  function statBox(label, value, tone = '', id = '') {
+    return `<div class="stat-box"><div class="stat-label">${label}</div><strong class="stat-val ${tone}" ${id ? `id="${id}"` : ''}>${value}</strong></div>`;
+  }
+
+  function renderCivInspector(def, block, unit) {
+    const tech = Engine.getIterTechPreview(def.id);
+    const converged = block.techLevel >= 10;
+    const y = Engine.getBlockYield(def.id);
+    const cycle = Engine.getBlockCycle(def.id);
+    const currentRate = Engine.getBlockIncomeRate(def.id);
+    const detail = Engine.getBlockYieldBreakdown(def.id);
+    const formula = `叠层 ×${detail.stacks.toFixed(2)} · 自动升级 ×${detail.automatic.toFixed(2)} · 全层 ×${BN.format(detail.production)} · 速度 ${formatSpeed(detail.speed)}`;
+    const techRows = Engine.getConvergenceTechList(def.id).map(item => {
+      const complete = item.tier <= block.techLevel;
+      return `<div class="auto-item ${complete ? 'active' : ''}"><div class="auto-item-top">
+        <strong>${item.tier}. ${item.name}</strong><span>${complete ? '已完成' : item.cost + ' ' + unit}</span>
+        </div><div class="auto-desc">${item.desc}</div></div>`;
+    }).join('');
+    const controls = converged ?
+      `<button class="btn-secondary free-action" data-action="pulse"><strong>脉冲充能</strong><span>+${BN.format(y.click)} ${unit} / 次</span></button>
+        ${buyControlsHtml()}${actionButton('upgrade', true)}` : actionButton('tech', true);
+    return `<section class="insp-card">${inspectorHeading(def, `收敛 ${block.techLevel}/10 · 叠层 ×${block.stacks} · Lv.${block.level}`)}
+      <div class="stat-grid">${statBox('净秒产', '+' + BN.format(currentRate) + '/s', 'green', 'insp-civ-rate')}
+      ${converged ? statBox('周期产出 · ' + cycle.toFixed(2) + 's', BN.format(y.auto)) : statBox('下一阶科技', tech.nextName)}</div>
+      ${converged ? `<p class="formula" aria-label="倍率构成">${formula}</p>` : ''}
+      <div class="trait-box">L${def.sourceLayer} 反哺 · ${tech.summary}</div>
+      <div class="action-stack">${controls}
+        <button class="btn-secondary free-action" data-layer-jump="${def.sourceLayer}"><strong>返回 L${def.sourceLayer} 文明</strong><span>${converged ? '自动循环' : '+1 ' + unit + ' / 轮'}</span></button>
+      </div></section>
+      <section class="insp-card"><h2>十阶文明收敛科技</h2>
+        <p class="empty-note">完成十阶后，下层自循环，本层开启自动产出与后续建筑。</p>
+        <div class="auto-list">${techRows}</div></section>
+      <section class="insp-card inspector-chain">${renderChain(def.id, false)}</section>`;
+  }
+
+  function renderNormalInspector(def, block, detail) {
+    const id = def.id;
+    const era = HB.ERAS[def.era - 1];
+    const y = Engine.getBlockYield(id);
+    const cycle = Engine.getBlockCycle(id);
+    const rate = Engine.getBlockIncomeRate(id);
+    const isOrigin = id === 'b001';
+    const status = block.unlocked ? `×${detail.effCount} · Lv.${detail.effLevel}` : '待建造';
+    const formula = `上游 ×${detail.parent.toFixed(2)} · 自身里程碑 ×${detail.milestone.toFixed(2)} · 联动 ×${detail.synergy.toFixed(2)} · 特性期望 ×${detail.trait.toFixed(2)} · 全层 ×${BN.format(detail.production)} · 速度 ${formatSpeed(detail.speed)}`;
+    const levelMarks = Engine.LEVEL_MILESTONES.map(level => [`Lv.${level}`, detail.effLevel >= level]);
+    const milestones = [...[2, 3, 5].map(count => [`×${count}`, detail.effCount >= count]), ...levelMarks]
+      .map(([label, done]) => `<span class="ms-chip ${done ? 'done' : ''}">${label}</span>`).join('');
+    const controls = block.unlocked ?
+      `${isOrigin ? `<button class="btn-secondary free-action" data-action="pulse"><strong>手动点击</strong><span>+${BN.format(y)} / 次</span></button>` : ''}
+        ${buyControlsHtml()}${actionButton('upgrade', true)}${isOrigin ? '' : actionButton('expand', false)}` :
+      actionButton('build', true);
+    return `<section class="insp-card">${inspectorHeading(def, era.name + ' · ' + status)}
+      ${block.unlocked ? `<div class="stat-grid">
+        ${statBox(cycle ? '周期产出 · ' + cycle.toFixed(2) + 's' : '单次点击', BN.format(y))}
+        ${statBox('净秒产', BN.format(rate) + '/s', 'green')}
+      </div><p class="formula" aria-label="倍率构成">${formula}</p>` : ''}
+      ${def.trait?.label ? `<div class="trait-box">${def.trait.label}</div>` : ''}
+      <div class="action-stack">${controls}</div>
+      ${block.unlocked ? `<div class="milestone-row" aria-label="方块里程碑">${milestones}</div>` : ''}
+      </section><section class="insp-card inspector-chain">${renderChain(id, false)}</section>`;
+  }
+
+  let actionRefs = [];
+  let previewCache = new Map();
 
   function renderInspector(force) {
     const st = Engine.getState();
     const id = st.selectedId;
-    const isCiv = !!HB.CIV_BLOCKS[id];
-    const lDef = Engine.getLayerDef(st.activeLayer);
-
-    if (isCiv) {
-      const cDef = HB.CIV_BLOCKS[id];
-      const cState = st.civBlocks[id];
-      const converged = cState.techLevel >= 10;
-      const mods = Engine.getCachedMods(cDef.layer);
-      const lowerBoost = Engine.getCompressedBoost(cDef.sourceLayer);
-      const incomeRateText = getCivIncomeRateText(id);
-      const sig = [
-        id, cState.stacks, cState.techLevel, cState.level, st.buyAmount, converged,
-        BN.format(mods.prodMult), mods.speedMult.toFixed(2), BN.format(lowerBoost), incomeRateText
-      ].join('|');
-      if (!force && sig === lastInspectorSig) return;
-      lastInspectorSig = sig;
-
-      const y = Engine.getBlockYield(id, mods);
-      const cyc = Engine.getBlockCycle(id, mods);
-      const upInfo = Engine.getUpgradeCost(id, st.buyAmount);
-      const sharePctStr = getBlockSharePctStr(id);
-      const techInfo = Engine.getIterTechPreview(id);
-      const techCheck = Engine.canBuyConvergenceTech(id);
-      const techList = Engine.getConvergenceTechList(id);
-      const curHeld = st.layers[cDef.layer].currency;
-
-      const techListHtml = techList.map(t => {
-        const done = cState.techLevel >= t.tier;
-        const isNext = cState.techLevel + 1 === t.tier;
-        return `
-          <div class="auto-item ${done ? 'active' : ''}" style="${isNext ? 'border-color:var(--accent)' : ''}">
-            <div class="auto-item-top">
-              <span class="auto-name">${t.tier}. ${t.name}</span>
-              ${done
-                ? '<span class="auto-done-tag">✓ 已点亮</span>'
-                : `<span class="cost-tag">${t.cost} ${lDef.currencyName}</span>`
-              }
-            </div>
-            <div class="auto-desc">${t.desc}</div>
-          </div>
-        `;
-      }).join('');
-
-      if (!converged) {
-        inspectorEl.innerHTML = `
-          <div class="insp-card">
-            <div class="insp-header">
-              <div class="insp-icon">${cDef.icon}</div>
-              <div>
-                <div class="insp-title">${cDef.name}</div>
-                <div class="insp-sub">阶段一 · 文明收敛中 (${techInfo.level} / 10)</div>
-              </div>
-            </div>
-            <p class="insp-lore">${cDef.lore}</p>
-            <div class="stat-grid">
-              <div class="stat-box">
-                <div class="stat-label">当前持有 ${lDef.currencyName}</div>
-                <div class="stat-val" id="insp-civ-cur" style="color:var(--accent)">${BN.format(curHeld)} ${lDef.currencyUnit}</div>
-              </div>
-              <div class="stat-box">
-                <div class="stat-label">每秒等效产出</div>
-                <div class="stat-val" id="insp-civ-rate">${incomeRateText}</div>
-              </div>
-              <div class="stat-box">
-                <div class="stat-label">L${cDef.sourceLayer} 结构化反哺</div>
-                <div class="stat-val" style="font-size:12px">Lv.+${techInfo.bonuses.freeLevel} · 扩建+${techInfo.bonuses.freeCount}</div>
-              </div>
-              <div class="stat-box">
-                <div class="stat-label">已完成坍缩</div>
-                <div class="stat-val">${cState.stacks} 次</div>
-              </div>
-              <div class="stat-box">
-                <div class="stat-label">下一阶研发预览</div>
-                <div class="stat-val" style="font-size:12px">${techInfo.nextName}</div>
-              </div>
-            </div>
-            <div class="trait-box">
-              <strong>当前反哺明细：</strong>${techInfo.summary}<br/>
-              <strong>收敛规则：</strong>每次重建并坍缩 L${cDef.sourceLayer} 可获得 <strong>+1 ${lDef.currencyName}</strong>；点亮全部 10 阶收敛科技后，下层彻底自动化、本方块开始自动产出 ${lDef.currencyName} 并解锁本层后续建筑！
-            </div>
-            <div class="action-stack">
-              <button class="btn-primary" id="insp-buy-tech" ${techCheck.ok ? '' : 'disabled'}>
-                <span>🔬 研发 ${techInfo.level + 1}/10【${techInfo.nextName}】</span>
-                <span class="cost-tag">1 ${lDef.currencyName}</span>
-              </button>
-              <button class="btn-secondary" id="insp-enter-lower">
-                <span>🔭 返回 L${cDef.sourceLayer} 重建文明 (+1 ${lDef.currencyName}/轮)</span>
-                <span class="cost-tag">切换视角</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="insp-card">
-            <div class="insp-title" style="font-size:13px">📜 十阶文明收敛科技 (${techInfo.level} / 10)</div>
-            <div class="insp-sub">每阶消耗 1 ${lDef.currencyName}，附带提速与自动化</div>
-            <div class="auto-list">${techListHtml}</div>
-          </div>
-        `;
-
-        inspRefs = {
-          id,
-          isCiv: true,
-          converged: false,
-          curEl: document.getElementById('insp-civ-cur'),
-          rateEl: document.getElementById('insp-civ-rate'),
-          techBtn: document.getElementById('insp-buy-tech')
-        };
-
-        inspRefs.techBtn.onclick = () => {
-          if (Engine.buyConvergenceTech(id)) {
-            updateTilesMeta();
-            renderLayerTabs();
-            renderStatsPanel();
-            renderInspector(true);
-          }
-        };
-        document.getElementById('insp-enter-lower').onclick = () => switchLayer(cDef.sourceLayer);
-        return;
-      }
-
-      // Act 2: Fully Converged (techLevel === 10)
-      inspectorEl.innerHTML = `
-        <div class="insp-card">
-          <div class="insp-header">
-            <div class="insp-icon">${cDef.icon}</div>
-            <div>
-              <div class="insp-title">${cDef.name}</div>
-              <div class="insp-sub">✨ 已完全收敛 · 叠层 ×${cState.stacks} · 自循环中</div>
-            </div>
-          </div>
-          <p class="insp-lore">${cDef.lore}</p>
-          <div class="stat-grid">
-            <div class="stat-box">
-              <div class="stat-label">自动产出 (${cyc.toFixed(2)}s)</div>
-              <div class="stat-val">+${BN.format(y.auto)} ${lDef.currencyUnit}</div>
-            </div>
-            <div class="stat-box">
-              <div class="stat-label">每秒等效产出</div>
-              <div class="stat-val" id="insp-civ-rate">${incomeRateText}</div>
-            </div>
-            <div class="stat-box">
-              <div class="stat-label">收入占比 · Lv.${cState.level}</div>
-              <div class="stat-val" id="insp-share-pct">${sharePctStr}</div>
-            </div>
-            <div class="stat-box">
-              <div class="stat-label">L${cDef.sourceLayer} 结构化反哺</div>
-              <div class="stat-val" style="font-size:12px">Lv.+${techInfo.bonuses.freeLevel} · 扩建+${techInfo.bonuses.freeCount}</div>
-            </div>
-            <div class="stat-box">
-              <div class="stat-label">收敛科技</div>
-              <div class="stat-val" style="color:#34d399">10 / 10 圆满</div>
-            </div>
-          </div>
-          <div class="action-stack">
-            <button class="btn-primary" id="insp-click-civ">
-              <span>⚡ 脉冲充能</span>
-              <span class="cost-tag">+${BN.format(y.click)} ${lDef.currencyUnit}</span>
-            </button>
-            <button class="btn-primary" id="insp-upgrade" ${upInfo.affordable ? '' : 'disabled'}>
-              <span id="insp-upgrade-label">${formatInspectorUpgradeLabel(true, upInfo)}</span>
-              <span class="cost-tag" id="insp-upgrade-cost">${BN.format(upInfo.cost)} ${lDef.currencyUnit}</span>
-            </button>
-            <button class="btn-secondary" id="insp-enter-lower">
-              <span>🔭 进入 L${cDef.sourceLayer} 微观视界 (自动自循环)</span>
-              <span class="cost-tag">切换视角</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="insp-card">
-          <div class="insp-title" style="font-size:13px">✅ 十阶收敛科技 (10 / 10 已圆满)</div>
-          <div class="auto-list">${techListHtml}</div>
-        </div>
-      `;
-
-      inspRefs = {
-        id,
-        isCiv: true,
-        converged: true,
-        rateEl: document.getElementById('insp-civ-rate'),
-        shareEl: document.getElementById('insp-share-pct'),
-        upBtn: document.getElementById('insp-upgrade'),
-        upLabel: document.getElementById('insp-upgrade-label'),
-        upCost: document.getElementById('insp-upgrade-cost')
-      };
-
-      document.getElementById('insp-click-civ').onclick = () => {
-        Engine.clickBlock(id, false);
-        updateTilesMeta();
-        updateInspectorDynamic();
-      };
-      inspRefs.upBtn.onclick = () => {
-        if (Engine.upgradeBlock(id)) {
-          updateTilesMeta();
-          renderStatsPanel();
-          renderInspector(true);
-        }
-      };
-      document.getElementById('insp-enter-lower').onclick = () => switchLayer(cDef.sourceLayer);
-      return;
-    }
-
-    const def = Engine.getBlockDef(id);
+    const def = nodeDef(id);
     if (!def) return;
-    const bState = st.blocks[id];
-    const era = HB.ERAS[def.era - 1];
+    const civ = HB.CIV_BLOCKS[id];
+    const block = civ ? st.civBlocks[id] : st.blocks[id];
+    const detail = civ ? null : Engine.getBlockYieldBreakdown(id);
     const mods = Engine.getCachedMods(def.layer);
-    const eff = Engine.getEffectiveBlockStats(id);
-    const conv = Engine.getConvergenceBonuses(def.layer);
-    const synCount = (def.trait && def.trait.type === 'synergy' && st.blocks[def.trait.target])
-      ? Engine.getEffectiveBlockStats(def.trait.target).effCount
-      : 0;
-    const parentBonus = Engine.getParentChainBonus(id);
-    const parentPct = Math.round(parentBonus * 100);
-    const incomeRate = Engine.getBlockIncomeRate(id);
-    const sig = [
-      id, bState.unlocked, bState.count, bState.level, st.buyAmount,
-      eff.freeCount, eff.freeLevel, conv.chainMult, conv.blockCostMult, conv.upgradeCostMult,
-      bState.unlocked ? BN.format(mods.prodMult) : '',
-      bState.unlocked ? mods.speedMult.toFixed(2) : '',
-      synCount,
-      parentPct,
-      mods.totalMilestones, BN.format(incomeRate)
-    ].join('|');
-    if (!force && sig === lastInspectorSig) return;
-    lastInspectorSig = sig;
-
-    if (!bState.unlocked) {
-      const can = Engine.canUnlockBlock(id);
-      const parentsNames = def.parents.map(pid => (HB.CIV_BLOCKS[pid] || Engine.getBlockDef(pid)).name).join(' + ');
-      const blockedByCiv = def.parents.some(pid => HB.CIV_BLOCKS[pid] && st.civBlocks[pid].techLevel < 10);
-      inspectorEl.innerHTML = `
-        <div class="insp-card">
-          <div class="insp-header">
-            <div class="insp-icon">🔒</div>
-            <div>
-              <div class="insp-title">${def.name}</div>
-              <div class="insp-sub">${era.name} · 待建造</div>
-            </div>
-          </div>
-          <div class="trait-box">
-            <strong>前置要求：</strong>${parentsNames}
-            ${blockedByCiv ? `<br/><strong style="color:#fbbf24">需先在【${parentsNames}】点满 10 阶收敛科技</strong>` : ''}
-          </div>
-          <div class="action-stack">
-            <button class="btn-secondary" id="insp-unlock" ${can ? '' : 'disabled'}>
-              <span>${blockedByCiv ? '🔒 需先完成 10 阶文明收敛' : '🏗️ 建造'}</span>
-              <span class="cost-tag">${BN.format(Engine.getBlockUnlockCost(id))} ${lDef.currencyUnit}</span>
-            </button>
-          </div>
-        </div>
-      `;
-      inspRefs = {
-        id,
-        locked: true,
-        unlockBtn: document.getElementById('insp-unlock')
-      };
-      inspRefs.unlockBtn.onclick = () => {
-        if (Engine.unlockOrExpandBlock(id)) {
-          renderStatsPanel();
-          renderInspector(true);
-        }
-      };
-      return;
+    const links = [...(def.parents || []), ...(HB.CHILDREN[id] || []), ...(synergyDependents.get(id) || []),
+      ...(def.trait?.type === 'synergy' ? [def.trait.target] : [])];
+    const signature = [id, block.unlocked, block.level, block.count, block.techLevel, block.stacks,
+      detail?.effLevel, detail?.effCount, detail?.parent, detail?.synergy, mods.speedMult,
+      BN.format(mods.prodMult), BN.format(Engine.getBlockIncomeRate(id)),
+      ...links.map(link => {
+        const entry = st.blocks[link] || st.civBlocks[link];
+        return [entry.unlocked, entry.count, entry.level, entry.techLevel].join('/');
+      })].join('|');
+    if (force || signature !== lastInspectorSig) {
+      if (!lastInspectorSig.startsWith(id + '|')) inspectorEl.scrollTop = 0;
+      lastInspectorSig = signature;
+      previewCache = new Map();
+      inspectorEl.innerHTML = civ ? renderCivInspector(def, block, Engine.getLayerDef(def.layer).currencyUnit) :
+        renderNormalInspector(def, block, detail);
+      actionRefs = [...inspectorEl.querySelectorAll('.purchase-btn')].map(button => ({
+        button,
+        action: button.dataset.action,
+        label: button.querySelector('[data-action-label]'),
+        cost: button.querySelector('[data-action-cost]'),
+        balance: button.querySelector('[data-action-balance]'),
+        preview: button.querySelector('[data-action-preview]'),
+        track: button.querySelector('.purchase-track')
+      }));
+      syncBuyAmountButtons();
     }
-
-    const y = Engine.getBlockYield(id, mods);
-    const cyc = Engine.getBlockCycle(id, mods);
-    const expCost = Engine.getExpandCost(id);
-    const canExp = BN.gte(st.layers[def.layer].currency, expCost);
-    const upInfo = Engine.getUpgradeCost(id, st.buyAmount);
-    const msMult = Engine.getMilestoneMultiplier(bState, eff.effCount, eff.effLevel);
-    const sharePctStr = getBlockSharePctStr(id);
-    const childIds = (HB.CHILDREN[id] || []).filter(cid => Engine.getBlockDef(cid));
-    const outChainPct = Math.round((Math.max(0, eff.effCount - 1) * 0.12 + Math.floor(eff.effLevel / 5) * 0.04) * conv.chainMult * 100);
-    const chainLines = [];
-    if (parentPct > 0) {
-      chainLines.push(`<strong>🔗 产业链传导：</strong>+${parentPct}% 产出（来自上游前置方块扩建与等级）`);
-    }
-    if (childIds.length > 0) {
-      const childNames = childIds.map(cid => Engine.getBlockDef(cid).name).join(' / ');
-      const stepNote = conv.chainMult > 1 ? `×${conv.chainMult} 传导倍率` : '每加盖 +12%，每 5 级 +4%';
-      chainLines.push(`<strong>📡 下游供给：</strong>向【${childNames}】提供 +${outChainPct}% 产出（${stepNote}）`);
-    }
-
-    const msChips = [
-      { label: '×2 扩建', done: eff.effCount >= 2 },
-      { label: '×3 扩建', done: eff.effCount >= 3 },
-      { label: '×5 扩建', done: eff.effCount >= 5 },
-      { label: 'Lv.10', done: eff.effLevel >= 10 },
-      { label: 'Lv.25', done: eff.effLevel >= 25 },
-      { label: 'Lv.50', done: eff.effLevel >= 50 },
-      { label: 'Lv.100', done: eff.effLevel >= 100 }
-    ].map(m => `<span class="ms-chip ${m.done ? 'done' : ''}">${m.label}</span>`).join('');
-
-    const countTag = eff.freeCount > 0 ? `×${eff.effCount} (含免费+${eff.freeCount})` : `×${eff.effCount}`;
-    const levelTag = eff.freeLevel > 0 ? `Lv.${eff.effLevel} (含免费+${eff.freeLevel})` : `Lv.${eff.effLevel}`;
-
-    inspectorEl.innerHTML = `
-      <div class="insp-card">
-        <div class="insp-header">
-          <div class="insp-icon">${def.icon}</div>
-          <div>
-            <div class="insp-title">${def.name}</div>
-            <div class="insp-sub">${era.name} · ${id === 'b001' ? '初始核心' : `建筑层数 ${countTag}`} · ${levelTag}</div>
-          </div>
-        </div>
-        <p class="insp-lore">${def.lore}</p>
-
-        <div class="stat-grid">
-          <div class="stat-box">
-            <div class="stat-label">${def.cycle === 0 ? '单次点击产出' : `单次产出 (${cyc.toFixed(2)}s)`}</div>
-            <div class="stat-val">+${BN.format(y)}</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">${def.cycle === 0 ? '里程碑倍率' : '收入占比'}</div>
-            <div class="stat-val" id="insp-share-pct">${def.cycle === 0 ? '×' + msMult : sharePctStr}</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">升级单格增量</div>
-            <div class="stat-val">+${BN.format(BN.from(def.upgradeDelta))} / 级</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">每秒等效产出</div>
-            <div class="stat-val">${def.cycle === 0 && BN.isZero(incomeRate) ? '手动' : '+' + BN.format(incomeRate) + '/s'}</div>
-          </div>
-        </div>
-
-        ${def.trait ? `<div class="trait-box"><strong>⚡ 模块特性：</strong>${def.trait.label}</div>` : ''}
-        ${chainLines.length > 0 ? `<div class="trait-box">${chainLines.join('<br/>')}</div>` : ''}
-
-        <div class="action-stack">
-          ${id === 'b001' ? `
-            <button class="btn-primary" id="insp-click-origin">
-              <span>👆 手动点击</span>
-              <span class="cost-tag">+${BN.format(y)} ${lDef.currencyUnit}</span>
-            </button>
-          ` : `
-            <button class="btn-secondary" id="insp-expand" ${canExp ? '' : 'disabled'}>
-              <span>🏢 加盖扩建 (×${bState.count} → ×${bState.count + 1})</span>
-              <span class="cost-tag">${BN.format(expCost)} ${lDef.currencyUnit}</span>
-            </button>
-          `}
-          <button class="btn-primary" id="insp-upgrade" ${upInfo.affordable ? '' : 'disabled'}>
-            <span id="insp-upgrade-label">${formatInspectorUpgradeLabel(false, upInfo)}</span>
-            <span class="cost-tag" id="insp-upgrade-cost">${BN.format(upInfo.cost)} ${lDef.currencyUnit}</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="insp-card">
-        <div class="insp-title" style="font-size:13px">🏆 模块里程碑（自身倍增 + 每项使本层全局 +4%）</div>
-        <div class="milestone-row">${msChips}</div>
-      </div>
-    `;
-
-    inspRefs = {
-      id,
-      cycle: def.cycle,
-      shareEl: def.cycle > 0 ? document.getElementById('insp-share-pct') : null,
-      expBtn: document.getElementById('insp-expand'),
-      upBtn: document.getElementById('insp-upgrade'),
-      upLabel: document.getElementById('insp-upgrade-label'),
-      upCost: document.getElementById('insp-upgrade-cost')
-    };
-
-    const clickBtn = document.getElementById('insp-click-origin');
-    if (clickBtn) {
-      clickBtn.onclick = () => {
-        Engine.clickBlock('b001', false);
-        updateTilesMeta();
-        updateInspectorDynamic();
-      };
-    }
-    if (inspRefs.expBtn) {
-      inspRefs.expBtn.onclick = () => {
-        if (Engine.unlockOrExpandBlock(id)) {
-          updateTilesMeta();
-          renderStatsPanel();
-          renderInspector(true);
-        }
-      };
-    }
-    inspRefs.upBtn.onclick = () => {
-      if (Engine.upgradeBlock(id)) {
-        updateTilesMeta();
-        renderStatsPanel();
-        renderInspector(true);
-      }
-    };
+    renderWallet();
+    updateInspectorDynamic();
   }
 
-  // Targeted in-place updates (zero innerHTML rebuild, zero dropped clicks)
-  function updateInspectorDynamic() {
-    if (!inspRefs) return;
+  function getActionQuote(id, action) {
     const st = Engine.getState();
-    const id = inspRefs.id;
-    if (id !== st.selectedId) {
-      renderInspector(true);
-      return;
+    if (action === 'build') {
+      return { label: '建造', cost: Engine.getBlockUnlockCost(id), ready: Engine.canReachLockedBlock(id), reason: '前置方块或文明收敛尚未完成' };
     }
-
-    const lDef = Engine.getLayerDef(st.activeLayer);
-
-    if (inspRefs.locked) {
-      if (st.blocks[id].unlocked) {
-        renderInspector(true);
-        return;
-      }
-      if (inspRefs.unlockBtn) {
-        inspRefs.unlockBtn.disabled = !Engine.canUnlockBlock(id);
-      }
-      return;
+    if (action === 'expand') {
+      const count = st.blocks[id].count;
+      const ready = count < Number.MAX_SAFE_INTEGER;
+      return { label: ready ? `扩建 · ×${count} → ×${count + 1}` : '扩建', cost: Engine.getExpandCost(id), ready, reason: '已达扩建上限' };
     }
-
-    if (inspRefs.isCiv) {
-      const cDef = HB.CIV_BLOCKS[id];
-      const cState = st.civBlocks[id];
-      inspRefs.rateEl.textContent = getCivIncomeRateText(id);
-      if (!inspRefs.converged) {
-        if (cState.techLevel >= 10) {
-          renderInspector(true);
-          return;
-        }
-        if (inspRefs.curEl) {
-          inspRefs.curEl.textContent = `${BN.format(st.layers[cDef.layer].currency)} ${lDef.currencyUnit}`;
-        }
-        if (inspRefs.techBtn) {
-          inspRefs.techBtn.disabled = !Engine.canBuyConvergenceTech(id).ok;
-        }
-        return;
-      }
-
-      const upInfo = Engine.getUpgradeCost(id, st.buyAmount);
-      if (inspRefs.upBtn) inspRefs.upBtn.disabled = !upInfo.affordable;
-      if (inspRefs.upLabel) inspRefs.upLabel.textContent = formatInspectorUpgradeLabel(true, upInfo);
-      if (inspRefs.upCost) inspRefs.upCost.textContent = `${BN.format(upInfo.cost)} ${lDef.currencyUnit}`;
-      if (inspRefs.shareEl) inspRefs.shareEl.textContent = getBlockSharePctStr(id);
-      return;
+    if (action === 'tech') {
+      const tech = Engine.getIterTechPreview(id);
+      return { label: `研发 ${tech.level + 1}/10 · ${tech.nextName}`, cost: BN.from(1), ready: true, preview: '提升下层反哺' };
     }
+    const quote = Engine.getUpgradeCost(id, st.buyAmount);
+    // MAX returns a zero quote when one level is unaffordable. Show that next level's funding target.
+    const next = st.buyAmount === 'max' && !quote.count ? Engine.getUpgradeCost(id, 1) : quote;
+    const label = next.targetLevel ? `升级 · 直达 Lv.${next.targetLevel}` : `升级 · +${next.count} 级`;
+    return { label, cost: next.cost, ready: next.count > 0, levels: next.count, reason: '已达等级上限' };
+  }
 
-    const def = Engine.getBlockDef(id);
+  function previewText(id, action, quote) {
+    if (quote.preview) return quote.preview;
+    const key = action + ':' + (quote.levels || 1);
+    if (previewCache.has(key)) return previewCache.get(key);
+    const preview = Engine.getPurchasePreview(id, action, quote.levels);
+    if (!preview) return '';
+    const fragments = [];
+    if (BN.gt(preview.rate, BN.from(0))) fragments.push('+' + BN.format(preview.rate) + '/s');
+    else if (preview.perClick) fragments.push('+' + BN.format(preview.perClick) + '/次');
+    if (preview.auraPoints > 0) fragments.push('全层产环 +' + percent(preview.auraPoints));
+    if (preview.speed > 0) fragments.push('全层速度 +' + preview.speed.toFixed(2) + '×');
+    if (preview.milestonePoints > 0) fragments.push('全层底蕴 +' + percent(preview.milestonePoints));
+    const value = fragments.join(' · ') || '秒产 +0/s';
+    previewCache.set(key, value);
+    return value;
+  }
+
+  function updateInspectorDynamic() {
+    const st = Engine.getState();
+    const id = st.selectedId;
+    const def = nodeDef(id);
     if (!def) return;
-    if (inspRefs.expBtn) {
-      const expCost = Engine.getExpandCost(id);
-      inspRefs.expBtn.disabled = !BN.gte(st.layers[def.layer].currency, expCost);
-    }
-    if (inspRefs.upBtn) {
-      const upInfo = Engine.getUpgradeCost(id, st.buyAmount);
-      inspRefs.upBtn.disabled = !upInfo.affordable;
-      if (inspRefs.upLabel) inspRefs.upLabel.textContent = formatInspectorUpgradeLabel(false, upInfo);
-      if (inspRefs.upCost) inspRefs.upCost.textContent = `${BN.format(upInfo.cost)} ${lDef.currencyUnit}`;
-    }
-    if (inspRefs.shareEl) {
-      inspRefs.shareEl.textContent = getBlockSharePctStr(id);
+    const layer = st.layers[def.layer];
+    const currency = Engine.getLayerDef(def.layer).currencyUnit;
+    const rate = Engine.getLayerIncomeRate(def.layer);
+    for (const ref of actionRefs) {
+      const quote = getActionQuote(id, ref.action);
+      const affordable = BN.gte(layer.currency, quote.cost);
+      const funding = !affordable;
+      const ratio = funding ? BN.toNumber(BN.div(layer.currency, quote.cost)) : 1;
+      ref.button.disabled = !quote.ready || funding;
+      ref.label.textContent = quote.label;
+      ref.cost.textContent = '费用 ' + BN.format(quote.cost) + ' ' + currency;
+      ref.track.hidden = !funding;
+      ref.track.firstElementChild.style.width = Math.max(0, Math.min(100, ratio * 100)) + '%';
+      if (funding) {
+        const shortfall = BN.sub(quote.cost, layer.currency);
+        const noRate = ref.action === 'tech' ? '可通过下层坍缩获取' : '暂无自动产出';
+        const eta = BN.isZero(rate) ? noRate : '约 ' + BN.format(BN.ceil(BN.div(shortfall, rate))) + 's 可买';
+        ref.balance.textContent = '还差 ' + BN.format(shortfall) + ' · ' + (quote.ready ? eta : quote.reason);
+      } else if (quote.ready) {
+        const share = BN.isZero(layer.currency) ? 0 : BN.toNumber(BN.div(quote.cost, layer.currency)) * 100;
+        ref.balance.textContent = '占余额 ' + (share > 0 && share < 0.01 ? '<0.01%' : percent(share));
+      } else {
+        ref.balance.textContent = quote.reason;
+      }
+      ref.preview.textContent = quote.ready && affordable ? previewText(id, ref.action, quote) : '';
     }
   }
 
-  // ==================== MODALS ====================
   function openModal(title, bodyHtml, footerHtml) {
     modalTitle.textContent = title;
     modalBody.innerHTML = bodyHtml;
@@ -1917,7 +1254,7 @@
     const currentStacks = st.civBlocks[civDef.id].stacks;
     const nextLayerDef = Engine.getLayerDef(lid + 1);
     openModal(
-      `🌀 ${lDef.collapseName} · 递归压缩`,
+      `${lDef.collapseName} · 递归压缩`,
       `
         <p>${lDef.collapseDesc}</p>
         <div class="trait-box">
@@ -1933,8 +1270,8 @@
     document.getElementById('m-cancel').onclick = closeModal;
     document.getElementById('m-confirm').onclick = () => {
       Engine.doCollapse(lid);
-      hideQuickbar();
-      closeModal();
+      armedTileId = revealedTileId = null;
+        closeModal();
       rebuildLayerScene(true);
       renderLayerTabs();
       renderStatsPanel();
@@ -1947,7 +1284,7 @@
     if (!startupComplete) return;
     if (isBenchMode) {
       openModal(
-        '🚀 当前处于 108 方块压测模式',
+        '当前处于 108 方块压测模式',
         '<p>压测模式仅使用内存模拟数据（不会覆盖你的本地真实存档）。请点击「退出压测」返回正常游戏后再进行存档导出、导入或重置。</p>',
         `
           <button class="btn" id="m-ok">关闭</button>
@@ -1962,7 +1299,7 @@
     const issue = saveMessages[Engine.getSaveStatus()];
     const corrupt = Engine.getCorruptSave();
     openModal(
-      '💾 存档管理',
+      '存档管理',
       `
         <p>复制下方存档码可跨设备备份，或粘贴存档码点击导入：</p>
         ${issue ? `<p>${issue}</p>` : '<p>游戏每 10 秒自动保存到本地。</p>'}
@@ -1971,7 +1308,7 @@
           <textarea id="corrupt-save-box" class="save-textarea" aria-label="原始坏档备份" readonly></textarea>`}
       `,
       `
-        <button class="btn" id="m-bench" style="border-color:rgba(var(--accent-rgb),0.55)">🚀 108方块满载压测</button>
+        <button class="btn" id="m-bench" style="border-color:rgba(var(--accent-rgb),0.55)">108方块满载压测</button>
         <button class="btn" id="m-reset" style="color:#ef4444;border-color:rgba(239,68,68,0.5)">重置全部进度</button>
         <button class="btn" id="m-copy">复制存档码</button>
         <button class="btn btn-primary" style="width:auto" id="m-import">导入存档</button>
@@ -2009,14 +1346,14 @@
         const known = !!st.discovered[b.id];
         html += `
           <div class="codex-item ${known ? '' : 'unknown'}">
-            <div style="font-size:20px">${known ? b.icon : '❓'}</div>
+            <div style="font-size:20px">${known ? b.id.toUpperCase() : '—'}</div>
             <div style="font-weight:700;margin-top:2px">${known ? b.name : '未探索'}</div>
           </div>
         `;
       }
       html += '</div>';
     }
-    openModal('📖 高维方块全图鉴（108 格）', html);
+    openModal('高维方块全图鉴（108 格）', html);
   }
 
   function showOfflineModal(report) {
@@ -2028,7 +1365,7 @@
       .join('');
     if (!lines) return;
     openModal(
-      '🌙 欢迎回到高维方块纪元',
+      '欢迎回到高维方块纪元',
       `<p>在你离开的 <strong>${mins} 分 ${secs} 秒</strong>内，各维度微缩建筑群持续运转并结算了以下离线收益：</p><ul>${lines}</ul>`
     );
   }
@@ -2039,8 +1376,7 @@
 
   viewport.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
-    if (e.target.closest('.tile') || e.target.closest('#viewport-dock') || e.target.closest('#tile-quickbar') || e.target.closest('#perf-hud')) return;
-    hideQuickbar();
+    if (e.target.closest('.tile') || e.target.closest('#viewport-dock') || e.target.closest('#view-lens') || e.target.closest('#perf-hud')) return;
     isDragging = true;
     const cam = cameras[Engine.getState().activeLayer];
     dragStart = { x: e.clientX, y: e.clientY, camX: cam.x, camY: cam.y };
@@ -2058,7 +1394,7 @@
   window.addEventListener('mouseup', () => { isDragging = false; });
 
   viewport.addEventListener('wheel', (e) => {
-    if (e.target.closest('#viewport-dock') || e.target.closest('#tile-quickbar')) return;
+    if (e.target.closest('#viewport-dock') || e.target.closest('#view-lens')) return;
     e.preventDefault();
     const lid = Engine.getState().activeLayer;
     const cam = cameras[lid];
@@ -2109,7 +1445,7 @@
   viewport.addEventListener('touchstart', (e) => {
     if (
       e.target.closest('#viewport-dock') ||
-      e.target.closest('#tile-quickbar') ||
+      e.target.closest('#view-lens') ||
       e.target.closest('#perf-hud') ||
       e.target.closest('#stats-panel') ||
       e.target.closest('#inspector')
@@ -2183,12 +1519,9 @@
       return;
     }
     if (e.touches.length === 0) {
-      if (!touchMoved && !touchStartTargetTile) {
-        hideQuickbar();
-        if (isMobileLayout()) {
-          statsPanel.classList.add('collapsed');
-          closeMobileInspector();
-        }
+      if (!touchMoved && !touchStartTargetTile && isMobileLayout()) {
+        setStatsCollapsed(true);
+        closeMobileInspector();
       }
       touchMode = 'none';
       touchMoved = false;
@@ -2205,20 +1538,59 @@
   // Controls & Dock bindings
   btnToggleStats.addEventListener('click', () => {
     const willOpen = statsPanel.classList.contains('collapsed');
-    statsPanel.classList.toggle('collapsed');
+    setStatsCollapsed(!willOpen);
     if (willOpen) {
-      if (isMobileLayout()) {
-        closeMobileInspector();
-        hideQuickbar();
-      }
+      if (isMobileLayout()) closeMobileInspector();
       renderStatsPanel(true);
     }
     invalidateViewportLayout();
   });
 
   if (btnCloseInspector) {
-    btnCloseInspector.addEventListener('click', closeMobileInspector);
+    btnCloseInspector.addEventListener('click', () => {
+      armedTileId = null;
+      closeMobileInspector();
+    });
   }
+
+  intelTabs.addEventListener('click', event => {
+    const button = event.target.closest('[data-intel]');
+    if (!button || !startupComplete) return;
+    intelTab = button.dataset.intel;
+    for (const tab of intelTabs.querySelectorAll('[data-intel]')) {
+      const active = tab === button;
+      tab.classList.toggle('active', active);
+      tab.setAttribute('aria-pressed', String(active));
+      document.getElementById('intel-' + tab.dataset.intel).hidden = !active;
+    }
+    renderStatsPanel(true);
+  });
+
+  lensControls.addEventListener('click', event => {
+    const button = event.target.closest('[data-lens]');
+    if (!button || !startupComplete) return;
+    lens = button.dataset.lens;
+    viewport.dataset.lens = lens;
+    for (const tab of lensControls.querySelectorAll('[data-lens]')) {
+      tab.classList.toggle('active', tab === button);
+      tab.setAttribute('aria-pressed', String(tab === button));
+    }
+    updateTilesMeta();
+  });
+
+  function handleJump(event) {
+    const target = event.target.closest('[data-jump]');
+    if (target) selectNode(target.dataset.jump, { center: true });
+  }
+  intelAuras.addEventListener('click', handleJump);
+  intelChain.addEventListener('click', handleJump);
+  inspectorEl.addEventListener('click', event => {
+    handleJump(event);
+    const action = event.target.closest('[data-action]');
+    const layerJump = event.target.closest('[data-layer-jump]');
+    if (action) performAction(Engine.getState().selectedId, action.dataset.action);
+    if (layerJump) switchLayer(Number(layerJump.dataset.layerJump));
+  });
 
   const BUY_AMOUNT_META = {
     '1': {
@@ -2229,17 +1601,17 @@
     '10': {
       label: '×10',
       unlockTitle: '每次升级 10 级',
-      lockTitle: '🔒 首次开启【城邦街区】后解锁'
+      lockTitle: '首次开启【城邦街区】后解锁'
     },
     max: {
       label: 'MAX',
       unlockTitle: '升级至当前货币可负担的最高等级',
-      lockTitle: '🔒 开启【工业重区】后解锁'
+      lockTitle: '开启【工业重区】后解锁'
     },
     milestone: {
       label: '成就',
       unlockTitle: '自动识别下一个等级里程碑（Lv.10/25/50/100）并直达升级',
-      lockTitle: '🔒 开启【赛博核心】后解锁'
+      lockTitle: '开启【赛博核心】后解锁'
     }
   };
   let prevBuyUnlocked = null;
@@ -2255,7 +1627,7 @@
     }
     const curAmt = String(st.buyAmount);
     const nextUnlocked = {};
-    document.getElementById('buy-amount-group').querySelectorAll('.seg-btn').forEach(b => {
+    document.querySelectorAll('[data-buy-controls] [data-amt]').forEach(b => {
       const key = b.dataset.amt;
       const amt = parseBuyAmount(key);
       const unlocked = Engine.isBuyAmountUnlocked(amt);
@@ -2265,28 +1637,26 @@
       b.disabled = !unlocked;
       b.classList.toggle('locked', !unlocked);
       b.classList.toggle('active', unlocked && key === curAmt);
-      b.textContent = unlocked ? meta.label : `🔒${meta.label}`;
+      b.setAttribute('aria-pressed', String(unlocked && key === curAmt));
+      b.setAttribute('aria-label', unlocked ? meta.label : meta.label + ' · ' + meta.lockTitle);
+      b.textContent = meta.label;
       b.title = unlocked ? meta.unlockTitle : meta.lockTitle;
 
-      if (notifyNodeId && prevBuyUnlocked && !prevBuyUnlocked[key] && unlocked) {
+      if (b.closest('#buy-amount-group') && notifyNodeId && prevBuyUnlocked && !prevBuyUnlocked[key] && unlocked) {
         spawnFloatingText(notifyNodeId, `解锁 ${meta.label} 升级!`, 'stack', true);
       }
     });
     prevBuyUnlocked = nextUnlocked;
   }
 
-  document.getElementById('buy-amount-group').querySelectorAll('.seg-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const amt = parseBuyAmount(btn.dataset.amt);
-      if (!Engine.isBuyAmountUnlocked(amt)) return;
-      Engine.getState().buyAmount = amt;
-      syncBuyAmountButtons();
-      updateTilesMeta();
-      renderInspector(true);
-      if (quickbarId && !quickbarEl.classList.contains('hidden')) {
-        renderQuickbar(true);
-      }
-    });
+  document.getElementById('app').addEventListener('click', event => {
+    const btn = event.target.closest('[data-buy-controls] [data-amt]');
+    if (!btn || !startupComplete) return;
+    const amt = parseBuyAmount(btn.dataset.amt);
+    if (!Engine.isBuyAmountUnlocked(amt)) return;
+    Engine.getState().buyAmount = amt;
+    syncBuyAmountButtons();
+    updateInspectorDynamic();
   });
 
   document.getElementById('btn-zoom-in').onclick = () => {
@@ -2364,7 +1734,7 @@
         if (status !== 'cancelled') alert(saveMessages[status]);
         return;
       }
-      hideQuickbar();
+      armedTileId = revealedTileId = null;
       closeModal();
       syncBuyAmountButtons();
       rebuildLayerScene(true);
@@ -2391,10 +1761,8 @@
 
   // Engine events
   Engine.on('produce', (ev) => {
-    if (ev.layer !== Engine.getState().activeLayer) return;
-    if (HB.TileVFX) HB.TileVFX.triggerPulse(ev.id, ev.kind);
+    if (ev.layer !== Engine.getState().activeLayer && !isBenchMode) return;
     const isClick = ev.kind === 'click' && !ev.isAuto;
-    const isCrit = ev.kind === 'crit' || ev.kind === 'surge';
     if (!isClick) flashTile(ev.id);
 
     if (ev.kind === 'crit') {
@@ -2408,7 +1776,6 @@
 
   Engine.on('stackUp', (ev) => {
     if (ev.layer === Engine.getState().activeLayer) {
-      if (HB.TileVFX) HB.TileVFX.triggerPulse(ev.civId, 'stack');
       spawnFloatingText(ev.civId, `叠层 +1 (×${ev.stacks})!`, 'stack', true);
     }
     renderLayerTabs();
@@ -2471,7 +1838,8 @@
     st.activeLayer = 1;
     st.selectedId = 'b001';
 
-    cameras[1].scale = 0.52;
+    const rect = viewport.getBoundingClientRect();
+    cameras[1].scale = Math.max(0.22, Math.min(0.52, (rect.width - 36) / (12 * GRID_X), (rect.height - 130) / (9 * GRID_Y)));
     syncBuyAmountButtons();
     rebuildLayerScene(true);
     renderLayerTabs();
@@ -2479,7 +1847,6 @@
     renderInspector(true);
 
     // Center on the middle of the 12x9 block grid
-    const rect = viewport.getBoundingClientRect();
     const midCx = ORIGIN_X + 5.5 * GRID_X;
     const midCy = ORIGIN_Y + 0 * GRID_Y;
     cameras[1].x = rect.width * 0.5 - midCx * cameras[1].scale;
@@ -2514,7 +1881,7 @@
       perfRefs = null;
       perfHudEl.innerHTML = `
         <div class="perf-hud-title">
-          <span>🚀 108方块压测采样中...</span>
+          <span>108方块压测采样中...</span>
           <button class="perf-exit-btn" id="btn-exit-bench">退出压测</button>
         </div>
         <div class="perf-row"><span>同屏方块</span><span>${tileDomMap.size}</span></div>
@@ -2527,7 +1894,7 @@
     if (!perfRefs) {
       perfHudEl.innerHTML = `
         <div class="perf-hud-title">
-          <span>🚀 108方块满载压测</span>
+          <span>108方块满载压测</span>
           <button class="perf-exit-btn" id="btn-exit-bench">退出压测</button>
         </div>
         <div class="perf-row"><span>平均帧率</span><span id="perf-fps"></span></div>
@@ -2574,7 +1941,7 @@
   initFloatPool();
   if (HB.TileVFX) HB.TileVFX.init(document.getElementById('tile-vfx-canvas'), document.getElementById('tile-bg-canvas'));
   if (isMobileLayout()) {
-    statsPanel.classList.add('collapsed');
+    setStatsCollapsed(true);
     if (inspectorPanel) inspectorPanel.classList.add('mobile-closed');
   }
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(invalidateViewportLayout).observe(viewport);
@@ -2606,7 +1973,6 @@
       const sceneUpdated = sceneDirty;
       if (sceneUpdated) {
         rebuildLayerScene(false);
-        if (quickbarId) renderQuickbar(false);
         updateHud();
         renderStatsPanel(false);
         renderInspector(true);
@@ -2615,7 +1981,7 @@
 
       if (HB.TileVFX) {
         const stNow = Engine.getState();
-        HB.TileVFX.render(now, tileDomMap, getNodePos, cameras[stNow.activeLayer], stNow, TILE_SIZE);
+        HB.TileVFX.render(now, tileDomMap, getNodePos, cameras[stNow.activeLayer], stNow, TILE_SIZE, lens);
       }
 
       if (now - lastMetaTime > 250) {
@@ -2623,14 +1989,10 @@
           updateTilesMeta();
           updateHud();
         }
-        if (hoveredId) renderTooltipContent();
         renderInspector(false);
-        updateInspectorDynamic();
-        if (quickbarId && !quickbarEl.classList.contains('hidden')) {
-          updateQuickbarDynamic();
-        }
         lastMetaTime = now;
       }
+      updateTileProgressOnly();
 
       if (now - lastStatsTime > 1000) {
         renderStatsPanel(false);

@@ -2,7 +2,7 @@
   'use strict';
   const HB = (global.HB = global.HB || {});
   const BN = HB.BN;
-  const { BigInt, Math, Number, Object, Float64Array } = global;
+  const { BigInt, Math, Number, Object, Float64Array, Map, Set, WeakMap } = global;
 
   const SAVE_KEY = 'hyper_block_save_v1';
   const MAX_OFFLINE_SEC = 7 * 24 * 60 * 60;
@@ -258,12 +258,12 @@
 
   function getSingleUpgradeCost(base, level) {
     if (level === 0) return BN.from(base);
+    let prices = upgradePrices.get(base);
+    if (prices?.[level]) return prices[level];
     // Keep the exact ceiling near the boundary. Clearly larger costs already use the mantissa path.
     if (Number.isSafeInteger(base) && level <= MAX_EXACT_UPGRADE_LEVEL &&
         Math.log10(base) + level * UPGRADE_LOG10 < 18 + 1e-12) {
-      let prices = upgradePrices.get(base);
       if (!prices) upgradePrices.set(base, prices = []);
-      if (prices[level]) return prices[level];
       while (upgradePowers.length <= level) {
         const prev = upgradePowers[upgradePowers.length - 1];
         upgradePowers.push({ numerator: prev.numerator * 29n, denominator: prev.denominator * 25n });
@@ -904,7 +904,7 @@
         }
 
         // 2. Auto unlock adjacent lower blocks
-        if (scanLayer && autos.auto_unlock) {
+        if (scanLayer && autos.auto_unlock && (!quotes || quotes.unlock)) {
           for (let i = 0; i < srcBlocks.length; i++) {
             const b = srcBlocks[i];
             if (!state.blocks[b.id].unlocked && canUnlockBlock(b.id)) {
@@ -914,7 +914,7 @@
         }
 
         // 3. Auto expand lower blocks from frontline backward (keep 65% reserve so unlocking next block isn't starved)
-        if (scanLayer && autos.auto_expand) {
+        if (scanLayer && autos.auto_expand && (!quotes || quotes.expand || boughtInLayer)) {
           let budget = BN.mul(state.layers[srcLayer].currency, EXPAND_BUDGET);
           for (let i = srcBlocks.length - 1; i >= 0; i--) {
             const b = srcBlocks[i];
@@ -930,7 +930,7 @@
         }
 
         // 4. Auto upgrade lower blocks from frontline backward (use at most 15% of currency per batch)
-        if (scanLayer && autos.auto_upgrade) {
+        if (scanLayer && autos.auto_upgrade && (!quotes || quotes.upgrade || boughtInLayer)) {
           let upBudget = BN.mul(state.layers[srcLayer].currency, UPGRADE_BUDGET);
           for (let i = srcBlocks.length - 1; i >= 0; i--) {
             const b = srcBlocks[i];
@@ -1035,7 +1035,7 @@
         const active = sameSurgeProduction(tracked, entry);
         if (tracked && !active) surgeProduction = BN.add(surgeProduction, pendingSurgeIncome(tracked));
         const end = active ? surgeProgress(tracked, dt, clickCount) : bState.progress + work / cyc;
-        const completed = getSurgeExpectation(def.trait, end).completions - (active ? tracked.paid : 0);
+        const completed = getSurgeExpectation(entry.surge, end).completions - (active ? tracked.paid : 0);
         surgeProduction = BN.add(surgeProduction, surgeIncome(def.trait, baseY, completed));
       } else {
         const completed = Math.floor(bState.progress + work / cyc + TIME_EPSILON);
@@ -1046,7 +1046,7 @@
     return BN.add(balance, BN.from(countLoops(state.civBlocks[origin], dt)));
   }
 
-  function findPurchaseTick(layerId, quotes, firstClick, last) {
+  function findPurchaseTick(layerId, quotes, firstClick, last, entries) {
     if (canSpend(state.layers[layerId].currency, quotes)) return 0;
     const plan = getLayerTickPlan(layerId);
     const exponent = quotes.target.e;
@@ -1055,25 +1055,26 @@
     const core = state.civBlocks[origin];
     const originClick = origin === 'b001' ? plan.yieldById.b001 : plan.civEntries[0]?.clickY;
     const clickYield = plan.autoClick && originClick ? scaled(originClick) : 0;
-    const civEntries = plan.civEntries.map(ce => ({
-      ...ce, factor: civStackFactor(ce.cState.stacks), yield: scaled(ce.autoY)
-    }));
+    const civEntry = plan.civEntries[0];
+    const civFactor = civEntry ? civStackFactor(civEntry.cState.stacks) : 0;
+    const civYield = civEntry ? scaled(civEntry.autoY) : 0;
     let initial = scaled(state.layers[layerId].currency);
-    const entries = plan.entries.map(entry => {
-      const { def, bState, baseY } = entry;
-      const trait = def.trait?.type === 'surge' ? def.trait : null;
-      const tracked = trait && getTrackedSurge(bState);
+    const count = plan.entries.length;
+    for (let i = 0; i < count; i++) {
+      const entry = plan.entries[i];
+      const tracked = entry.surge && getTrackedSurge(entry.bState);
       const active = sameSurgeProduction(tracked, entry);
       if (tracked && !active) initial += scaled(pendingSurgeIncome(tracked));
-      return {
-        cyc: entry.cyc, surge: trait && getSurgeModel(trait), paid: active ? tracked.paid : 0,
-        accel: plan.autoClick ? entry.clickAccel : 0,
-        time: active ? tracked.time : 0,
-        clicks: active ? tracked.clicks : 0,
-        progress: active ? tracked.progress + tracked.carry : bState.progress,
-        yield: scaled(baseY) * (trait ? 1 + trait.chance * (trait.mult - 1) : entry.expectedMult)
-      };
-    });
+      const probe = entries[i] ??= {};
+      probe.cyc = entry.cyc;
+      probe.surge = entry.surge;
+      probe.paid = active ? tracked.paid : 0;
+      probe.accel = plan.autoClick ? entry.clickAccel : 0;
+      probe.time = active ? tracked.time : 0;
+      probe.clicks = active ? tracked.clicks : 0;
+      probe.progress = active ? tracked.progress + tracked.carry : entry.bState.progress;
+      probe.yield = scaled(entry.baseY) * entry.purchaseMult;
+    }
     const target = quotes.target.m;
     const loopYield = 10 ** -exponent;
     const sample = index => {
@@ -1084,14 +1085,16 @@
         const factors = core ? totalStackFactors(core, clicks, firstClick, AUTO_INTERVAL, true) / civStackFactor(core.stacks) : clicks;
         balance += clickYield * factors;
       }
-      for (const ce of civEntries) {
+      if (civEntry) {
+        const ce = civEntry;
         const completed = Math.floor(ce.cState.progress + dt / ce.cyc + TIME_EPSILON);
         if (completed > 0) {
           const factors = totalStackFactors(ce.cState, completed, (1 - ce.cState.progress) * ce.cyc, ce.cyc, false);
-          balance += ce.yield * factors / ce.factor;
+          balance += civYield * factors / civFactor;
         }
       }
-      for (const entry of entries) {
+      for (let i = 0; i < count; i++) {
+        const entry = entries[i];
         const progress = entry.progress + (entry.time + dt + entry.accel * (entry.clicks + clicks)) / entry.cyc;
         const completed = entry.surge ? getSurgeCompletions(entry.surge, progress) - entry.paid
           : Math.floor(progress + TIME_EPSILON);
@@ -1106,9 +1109,13 @@
     let lower = sample(low);
     if (lower.affordable) return low;
     if (last === low) return Infinity;
+    let blockIncome = 0;
+    for (let i = 0; i < count; i++) {
+      const entry = entries[i];
+      blockIncome += entry.yield * (1 + entry.accel / AUTO_INTERVAL) / entry.cyc;
+    }
     const incomePerTick = clickYield + (AUTO_INTERVAL * (
-      entries.reduce((rate, entry) => rate + entry.yield * (1 + entry.accel / AUTO_INTERVAL) / entry.cyc, 0) +
-      civEntries.reduce((rate, ce) => rate + ce.yield / ce.cyc, 0) +
+      blockIncome + (civEntry ? civYield / civEntry.cyc : 0) +
       (core?.unlocked && core.automations.auto_loop ? loopYield / LOOP_INTERVAL : 0)
     ));
     const estimate = incomePerTick > 0 ? Math.ceil((target - lower.balance) / incomePerTick) : last;
@@ -1173,8 +1180,11 @@
       yieldById[def.id] = baseY;
       if (def.cycle <= 0) continue;
       const cyc = getBlockCycle(def.id, mods);
-      const expectedMult = getExpectedTraitMult(def.trait);
-      const entry = { def, bState, cyc, baseY, expectedMult, clickAccel: getClickAcceleration(def, 1) };
+      const trait = def.trait;
+      const expectedMult = getExpectedTraitMult(trait);
+      const surge = trait?.type === 'surge' ? getSurgeModel(trait) : null;
+      const purchaseMult = surge ? 1 + trait.chance * (trait.mult - 1) : expectedMult;
+      const entry = { def, bState, cyc, baseY, expectedMult, surge, purchaseMult, clickAccel: getClickAcceleration(def, 1) };
       entries.push(entry);
       entryById[def.id] = entry;
     }
@@ -1324,7 +1334,8 @@
     let remaining = duration;
     const bulk = opts.offline && opts.bulk;
     const initialPlayTime = state.stats.playTimeSec;
-    if (bulk) Object.assign(bulk, { ticks: 0, surges: new Map(), minimumsByLayer: {}, nextPurchases: {} });
+    const purchaseLayers = bulk ? new Set() : null;
+    if (bulk) Object.assign(bulk, { ticks: 0, surges: new Map(), minimumsByLayer: {}, nextPurchases: {}, purchaseEntries: [], gains: [] });
     let productionChanged = false;
     while (remaining > 0) {
       let step = remaining;
@@ -1346,7 +1357,8 @@
           boostBoundary = untilBoost;
           const firstClick = Math.max(TIME_EPSILON, AUTO_INTERVAL - state.autoTimer);
           const last = Math.floor((state.autoTimer + step + TIME_EPSILON) / AUTO_INTERVAL) - 1;
-          scanPurchases = new Set();
+          purchaseLayers.clear();
+          scanPurchases = purchaseLayers;
           if (last >= 0) {
             let next = Infinity;
             for (const cDef of Object.values(HB.CIV_BLOCKS)) {
@@ -1356,7 +1368,7 @@
               const quotes = bulk.minimumsByLayer[layerId] ??= getAutomationMinimums(layerId, civ.automations);
               if (!quotes.target) continue;
               const absolute = bulk.nextPurchases[layerId] ??= bulk.ticks +
-                findPurchaseTick(layerId, quotes, firstClick, last);
+                findPurchaseTick(layerId, quotes, firstClick, last, bulk.purchaseEntries);
               const index = absolute - bulk.ticks;
               if (index > last) continue;
               if (index < next) {
@@ -1406,6 +1418,20 @@
   const surgeModelsByOdds = new Map();
   const trackedSurges = new WeakMap();
 
+  // First checkpoint with a spread below 1e-13 and its exact recurrence offset.
+  // Requests past that checkpoint need no finite recurrence work.
+  const surgeLimits = {
+    '0.15:0.3': [10112, -0.48847345193391734],
+    '0.18:0.35': [64704, -0.5302579020444386],
+    '0.2:0.25': [576, -0.4155124653739655],
+    '0.2:0.3': [7648, -0.5024898143956558],
+    '0.25:0.4': [800, -0.4814814814814636],
+    '0.22:0.35': [53152, -0.5440007324554119],
+    '0.25:0.45': [42208, -0.57448918865301],
+    '0.28:0.45': [37472, -0.5888390262293394],
+    '0.3:0.45': [34880, -0.5987503758895298]
+  };
+
   function getSurgeModel(trait) {
     let model = surgeModels.get(trait);
     if (model) return model;
@@ -1419,9 +1445,10 @@
       const unit = 100 / divisor;
       const assisted = unit - refund / divisor;
       const mean = unit - trait.chance * (unit - assisted);
-      const offsets = new Float64Array(2048);
-      for (let i = 0; i < unit; i++) offsets[i] = -i / mean;
-      model = { unit, assisted, mean, offsets, size: unit, chance: trait.chance, limit: null };
+      const known = surgeLimits[key];
+      const limitAt = known?.[0] ?? Infinity;
+      const limit = known?.[1] ?? null;
+      model = { unit, assisted, mean, offsets: null, size: unit, chance: trait.chance, limitAt, limit, known };
       surgeModelsByOdds.set(key, model);
     }
     surgeModels.set(trait, model);
@@ -1429,11 +1456,34 @@
   }
 
   function getSurgeOffset(model, work) {
+    if (work >= model.limitAt) return model.limit;
+    if (!model.known) return extendSurgeUntilConverged(model, work);
     const { unit, assisted, chance } = model;
     let { offsets, size } = model;
+    if (offsets && work < size) return offsets[work];
+    if (!offsets || work >= offsets.length) {
+      const capacity = Math.min(model.limitAt, Math.max(64, offsets ? offsets.length * 2 : 0, work + 1));
+      const larger = new Float64Array(capacity);
+      if (offsets) larger.set(offsets);
+      else for (let i = 0; i < unit; i++) larger[i] = -i / model.mean;
+      model.offsets = offsets = larger;
+    }
+    const noRefund = 1 - chance;
+    for (; size <= work; size++) {
+      offsets[size] = noRefund * offsets[size - unit] + chance * offsets[size - assisted];
+    }
+    model.size = size;
+    return offsets[work];
+  }
+
+  function extendSurgeUntilConverged(model, work) {
     // E[N(w)] - w/mean follows a bounded recurrence that converges to a constant.
-    if (work < size) return offsets[work];
-    if (model.limit !== null) return model.limit;
+    const { unit, assisted, chance } = model;
+    let { offsets, size } = model;
+    if (!offsets) {
+      model.offsets = offsets = new Float64Array(64);
+      for (let i = 0; i < unit; i++) offsets[i] = -i / model.mean;
+    }
     const noRefund = 1 - chance;
     while (size <= work) {
       if (size === offsets.length) {
@@ -1454,6 +1504,7 @@
       }
       if (max - min < 1e-13) {
         model.limit = offsets[end];
+        model.limitAt = end;
         break;
       }
     }
@@ -1467,9 +1518,8 @@
     return work / model.mean + getSurgeOffset(model, work);
   }
 
-  function getSurgeExpectation(trait, progress) {
+  function getSurgeExpectation(model, progress) {
     if (progress < 1 - TIME_EPSILON) return { completions: 0, progress };
-    const model = getSurgeModel(trait);
     const { unit, mean } = model;
     const work = Math.floor((progress + TIME_EPSILON) * unit);
     const offset = getSurgeOffset(model, work);
@@ -1536,7 +1586,7 @@
       tracked = { def, layerId: def.layer, cyc, baseY, progress: bState.progress, time: 0, clicks: 0, carry: 0, paid: 0 };
       trackedSurges.set(bState, tracked);
     }
-    tracked.expected = getSurgeExpectation(def.trait, surgeProgress(tracked, dt, clicks));
+    tracked.expected = getSurgeExpectation(entry.surge, surgeProgress(tracked, dt, clicks));
     tracked.progress += tracked.carry;
     tracked.carry = 0;
     tracked.time += dt;
@@ -1546,7 +1596,7 @@
     else paySurge(tracked);
   }
 
-  function advanceBlockProduction(entry, progress, offline, gains) {
+  function advanceBlockProduction(entry, progress, offline) {
     const { def, bState: block, baseY } = entry;
     const trait = def.trait;
     let tracked = trait?.type === 'surge' && getTrackedSurge(block);
@@ -1570,7 +1620,7 @@
     let remaining = Math.max(0, block.progress - completions);
     let fxKind = 'auto';
     if (trait?.type === 'surge' && (offline || completions > 1)) {
-      const expected = getSurgeExpectation(trait, block.progress);
+      const expected = getSurgeExpectation(entry.surge ?? getSurgeModel(trait), block.progress);
       multiplier = expected.completions * (1 + trait.chance * (trait.mult - 1));
       remaining = expected.progress;
     } else if (trait?.type === 'crit' && (offline || completions > 1)) {
@@ -1586,10 +1636,6 @@
       }
     }
     block.progress = remaining;
-    if (gains) {
-      gains.push(baseY, multiplier);
-      return;
-    }
     const gained = multiplier === 1 ? baseY : BN.mul(baseY, BN.from(multiplier));
     addCurrency(def.layer, gained);
     if (!offline) emit('produce', { id: def.id, layer: def.layer, amount: gained, kind: fxKind });
@@ -1601,7 +1647,7 @@
     const bulk = opts.offline && opts.bulk;
 
     // Track per-second theoretical rate for HUD
-    const rates = {
+    const rates = bulk ? null : {
       1: BN.from(0),
       2: BN.from(0),
       3: BN.from(0),
@@ -1623,7 +1669,8 @@
       }
       if (!bulk) rates[l.id] = getLayerRates(l.id, plan).totalRate;
 
-      const gains = bulk ? [] : null;
+      const gains = bulk ? bulk.gains : null;
+      if (gains) gains.length = 0;
       const civEntries = plan.civEntries;
       for (let i = 0; i < civEntries.length; i++) {
         const ce = civEntries[i];
@@ -1633,7 +1680,7 @@
         const completions = Math.floor(cState.progress + TIME_EPSILON);
         if (completions > 0) {
           cState.progress = Math.max(0, cState.progress - completions);
-          const factors = opts.bulk && opts.offline
+          const factors = bulk
             ? totalStackFactors(cState, completions, firstAt, ce.cyc, false) / civStackFactor(cState.stacks) : completions;
           const gained = factors === 1 ? ce.autoY : BN.mul(ce.autoY, BN.from(factors));
           if (bulk) gains.push(gained, 1);
@@ -1647,13 +1694,19 @@
       const entries = plan.entries;
       for (let i = 0; i < entries.length; i++) {
         const en = entries[i];
-        const def = en.def;
-        const bState = en.bState;
-        if (opts.offline && def.trait?.type === 'surge') {
+        if (opts.offline && en.surge) {
           advanceSurge(en, clampedDt, autoClick ? clicks : 0, bulk);
         } else {
           const work = clampedDt + en.clickAccel * (autoClick ? clicks : 0);
-          advanceBlockProduction(en, work / en.cyc, opts.offline, gains);
+          const progress = work / en.cyc;
+          if (bulk) {
+            const elapsed = en.bState.progress + progress;
+            const completed = Math.floor(elapsed + TIME_EPSILON);
+            en.bState.progress = completed ? Math.max(0, elapsed - completed) : elapsed;
+            if (completed) gains.push(en.baseY, completed * en.expectedMult);
+          } else {
+            advanceBlockProduction(en, progress, opts.offline);
+          }
         }
       }
       if (bulk) addCurrency(l.id, BN.sumProducts(production, gains));
@@ -1758,6 +1811,120 @@
       },
       history: incomeHistory[layerId] || [],
       items
+    };
+  }
+
+  function getChainEdgePercent(sourceId, targetId) {
+    const source = getBlockDef(sourceId);
+    const target = getBlockDef(targetId);
+    if (!source || !target?.parents.includes(sourceId)) return 0;
+    const { effCount, effLevel } = getEffectiveBlockStats(sourceId);
+    return (Math.max(0, effCount - 1) * PARENT_PER_COUNT_PERCENT +
+      Math.floor(effLevel / 5) * PARENT_PER_5_LV_PERCENT) * getConvergenceBonuses(target.layer).chainMult;
+  }
+
+  function getAuraContribution(trait, count) {
+    if (count <= 0) return 0;
+    if (trait.type === 'global_speed') return trait.val * (1 + 0.45 * Math.log2(count));
+    const weight = trait.mode === 'mul' ? trait.val - 1 : trait.val;
+    return weight * (1 + 0.5 * Math.log2(count));
+  }
+
+  function getLayerAuraBreakdown(layerId) {
+    const production = [];
+    const speed = [];
+    let nearest = null;
+    const conv = getConvergenceBonuses(layerId);
+    for (const def of getLayerBlocks(layerId)) {
+      const { id, name, trait } = def;
+      const { unlocked, count } = state.blocks[id];
+      const { effCount, effLevel } = getEffectiveBlockStats(id);
+      if (trait?.type === 'global_mult' || trait?.type === 'global_speed') {
+        const current = getAuraContribution(trait, effCount);
+        const next = getAuraContribution(trait, unlocked ? effCount + 1 : 1 + conv.freeCount);
+        const entries = trait.type === 'global_speed' ? speed : production;
+        entries.push({ id, name, unlocked, expansions: Math.max(0, count - 1), current, delta: next - current });
+      }
+      if (!unlocked) continue;
+      const level = getNextLevelMilestone(id);
+      if (level != null && (!nearest || level - effLevel < nearest.remaining)) {
+        nearest = { id, name, level, remaining: level - effLevel };
+      }
+    }
+    const mods = getCachedMods(layerId);
+    return {
+      production, speed, nearest,
+      speedPool: Math.min(3, 1 + speed.reduce((sum, item) => sum + item.current, 0)),
+      milestoneCount: mods.totalMilestones,
+      milestonePercent: mods.totalMilestones * MS_LAYER_BONUS_PERCENT
+    };
+  }
+
+  function getBlockYieldBreakdown(id) {
+    const civ = HB.CIV_BLOCKS[id];
+    if (civ) {
+      const block = state.civBlocks[id];
+      const mods = getCachedMods(civ.layer);
+      return {
+        stacks: 1 + (Math.max(1, block.stacks - 9) - 1) * 0.25,
+        automatic: 1 + block.level * 0.5,
+        production: mods.prodMult,
+        speed: mods.speedMult
+      };
+    }
+    const def = getBlockDef(id);
+    if (!def) return null;
+    const eff = getEffectiveBlockStats(id);
+    const synergy = def.trait?.type === 'synergy' ? def.trait : null;
+    const mods = getCachedMods(def.layer);
+    return {
+      ...eff,
+      parent: 1 + getParentChainBonus(id),
+      milestone: getMilestoneMultiplier(state.blocks[id], eff.effCount, eff.effLevel),
+      synergy: synergy ? 1 + synergy.perCount * getEffectiveBlockStats(synergy.target).effCount : 1,
+      trait: getExpectedTraitMult(def.trait),
+      production: mods.prodMult,
+      speed: mods.speedMult
+    };
+  }
+
+  function getPurchasePreview(id, action, levels = 1) {
+    const def = getBlockDef(id);
+    const civ = HB.CIV_BLOCKS[id];
+    if ((!def && !civ) || levels <= 0) return null;
+    const layerId = (def || civ).layer;
+    const plan = getLayerRates(layerId);
+    if (civ) {
+      const core = state.civBlocks[id];
+      if (core.techLevel < 10 || action !== 'upgrade') return null;
+      const { stacks, production } = getBlockYieldBreakdown(id);
+      const factor = BN.mul(production, BN.from(stacks * levels));
+      const extra = civ.baseAuto * 0.5 / getBlockCycle(id, plan.mods) + (plan.autoClick ? 1 / AUTO_INTERVAL : 0);
+      return { rate: BN.mul(factor, BN.from(extra)), perClick: factor };
+    }
+
+    const block = state.blocks[id];
+    if (action === 'expand' && block.count >= Number.MAX_SAFE_INTEGER) return null;
+    const projected = { ...block, unlocked: true,
+      count: block.count + (action === 'upgrade' ? 0 : 1),
+      level: block.level + (action === 'upgrade' ? levels : 0) };
+    const future = getLayerModifiers(layerId, { ...state, blocks: { ...state.blocks, [id]: projected } });
+    const conv = getConvergenceBonuses(layerId);
+    const count = projected.count + (id === 'b001' ? 0 : conv.freeCount);
+    const level = projected.level + conv.freeLevel;
+    const detail = getBlockYieldBreakdown(id);
+    const base = BN.add(BN.from(def.baseYield), BN.mul(BN.from(def.upgradeDelta), BN.from(level)));
+    const factor = count * getMilestoneMultiplier(projected, count, level) * detail.parent * detail.synergy;
+    const yieldAmount = BN.mul(BN.mul(base, BN.from(factor)), future.prodMult);
+    const cycle = getBlockCycle(id, future);
+    const clickRate = plan.autoClick ? 1 / AUTO_INTERVAL : 0;
+    const frequency = cycle > 0 ? detail.trait * (1 + getClickAcceleration(def, 1) * clickRate) / cycle : clickRate;
+    return {
+      rate: BN.sub(BN.mul(yieldAmount, BN.from(frequency)), plan.rateById[id] || BN.from(0)),
+      perClick: cycle === 0 ? BN.sub(yieldAmount, getBlockYield(id, plan.mods)) : null,
+      auraPoints: 100 * BN.toNumber(BN.sub(future.auraMult, plan.mods.auraMult)),
+      speed: future.speedMult - plan.mods.speedMult,
+      milestonePoints: (future.totalMilestones - plan.mods.totalMilestones) * MS_LAYER_BONUS_PERCENT
     };
   }
 
@@ -1965,7 +2132,7 @@
     const tracked = { def, layerId: def.layer, cyc, baseY, progress, time, clicks, carry: 0 };
     const work = surgeProgress(tracked, 0, 0);
     if (!isCounter(Math.floor(work * 100))) return false;
-    const expected = getSurgeExpectation(def.trait, work);
+    const expected = getSurgeExpectation(getSurgeModel(def.trait), work);
     if (expected.progress + carry !== block.progress) return false;
     tracked.carry = carry;
     tracked.expected = expected;
@@ -2373,6 +2540,12 @@
     getBlockCycle,
     getDiscoveredCount,
     getLayerIncomeBreakdown,
+    getLayerIncomeRate: layerId => getLayerRates(layerId).totalRate,
+    getLayerAuraBreakdown,
+    getChainEdgePercent,
+    getBlockYieldBreakdown,
+    getPurchasePreview,
+    canReachLockedBlock: id => !!getBlockDef(id) && canReachLockedBlock(getBlockDef(id)),
     clickBlock,
     unlockOrExpandBlock,
     upgradeBlock,
