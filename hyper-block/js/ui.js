@@ -302,7 +302,10 @@
 
   function renderZonePlates(layerId, visibleIds) {
     zonesLayer.innerHTML = '';
-    if (visibleIds.length === 0) return;
+    if (visibleIds.length === 0) {
+      if (HB.TileVFX && HB.TileVFX.setZones) HB.TileVFX.setZones([]);
+      return;
+    }
 
     if (isBenchMode) {
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -325,6 +328,9 @@
       lbl.textContent = '压测矩阵';
       plate.appendChild(lbl);
       zonesLayer.appendChild(plate);
+      if (HB.TileVFX && HB.TileVFX.setZones) {
+        HB.TileVFX.setZones([{ eraId: 0, color: '#D99B38', minX: minX - 14, minY: minY - 14, maxX: maxX + 14, maxY: maxY + 14, isBench: true }]);
+      }
       return;
     }
 
@@ -337,6 +343,7 @@
       if (d) occupiedCells.add(`${d.gx},${d.gy}`);
     }
 
+    const zoneList = [];
     const st = Engine.getState();
     for (const era of eras) {
       const eraBlocks = visibleIds.filter(id => {
@@ -382,7 +389,9 @@
       plate.appendChild(lbl);
 
       zonesLayer.appendChild(plate);
+      zoneList.push({ eraId: era.id, color: era.color, minX: x0, minY: y0, maxX: x1, maxY: y1, isBench: false });
     }
+    if (HB.TileVFX && HB.TileVFX.setZones) HB.TileVFX.setZones(zoneList);
   }
 
   let suppressClickUntil = 0;
@@ -1762,6 +1771,7 @@
   // Engine events
   Engine.on('produce', (ev) => {
     if (ev.layer !== Engine.getState().activeLayer && !isBenchMode) return;
+    if (HB.TileVFX && HB.TileVFX.triggerPulse) HB.TileVFX.triggerPulse(ev.id, ev.kind);
     const isClick = ev.kind === 'click' && !ev.isAuto;
     if (!isClick) flashTile(ev.id);
 
@@ -1776,6 +1786,7 @@
 
   Engine.on('stackUp', (ev) => {
     if (ev.layer === Engine.getState().activeLayer) {
+      if (HB.TileVFX && HB.TileVFX.triggerPulse) HB.TileVFX.triggerPulse(ev.civId, 'stack');
       spawnFloatingText(ev.civId, `叠层 +1 (×${ev.stacks})!`, 'stack', true);
     }
     renderLayerTabs();
