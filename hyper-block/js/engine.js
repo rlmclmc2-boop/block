@@ -1,12 +1,12 @@
 (function (global) {
   'use strict';
   const HB = (global.HB = global.HB || {});
-  const BN = HB.BN;
+  const { BN, Multiverse, WorldAuto, WorldSave } = HB;
   const { BigInt, Math, Number, Object, Float64Array, Map, Set, WeakMap } = global;
 
+  // The v1 storage key also locates saves that WorldSave can migrate.
   const SAVE_KEY = 'hyper_block_save_v1';
   const MAX_OFFLINE_SEC = 7 * 24 * 60 * 60;
-  const OFFLINE_STEP_SEC = 10;
   const UPGRADE_RATIO = 1.16;
   const UPGRADE_LOG10 = Math.log10(UPGRADE_RATIO);
   const MAX_EXACT_UPGRADE_LEVEL = Math.ceil(18 / UPGRADE_LOG10);
@@ -20,241 +20,225 @@
   const PARENT_PER_5_LV_PERCENT = 4;
   const LEVEL_MILESTONES = [10, 25, 50, 100];
   const BUY_AMOUNT_UNLOCK_ERA = { '1': 1, '10': 2, max: 3, milestone: 4 };
+  const FIRST_BLOCK = [null, 'b001', 'b043', 'b067', 'b089'];
+  const FULL_MASK = 1023;
+  const AUTO_INTERVAL = 0.25;
+  const TIME_EPSILON = 1e-9;
+  const ZERO = BN.from(0);
+  const ONE = BN.from(1);
+  const EXPAND_BUDGET = BN.from(0.35);
+  const UPGRADE_BUDGET = BN.from(0.15);
 
-  function createInitialState() {
-    const layers = {};
-    for (const l of HB.LAYERS) {
-      layers[l.id] = {
-        unlocked: l.id === 1,
-        currency: { m: 0, e: 0 },
-        runEarned: { m: 0, e: 0 },
-        totalEarned: { m: 0, e: 0 },
-        collapseCount: 0,
-        ratePerSec: { m: 0, e: 0 }
-      };
-    }
+  let state = Multiverse.createInitialState();
+  let penetration = Multiverse.rebuildPenetration(state);
+  let fingertipCount = 0;
+  let fingertipMult = ONE;
+  let penetrationDirty = false;
+  let globalSolidifyPending = true;
+  let benchmarkBlocks = null;
+  let benchmarkLayerBlocks = null;
+  let historySampleTimer = 0;
+  let eventQueue = null;
+  let suppressEvents = false;
+  let settlementGains = null;
+  let sceneSerial = 0;
 
-    const blocks = {};
-    for (const b of HB.BLOCK_LIST) {
-      blocks[b.id] = {
-        unlocked: b.id === 'b001',
-        count: b.id === 'b001' ? 1 : 0,
-        level: 0,
-        progress: 0
-      };
-    }
-
-    const civBlocks = {};
-    for (const cid of Object.keys(HB.CIV_BLOCKS)) {
-      civBlocks[cid] = {
-        unlocked: false,
-        stacks: 0,
-        techLevel: 0,
-        level: 0,
-        progress: 0,
-        automations: {
-          auto_click: false,
-          auto_upgrade: false,
-          auto_expand: false,
-          auto_unlock: false,
-          hyper_boost: false,
-          auto_loop: false
-        },
-        loopTimer: 0
-      };
-    }
-
-    return {
-      version: 1,
-      saveRev: 0,
-      activeLayer: 1,
-      selectedId: 'b001',
-      buyAmount: 1, // 1, 10, 'max'
-      autoTimer: 0,
-      discovered: { b001: true },
-      layers,
-      blocks,
-      civBlocks,
-      stats: {
-        totalClicks: 0,
-        totalCollapses: 0,
-        playTimeSec: 0
-      },
-      lastSaveTime: Date.now()
-    };
-  }
-
-  let state = createInitialState();
-  const listeners = {
-    produce: [],
-    stackUp: [],
-    collapse: [],
-    unlock: []
-  };
+  let cachedMods = new Map();
+  let cachedTickPlan = new Map();
+  let sceneRevs = new Map();
+  let incomeHistory = new Map();
+  const path = new Array(4);
+  const readySlots = new Array(4);
+  const openedGates = new Set();
+  const listeners = { produce: [], unlock: [], solidify: [], collapse: [], worldChanged: [] };
 
   function on(event, fn) {
-    if (listeners[event]) listeners[event].push(fn);
+    const handlers = Object.hasOwn(listeners, event) ? listeners[event] : null;
+    if (!handlers || typeof fn !== 'function') return;
+    handlers.push(fn);
+    return () => {
+      const index = handlers.indexOf(fn);
+      if (index >= 0) handlers.splice(index, 1);
+    };
   }
 
   function emit(event, payload) {
-    const arr = listeners[event];
-    if (!arr) return;
-    for (let i = 0; i < arr.length; i++) {
-      arr[i](payload);
+    if (suppressEvents || listeners[event].length === 0) return;
+    if (eventQueue) eventQueue.push(event, payload);
+    else for (const fn of listeners[event]) fn(payload);
+  }
+
+  function result(ok, reason = '', worldId = null) {
+    return { ok, reason, worldId };
+  }
+
+  function getState() { return state; }
+  function getWorld(worldId) {
+    return typeof worldId === 'string' && Object.hasOwn(state.worlds, worldId) ? state.worlds[worldId] : null;
+  }
+  function getViewingWorld() { return getWorld(state.viewingWorldId); }
+  function getActiveWorld() { return getWorld(state.runningWorldId); }
+
+  function getLiveChild(parent, slotIdx) {
+    if (!parent?.slots || (parent.slots.solidMask & (1 << slotIdx))) return null;
+    const child = getWorld(parent.slots.liveIds[slotIdx]);
+    return child?.parentId === parent.id && child.slotIdx === slotIdx &&
+      child.layer === parent.layer - 1 ? child : null;
+  }
+
+  function getLayerWorld(layerId) {
+    let world = getWorld(state.rootId);
+    while (world && world.layer > layerId) {
+      const slot = world.slots.liveIds.findIndex(Boolean);
+      world = slot < 0 ? null : getLiveChild(world, slot);
     }
+    return world?.layer === layerId ? world : null;
   }
 
-  function getState() {
-    return state;
+  function resolveWorld(worldId) {
+    return worldId == null ? getViewingWorld()
+      : typeof worldId === 'number' ? getLayerWorld(worldId) : getWorld(worldId);
   }
 
-  let benchmarkBlocks = null;
-  let benchmarkLayerBlocks = null;
+  function getBlockDef(id) { return benchmarkBlocks?.[id] ?? HB.BLOCKS[id]; }
+  function getLayerBlocks(layerId) { return (benchmarkLayerBlocks ?? HB.BLOCKS_BY_LAYER)[layerId] ?? []; }
+  function getLayerDef(layerId) { return HB.LAYERS[layerId - 1]; }
+  function getCivBlockForLayer(layerId) { return HB.CIV_BLOCKS['civ_l' + layerId] ?? null; }
+  function getOriginIdOfLayer(layerId) { return layerId === 1 ? 'b001' : 'civ_l' + (layerId - 1); }
 
-  function getBlockDef(id) {
-    return benchmarkBlocks?.[id] || HB.BLOCKS[id];
+  function isWorldOrigin(id, world) {
+    return !!world?.slots && id === getOriginIdOfLayer(world.layer);
   }
 
-  function getLayerBlocks(layerId) {
-    return (benchmarkLayerBlocks || HB.BLOCKS_BY_LAYER)[layerId] || [];
+  function isNodeUnlocked(id, worldId) {
+    const world = resolveWorld(worldId);
+    return !!(world?.blocks[id]?.unlocked || (isWorldOrigin(id, world) && world.slots.solidMask === FULL_MASK));
   }
 
-  function getLayerDef(layerId) {
-    return HB.LAYERS[layerId - 1];
-  }
-
-  function getCivBlockForLayer(sourceLayerId) {
-    if (sourceLayerId === 1) return HB.CIV_BLOCKS.civ_l1;
-    if (sourceLayerId === 2) return HB.CIV_BLOCKS.civ_l2;
-    if (sourceLayerId === 3) return HB.CIV_BLOCKS.civ_l3;
-    return null;
-  }
-
-  function getOriginIdOfLayer(layerId) {
-    if (layerId === 1) return 'b001';
-    if (layerId === 2) return 'civ_l1';
-    if (layerId === 3) return 'civ_l2';
-    if (layerId === 4) return 'civ_l3';
-    return 'b001';
-  }
-
-  function isNodeUnlocked(id) {
-    if (HB.CIV_BLOCKS[id]) return state.civBlocks[id].unlocked;
-    if (getBlockDef(id)) return state.blocks[id].unlocked;
-    return false;
-  }
-
-  function isBlockVisible(id) {
+  function isBlockVisible(id, worldId) {
+    const world = resolveWorld(worldId);
     const def = getBlockDef(id);
-    if (!def) return false;
-    if (!state.layers[def.layer].unlocked) return false;
-    if (state.blocks[id].unlocked) return true;
-    // Fog of war: visible as locked outline if ALL parents are unlocked (or at least one parent unlocked? Requirement: parent unlocked reveals adjacent locked node)
-    // For single parent, parent unlocked => visible; for convergence nodes (2 parents), either parent unlocked shows it, both unlocked allows unlocking.
-    for (const pid of def.parents) {
-      if (isNodeUnlocked(pid)) return true;
-    }
-    return false;
+    return !!(world && (isWorldOrigin(id, world) || (def?.layer === world.layer &&
+      (world.blocks[id]?.unlocked || def.parents.some(parent => isWorldOrigin(parent, world) ||
+        world.blocks[parent]?.unlocked)))));
   }
 
-  const convergenceBonusesByTier = [];
-
-  function getConvergenceBonuses(layerId, targetState = state) {
-    const civDef = getCivBlockForLayer(layerId);
-    const cState = targetState.civBlocks[civDef?.id];
-    const unlockedTier = cState?.unlocked ? cState.techLevel : 0;
-    if (typeof unlockedTier === 'number' && convergenceBonusesByTier[unlockedTier]) {
-      return convergenceBonusesByTier[unlockedTier];
-    }
-    const tier = Math.min(10, Math.max(0, Number(unlockedTier) || 0));
-    if (convergenceBonusesByTier[tier]) return convergenceBonusesByTier[tier];
-    const base = {
-      tier,
-      freeLevel: 0,
-      freeCount: 0,
-      upgradeCostMult: 1,
-      blockCostMult: 1,
-      chainMult: 1,
-      speedMult: 1
-    };
-    if (tier >= 1) { base.freeLevel = 5; }
-    if (tier >= 2) { base.upgradeCostMult = 0.75; base.speedMult *= 1.12; }
-    if (tier >= 3) { base.freeLevel = 10; }
-    if (tier >= 4) { base.freeCount = 1; }
-    if (tier >= 5) { base.blockCostMult = 0.75; base.speedMult *= 1.15; }
-    if (tier >= 6) { base.freeLevel = 18; base.chainMult = 1.5; }
-    if (tier >= 7) { base.freeLevel = 25; }
-    if (tier >= 8) {
-      base.freeCount = 2;
-      base.upgradeCostMult = 0.55;
-      base.blockCostMult = 0.55;
-      base.speedMult *= 1.35;
-    }
-    if (tier >= 9) {
-      base.freeLevel = 35;
-      base.chainMult = 2.0;
-      base.speedMult *= 1.25;
-    }
-    return convergenceBonusesByTier[tier] = Object.freeze(base);
+  function canReachLockedBlock(block, worldId) {
+    const def = typeof block === 'string' ? getBlockDef(block) : block;
+    const world = resolveWorld(worldId);
+    if (!world || def?.layer !== world.layer || world.blocks[def.id]?.unlocked || !world.blocks[def.id]) return false;
+    if (def.id === FIRST_BLOCK[world.layer] && world.layer > 1 && world.slots.solidMask !== FULL_MASK) return false;
+    return def.parents.every(parent => world.blocks[parent]?.unlocked ||
+      (isWorldOrigin(parent, world) && world.slots.solidMask === FULL_MASK));
   }
 
-  function getEffectiveBlockStats(id) {
-    const def = getBlockDef(id);
-    const bState = state.blocks[id];
-    if (!def || !bState || !bState.unlocked) {
-      return { count: 0, level: 0, freeCount: 0, freeLevel: 0, effCount: 0, effLevel: 0 };
+  function canUnlockBlock(id, worldId) {
+    return canReachLockedBlock(id, worldId) &&
+      BN.gte(resolveWorld(worldId).currency, getBlockUnlockCost(id, worldId));
+  }
+
+  function applyAutoProfile(world) {
+    const profile = WorldAuto.computeAutoProfile(world, getWorld(world.parentId), state);
+    world.auto.stage = Math.max(world.auto.stage, profile.stage);
+    for (const key of Object.keys(profile.grants)) {
+      // WorldSave preserves the automation entitlements from migrated saves.
+      world.auto.grants[key] ||= profile.grants[key];
     }
-    const conv = getConvergenceBonuses(def.layer);
-    const freeCount = id === 'b001' ? 0 : conv.freeCount;
-    const freeLevel = conv.freeLevel;
+    if (world.auto.grants.hyper_boost && !profile.grants.hyper_boost && profile.stage === 0) {
+      profile.speedBoostMult *= 2;
+    }
+    return profile;
+  }
+
+  function buildMods(world, profile) {
+    let auraAdd = 0;
+    let speedAdd = 0;
+    let totalMilestones = 0;
+    for (const def of getLayerBlocks(world.layer)) {
+      const block = world.blocks[def.id];
+      if (!block?.unlocked || block.count <= 0) continue;
+      const count = block.count + (def.id === 'b001' ? 0 : profile.freeCount);
+      totalMilestones += getBlockMilestoneCount(block, count, block.level + profile.freeLevel);
+      if (def.trait?.type === 'global_mult') auraAdd += getAuraContribution(def.trait, count);
+      if (def.trait?.type === 'global_speed') speedAdd += getAuraContribution(def.trait, count);
+    }
+
+    const auraMult = BN.from(1 + auraAdd);
+    const msLayerMult = BN.from((100 + totalMilestones * MS_LAYER_BONUS_PERCENT) / 100);
+    const localProdMult = BN.mul(auraMult, msLayerMult);
     return {
-      count: bState.count,
-      level: bState.level,
-      freeCount,
-      freeLevel,
-      effCount: bState.count + freeCount,
-      effLevel: bState.level + freeLevel
+      profile, auraMult, msLayerMult, localProdMult, totalMilestones,
+      speedMult: Math.min(3, 1 + speedAdd) * profile.speedBoostMult,
+      penRev: -1, fingertipCount: -1, externalMult: ONE, prodMult: localProdMult
     };
   }
 
-  function getBlockUnlockCost(id) {
-    const def = getBlockDef(id);
-    if (!def) return BN.from(0);
-    const conv = getConvergenceBonuses(def.layer);
-    const raw = BN.from(def.baseCost);
-    if (conv.blockCostMult >= 1) return raw;
-    return BN.ceil(BN.mul(raw, BN.from(conv.blockCostMult)));
-  }
-
-  function canUnlockBlock(id) {
-    const def = getBlockDef(id);
-    if (!def) return false;
-    return canReachLockedBlock(def) && BN.gte(state.layers[def.layer].currency, getBlockUnlockCost(id));
-  }
-
-  function canReachLockedBlock(def) {
-    if (state.blocks[def.id].unlocked) return false;
-    if (!state.layers[def.layer].unlocked) return false;
-    for (const pid of def.parents) {
-      if (!isNodeUnlocked(pid)) return false;
-      // Blocks attached directly to a compressed civilization block require completing all 10 convergence techs first
-      if (HB.CIV_BLOCKS[pid] && state.civBlocks[pid].techLevel < 10) {
-        return false;
+  function refreshExternalMods(world, mods) {
+    const boost = world.layer === 1 ? fingertipCount : 0;
+    if (mods.penRev !== penetration.rev || mods.fingertipCount !== boost) {
+      mods.penRev = penetration.rev;
+      const multiplier = penetration.multByLayer[world.layer - 1];
+      if (mods.fingertipCount !== boost || mods.penMult !== multiplier) {
+        mods.fingertipCount = boost;
+        mods.penMult = multiplier;
+        mods.externalMult = boost ? fingertipMult : multiplier === 1 ? ONE : BN.from(multiplier);
+        mods.prodMult = BN.mul(mods.localProdMult, mods.externalMult);
       }
     }
-    return true;
+    return mods;
   }
 
-  function getExpandCost(id) {
+  function getMods(world) {
+    let mods = cachedMods.get(world.id);
+    if (!mods) {
+      mods = buildMods(world, applyAutoProfile(world));
+      cachedMods.set(world.id, mods);
+    }
+    return refreshExternalMods(world, mods);
+  }
+
+  function getLayerModifiers(worldId) {
+    const world = resolveWorld(worldId);
+    return world ? getMods(world) : null;
+  }
+
+  function invalidateWorld(worldId) {
+    cachedMods.delete(worldId);
+    cachedTickPlan.delete(worldId);
+  }
+
+  function getEffectiveBlockStats(id, worldId) {
+    const world = resolveWorld(worldId);
+    return effectiveStats(world?.blocks[id], id, world ? getMods(world).profile : null);
+  }
+
+  function effectiveStats(block, id, profile) {
+    if (!block?.unlocked) return { count: 0, level: 0, freeCount: 0, freeLevel: 0, effCount: 0, effLevel: 0 };
+    const freeCount = id === 'b001' ? 0 : profile.freeCount;
+    const { count, level } = block;
+    return { count, level, freeCount, freeLevel: profile.freeLevel,
+      effCount: count + freeCount, effLevel: level + profile.freeLevel };
+  }
+
+  function getConstructionCost(def, count, discount) {
+    const base = BN.from(def.baseCost);
+    const raw = count === 0 ? base : BN.mul(base, BN.pow(EXPAND_RATIO, count));
+    return discount >= 1 ? raw : BN.ceil(BN.mul(raw, BN.from(discount)));
+  }
+
+  function getBlockUnlockCost(id, worldId) {
     const def = getBlockDef(id);
-    const bState = state.blocks[id];
-    if (!def || !bState) return BN.from(0);
-    // First unlock = discounted baseCost; count k -> k+1 = discounted baseCost * EXPAND_RATIO^k
-    if (bState.count === 0) return getBlockUnlockCost(id);
-    const conv = getConvergenceBonuses(def.layer);
-    const raw = BN.mul(BN.from(def.baseCost), BN.pow(EXPAND_RATIO, bState.count));
-    if (conv.blockCostMult >= 1) return raw;
-    return BN.ceil(BN.mul(raw, BN.from(conv.blockCostMult)));
+    const world = resolveWorld(worldId);
+    if (!world || def?.layer !== world.layer) return ZERO;
+    return getConstructionCost(def, 0, getMods(world).profile.costDiscountMult);
+  }
+
+  function getExpandCost(id, worldId) {
+    const def = getBlockDef(id);
+    const world = resolveWorld(worldId);
+    const block = world?.blocks[id];
+    if (!def || !block) return ZERO;
+    return getConstructionCost(def, block.count, getMods(world).profile.costDiscountMult);
   }
 
   function getSingleUpgradeCost(base, level) {
@@ -296,91 +280,38 @@
     return { count, cost, affordable: !!budget };
   }
 
-  function isEraEverUnlocked(eraId, targetState = state) {
-    if (eraId <= 1) return true;
-    if (targetState.layers[2]?.unlocked && eraId <= 4) return true;
-    for (let i = 0; i < HB.BLOCK_LIST.length; i++) {
-      const b = HB.BLOCK_LIST[i];
-      if (b.era >= eraId && (targetState.discovered[b.id] === true || targetState.blocks[b.id]?.unlocked === true)) {
-        return true;
-      }
-    }
-    return false;
+  function isBuyAmountUnlocked(amount) {
+    const era = BUY_AMOUNT_UNLOCK_ERA[String(amount)];
+    if (!era) return false;
+    if (era === 1 || state.createdByLayer[1] > 0) return true;
+    return HB.BLOCK_LIST.some(def => def.era >= era && state.discovered[def.id] === true);
   }
 
-  function isBuyAmountUnlocked(amount, targetState = state) {
-    const key = String(amount);
-    const reqEra = BUY_AMOUNT_UNLOCK_ERA[key];
-    if (!reqEra) return false;
-    return isEraEverUnlocked(reqEra, targetState);
+  function getNextLevelMilestone(id, worldId) {
+    const world = resolveWorld(worldId);
+    const block = world?.blocks[id];
+    if (!block) return null;
+    const level = block.level + getMods(world).profile.freeLevel;
+    return LEVEL_MILESTONES.find(milestone => milestone > level) ?? null;
   }
 
-  function getBlockEffectiveLevel(id) {
+  function getUpgradeCost(id, amount, worldId) {
     const def = getBlockDef(id);
-    if (!def) return 0;
-    const bState = state.blocks[id];
-    if (bState && bState.unlocked) {
-      return getEffectiveBlockStats(id).effLevel;
+    const world = resolveWorld(worldId);
+    const block = world?.blocks[id];
+    if (!def || !block || block.level === Number.MAX_SAFE_INTEGER) {
+      return { count: 0, cost: ZERO, affordable: false };
     }
-    const conv = getConvergenceBonuses(def.layer);
-    return (bState ? bState.level : 0) + conv.freeLevel;
-  }
-
-  function getNextLevelMilestone(id) {
-    if (HB.CIV_BLOCKS[id]) return null;
-    const def = getBlockDef(id);
-    if (!def) return null;
-    const effLevel = getBlockEffectiveLevel(id);
-    for (let i = 0; i < LEVEL_MILESTONES.length; i++) {
-      if (LEVEL_MILESTONES[i] > effLevel) return LEVEL_MILESTONES[i];
-    }
-    return null;
-  }
-
-  function getUpgradeCost(id, amount) {
-    let base, level, layerId;
-    if (HB.CIV_BLOCKS[id]) {
-      base = HB.CIV_BLOCKS[id].upgradeBase;
-      level = state.civBlocks[id].level;
-      layerId = HB.CIV_BLOCKS[id].layer;
-    } else {
-      const def = getBlockDef(id);
-      if (!def) return { count: 0, cost: BN.from(0), affordable: false };
-      const conv = getConvergenceBonuses(def.layer);
-      base = Math.max(1, Math.round(def.upgradeBase * conv.upgradeCostMult));
-      level = state.blocks[id].level;
-      layerId = def.layer;
-    }
-
-    const cur = state.layers[layerId].currency;
-    const limit = Math.min(MAX_UPGRADES, Number.MAX_SAFE_INTEGER - level);
-    if (limit === 0) return { count: 0, cost: BN.from(0), affordable: false };
-
-    if (amount === 'max') {
-      return getGeometricUpgradeCost(base, level, limit, cur);
-    }
-
-    if (amount === 'milestone') {
-      const targetLevel = getNextLevelMilestone(id);
-      if (targetLevel != null) {
-        const effLevel = getBlockEffectiveLevel(id);
-        const needed = Math.max(1, targetLevel - effLevel);
-        const n = Math.min(limit, needed);
-        const quote = getGeometricUpgradeCost(base, level, n);
-        quote.affordable = BN.gte(cur, quote.cost);
-        quote.targetLevel = targetLevel;
-        return quote;
-      }
-      const n = Math.min(limit, 1);
-      const quote = getGeometricUpgradeCost(base, level, n);
-      quote.affordable = BN.gte(cur, quote.cost);
-      quote.targetLevel = null;
-      return quote;
-    }
-
-    const n = Math.min(limit, Math.max(1, Math.floor(Number(amount) || 1)));
-    const quote = getGeometricUpgradeCost(base, level, n);
-    quote.affordable = BN.gte(cur, quote.cost);
+    const { freeLevel, costDiscountMult } = getMods(world).profile;
+    const base = Math.max(1, Math.round(def.upgradeBase * costDiscountMult));
+    const limit = Math.min(MAX_UPGRADES, Number.MAX_SAFE_INTEGER - block.level);
+    if (amount === 'max') return getGeometricUpgradeCost(base, block.level, limit, world.currency);
+    const targetLevel = amount === 'milestone' ? getNextLevelMilestone(id, world.id) : null;
+    const count = targetLevel == null ? Math.max(1, Math.floor(Number(amount) || 1))
+      : targetLevel - block.level - freeLevel;
+    const quote = getGeometricUpgradeCost(base, block.level, Math.min(count, limit));
+    quote.affordable = BN.gte(world.currency, quote.cost);
+    if (amount === 'milestone') quote.targetLevel = targetLevel;
     return quote;
   }
 
@@ -409,213 +340,37 @@
     return countPercent * levelMultiplier / 100;
   }
 
-  function getParentChainBonus(id) {
-    return getParentChainBonusPercent(getBlockDef(id)) / 100;
+  function getChainEdgePercent(sourceId, targetId, worldId) {
+    const target = getBlockDef(targetId);
+    if (!target?.parents.includes(sourceId)) return 0;
+    const { effCount, effLevel } = getEffectiveBlockStats(sourceId, worldId);
+    return Math.max(0, effCount - 1) * PARENT_PER_COUNT_PERCENT +
+      Math.floor(effLevel / 5) * PARENT_PER_5_LV_PERCENT;
   }
 
-  function getParentChainBonusPercent(def) {
-    if (!def || !def.parents || def.parents.length === 0) return 0;
-    const conv = getConvergenceBonuses(def.layer);
+  function getParentChainBonusPercent(def, world, profile) {
     let bonus = 0;
-    for (let i = 0; i < def.parents.length; i++) {
-      const pid = def.parents[i];
-      if (HB.CIV_BLOCKS[pid]) continue;
-      const ps = state.blocks[pid];
-      if (ps && ps.unlocked && ps.count > 0) {
-        const parentLayer = getBlockDef(pid).layer;
-        const parentConv = parentLayer === def.layer ? conv : getConvergenceBonuses(parentLayer);
-        const count = ps.count + (pid === 'b001' ? 0 : parentConv.freeCount);
-        const level = ps.level + parentConv.freeLevel;
-        bonus += Math.max(0, count - 1) * PARENT_PER_COUNT_PERCENT +
-          Math.floor(level / 5) * PARENT_PER_5_LV_PERCENT;
-      }
+    for (const parentId of def.parents) {
+      const parent = world.blocks[parentId];
+      if (!parent?.unlocked || parent.count <= 0) continue;
+      const count = parent.count + (parentId === 'b001' ? 0 : profile.freeCount);
+      bonus += Math.max(0, count - 1) * PARENT_PER_COUNT_PERCENT +
+        Math.floor((parent.level + profile.freeLevel) / 5) * PARENT_PER_5_LV_PERCENT;
     }
-    return bonus * conv.chainMult;
-  }
-
-  // Compressed Civilization Block boost (only gentle scaling from post-convergence level upgrades, NO crude tier table)
-  function getCompressedBoost(layerId, targetState = state) {
-    const civDef = getCivBlockForLayer(layerId);
-    if (!civDef) return BN.from(1);
-    const cState = targetState.civBlocks[civDef.id];
-    if (!cState || !cState.unlocked || cState.stacks <= 0) return BN.from(1);
-    if (cState.level > 0) {
-      return BN.from(1 + 0.15 * cState.level);
-    }
-    return BN.from(1);
-  }
-
-  function getConvergenceTechList(civId) {
-    return (HB.CONVERGENCE_TECHS && HB.CONVERGENCE_TECHS[civId]) || [];
-  }
-
-  function formatConvSummary(bonuses) {
-    const parts = [];
-    if (bonuses.freeLevel > 0) parts.push(`免费 Lv.+${bonuses.freeLevel}`);
-    if (bonuses.freeCount > 0) parts.push(`免费扩建 +${bonuses.freeCount}`);
-    if (bonuses.upgradeCostMult < 1) parts.push(`升级 -${Math.round((1 - bonuses.upgradeCostMult) * 100)}%`);
-    if (bonuses.blockCostMult < 1) parts.push(`建造 -${Math.round((1 - bonuses.blockCostMult) * 100)}%`);
-    if (bonuses.chainMult > 1) parts.push(`产业链 ×${bonuses.chainMult}`);
-    if (bonuses.speedMult > 1) parts.push(`速度 ×${bonuses.speedMult.toFixed(2)}`);
-    return parts.length > 0 ? parts.join(' · ') : '尚未点亮收敛科技';
-  }
-
-  function getIterTechPreview(civId) {
-    const cDef = HB.CIV_BLOCKS[civId];
-    const cState = state.civBlocks[civId];
-    const list = getConvergenceTechList(civId);
-    if (!cDef || !cState) return null;
-    const lv = Math.min(10, Math.max(0, cState.techLevel || 0));
-    const bonuses = getConvergenceBonuses(cDef.sourceLayer);
-    const nextTech = lv < 10 ? list[lv] : null;
-    return {
-      level: lv,
-      maxLevel: 10,
-      nextName: nextTech ? nextTech.name : '已全部收敛',
-      nextDesc: nextTech ? nextTech.desc : '已达成全自动收敛，每次循环自动产出货币并解锁后续方块。',
-      bonuses,
-      summary: formatConvSummary(bonuses),
-      cost: 1
-    };
-  }
-
-  function canBuyConvergenceTech(civId) {
-    const cDef = HB.CIV_BLOCKS[civId];
-    const cState = state.civBlocks[civId];
-    if (!cDef || !cState || !cState.unlocked) return { ok: false, reason: '未解锁' };
-    if (cState.techLevel >= 10) return { ok: false, reason: '已满级' };
-    if (!BN.gte(state.layers[cDef.layer].currency, BN.from(1))) {
-      return { ok: false, reason: '货币不足' };
-    }
-    return { ok: true, reason: '' };
-  }
-
-  function buyConvergenceTech(civId) {
-    const check = canBuyConvergenceTech(civId);
-    if (!check.ok) return false;
-    const cDef = HB.CIV_BLOCKS[civId];
-    const cState = state.civBlocks[civId];
-    const list = getConvergenceTechList(civId);
-    const tech = list[cState.techLevel];
-
-    state.layers[cDef.layer].currency = BN.sub(state.layers[cDef.layer].currency, BN.from(1));
-    cState.techLevel += 1;
-    if (tech && tech.grantAuto) {
-      cState.automations[tech.grantAuto] = true;
-    }
-    invalidateMods(cDef.sourceLayer);
-    invalidateMods(cDef.layer);
-
-    if (cState.techLevel === 10) {
-      emit('unlock', { id: civId, layer: cDef.layer });
-    }
-    return true;
-  }
-
-  let cachedMods = { 1: null, 2: null, 3: null, 4: null };
-  let cachedTickPlan = { 1: null, 2: null, 3: null, 4: null };
-
-  function invalidateMods(layerId) {
-    if (layerId) {
-      cachedMods[layerId] = null;
-      cachedTickPlan[layerId] = null;
-      if (layerId === 4) {
-        cachedMods[1] = null; // b107 boosts layer 1
-        cachedTickPlan[1] = null;
-      }
-    } else {
-      cachedMods[1] = cachedMods[2] = cachedMods[3] = cachedMods[4] = null;
-      cachedTickPlan[1] = cachedTickPlan[2] = cachedTickPlan[3] = cachedTickPlan[4] = null;
-    }
-  }
-
-  function getLayerModifiers(layerId, targetState = state) {
-    const active = targetState === state;
-    if (active && cachedMods[layerId]) return cachedMods[layerId];
-    if (active) cachedTickPlan[layerId] = null;
-
-    let externalMult = getCompressedBoost(layerId, targetState);
-
-    // Capstone b107 ("原初指尖") in Layer 4 boosts Layer 1 too
-    if (layerId === 1 && targetState.blocks.b107?.unlocked) {
-      externalMult = BN.mul(externalMult, BN.pow(10, Math.min(targetState.blocks.b107.count, 20)));
-    }
-
-    let auraAdd = 0;
-    let speedAdd = 0;
-    let totalMilestones = 0;
-    const conv = getConvergenceBonuses(layerId, targetState);
-    const list = getLayerBlocks(layerId);
-    for (let i = 0; i < list.length; i++) {
-      const def = list[i];
-      const bState = targetState.blocks[def.id];
-      if (!bState.unlocked || bState.count <= 0) continue;
-      const effCount = bState.count + (def.id === 'b001' ? 0 : conv.freeCount);
-      totalMilestones += getBlockMilestoneCount(bState, effCount, bState.level + conv.freeLevel);
-      if (!def.trait) continue;
-      const t = def.trait;
-      if (t.type === 'global_mult') {
-        const w = t.mode === 'mul' ? (t.val - 1) : t.val;
-        auraAdd += w * (1 + 0.5 * Math.log2(effCount));
-      } else if (t.type === 'global_speed') {
-        speedAdd += t.val * (1 + 0.45 * Math.log2(effCount));
-      }
-    }
-
-    // Bounded additive aura pool + milestone foundation multiplier
-    const auraMult = BN.from(1 + auraAdd);
-    const msLayerMult = BN.from((100 + totalMilestones * MS_LAYER_BONUS_PERCENT) / 100);
-    const internalMult = BN.mul(auraMult, msLayerMult);
-
-    const internalSpeed = Math.min(3.0, 1 + speedAdd);
-    const speedMult = Math.min(40, internalSpeed * conv.speedMult);
-
-    const prodMult = BN.mul(externalMult, internalMult);
-    const res = { prodMult, speedMult, auraMult, msLayerMult, totalMilestones, yields: Object.create(null) };
-    if (active) cachedMods[layerId] = res;
-    return res;
-  }
-
-  function getCachedMods(layerId) {
-    return cachedMods[layerId] || getLayerModifiers(layerId);
+    return bonus;
   }
 
   const blockYieldInputs = new WeakMap();
 
-  function getBlockYield(id, mods) {
-    if (HB.CIV_BLOCKS[id]) {
-      const cDef = HB.CIV_BLOCKS[id];
-      const cState = state.civBlocks[id];
-      if (!cState.unlocked || cState.techLevel < 10) {
-        return { click: BN.from(0), auto: BN.from(0) };
-      }
-      const lMods = mods || getLayerModifiers(cDef.layer);
-      // Scales gently after convergence (post techLevel 10)
-      const postStacks = Math.max(1, cState.stacks - 9);
-      const stackFactor = BN.from(1 + (postStacks - 1) * 0.25);
-      const lvFactor = BN.from(1 + cState.level * 0.5);
-      const click = BN.mul(BN.mul(BN.from(cDef.baseClick + cState.level), stackFactor), lMods.prodMult);
-      const auto = BN.mul(BN.mul(BN.mul(BN.from(cDef.baseAuto), stackFactor), lvFactor), lMods.prodMult);
-      return { click, auto };
-    }
-
-    const def = getBlockDef(id);
-    const bState = state.blocks[id];
-    if (!def || !bState || !bState.unlocked || bState.count <= 0) return BN.from(0);
-
-    const lMods = mods || getLayerModifiers(def.layer);
-    const plan = cachedTickPlan[def.layer];
-    if (plan && lMods === plan.mods && plan.yieldById[id]) {
-      return plan.yieldById[id];
-    }
-    const eff = getEffectiveBlockStats(id);
-    const parentBonus = getParentChainBonusPercent(def);
-    const synergy = def.trait?.type === 'synergy' && state.blocks[def.trait.target]?.unlocked
-      ? def.trait.perCount * getEffectiveBlockStats(def.trait.target).effCount : 0;
-    const cached = lMods.yields?.[id];
-    if (cached && cached.level === eff.effLevel && cached.count === eff.effCount &&
-        cached.parentBonus === parentBonus && cached.synergy === synergy) return cached.total;
-
+  function getLocalBlockYield(def, world, mods) {
+    const id = def.id;
+    const bState = world.blocks[id];
+    if (!bState?.unlocked || bState.count <= 0) return ZERO;
+    const { profile } = mods;
+    const eff = effectiveStats(bState, id, profile);
+    const parentBonus = getParentChainBonusPercent(def, world, profile);
+    const synergy = def.trait?.type === 'synergy'
+      ? def.trait.perCount * effectiveStats(world.blocks[def.trait.target], def.trait.target, profile).effCount : 0;
     const milestone = getMilestoneMultiplier(bState, eff.effCount, eff.effLevel);
     const nativeCountYield = (def.baseYield + def.upgradeDelta * eff.effLevel) * eff.effCount;
     const nativeBase = nativeCountYield * milestone;
@@ -647,38 +402,40 @@
     }
     if (synergy > 0) total = BN.mul(total, BN.from(1 + synergy));
     if (!exactBase) total = BN.mul(total, BN.from(milestone));
-    total = BN.mul(total, lMods.prodMult);
-    if (lMods.yields) lMods.yields[id] = { level: eff.effLevel, count: eff.effCount, parentBonus, synergy, total };
+    total = BN.mul(total, mods.localProdMult);
     return total;
   }
 
-  function getBlockCycle(id, mods) {
-    if (HB.CIV_BLOCKS[id]) {
-      const cDef = HB.CIV_BLOCKS[id];
-      const lMods = mods || getLayerModifiers(cDef.layer);
-      return Math.max(0.35, cDef.cycle / lMods.speedMult);
-    }
+  function getBlockYield(id, mods, worldId) {
+    const world = resolveWorld(worldId);
+    if (!world) return ZERO;
+    if (isWorldOrigin(id, world)) return { click: ZERO, auto: getDirectRate(world) };
     const def = getBlockDef(id);
-    if (!def || def.cycle <= 0) return 0;
-    const lMods = mods || getLayerModifiers(def.layer);
-    return Math.max(0.25, def.cycle / lMods.speedMult);
+    if (def?.layer !== world.layer || !world.blocks[id]?.unlocked) return ZERO;
+    const plan = getTickPlan(world);
+    if (!mods || mods === plan.mods) return plan.effectiveYieldById[id] ?? ZERO;
+    const local = getLocalBlockYield(def, world, mods);
+    return BN.mul(local, mods.externalMult ?? ONE);
+  }
+
+  function getBlockCycle(id, mods, worldId) {
+    const world = resolveWorld(worldId);
+    const def = getBlockDef(id);
+    if (!world || def?.layer !== world.layer || !(def.cycle > 0)) return 0;
+    return Math.max(0.25, def.cycle / (mods ?? getMods(world)).speedMult);
   }
 
   function getDiscoveredCount() {
-    let count = 0;
-    for (const b of HB.BLOCK_LIST) {
-      if (state.discovered[b.id]) count++;
-    }
-    return count;
+    return HB.BLOCK_LIST.reduce((count, def) => count + Number(!!state.discovered[def.id]), 0);
   }
 
-  function addCurrency(layerId, amount) {
+  function addCurrency(world, amount) {
     if (BN.isZero(amount)) return;
-    const l = state.layers[layerId];
-    const { currency, runEarned, totalEarned } = l;
-    l.currency = BN.add(currency, amount);
-    l.runEarned = runEarned === currency ? l.currency : BN.add(runEarned, amount);
-    l.totalEarned = totalEarned === runEarned ? l.runEarned : BN.add(totalEarned, amount);
+    if (settlementGains) settlementGains[world.layer] = BN.add(settlementGains[world.layer], amount);
+    const { currency, runEarned, totalEarned } = world;
+    world.currency = BN.add(currency, amount);
+    world.runEarned = runEarned === currency ? world.currency : BN.add(runEarned, amount);
+    world.totalEarned = totalEarned === runEarned ? world.runEarned : BN.add(totalEarned, amount);
   }
 
   function addCounter(value, amount) {
@@ -686,865 +443,15 @@
   }
 
   function getExpectedTraitMult(trait) {
-    if (!trait) return 1;
-    if (trait.type === 'crit') {
-      return 1 + trait.chance * (trait.mult - 1);
-    }
-    if (trait.type === 'surge') {
-      const denom = Math.max(0.1, 1 - trait.chance * (trait.refund || 0));
-      return (1 + trait.chance * (trait.mult - 1)) / denom;
+    if (trait?.type === 'crit') return 1 + trait.chance * (trait.mult - 1);
+    if (trait?.type === 'surge') {
+      return (1 + trait.chance * (trait.mult - 1)) / Math.max(0.1, 1 - trait.chance * (trait.refund || 0));
     }
     return 1;
   }
 
-  function clickBlock(id, isAuto, times, opts) {
-    const count = Math.max(1, addCounter(0, Math.floor(Number(times) || 1)));
-    const offline = !!(opts && opts.offline);
-
-    if (HB.CIV_BLOCKS[id]) {
-      const cDef = HB.CIV_BLOCKS[id];
-      const cState = state.civBlocks[id];
-      if (!cState.unlocked || cState.techLevel < 10) return;
-      const y = BN.mul(getBlockYield(id).click, BN.from(count));
-      addCurrency(cDef.layer, y);
-      if (!isAuto) state.stats.totalClicks = addCounter(state.stats.totalClicks, count);
-      if (!offline) {
-        emit('produce', { id, layer: cDef.layer, amount: y, kind: 'click', isAuto: !!isAuto });
-      }
-      return;
-    }
-
-    const def = getBlockDef(id);
-    if (!def || id !== 'b001') return;
-    const y = BN.mul(getBlockYield(id), BN.from(count));
-    addCurrency(def.layer, y);
-    if (!isAuto) state.stats.totalClicks = addCounter(state.stats.totalClicks, count);
-
-    // Clicker trait accelerates adjacent unlocked blocks by 0.2s per click
-    if (def.trait && def.trait.type === 'clicker') {
-      const children = HB.CHILDREN[id] || [];
-      for (const cid of children) {
-        const cState = state.blocks[cid];
-        if (cState && cState.unlocked) {
-          const cyc = getBlockCycle(cid);
-          if (cyc > 0) {
-            const child = getBlockDef(cid);
-            const accelProgress = def.trait.accelSec * count / cyc;
-            const baseY = getBlockYield(cid);
-            if (offline && child.trait?.type === 'surge') {
-              advanceSurge({ def: child, bState: cState, cyc, baseY }, 0, count);
-            } else {
-              advanceBlockProduction({ def: child, bState: cState, cyc, baseY }, accelProgress, offline);
-            }
-          }
-        }
-      }
-    }
-
-    if (!offline) {
-      emit('produce', { id, layer: def.layer, amount: y, kind: 'click', isAuto: !!isAuto });
-    }
-  }
-
-  function unlockOrExpandBlock(id, opts) {
-    const def = getBlockDef(id);
-    if (!def) return false;
-    const bState = state.blocks[id];
-    const offline = !!(opts && opts.offline);
-    if (!bState.unlocked) {
-      if (!canUnlockBlock(id)) return false;
-      const cost = getBlockUnlockCost(id);
-      state.layers[def.layer].currency = BN.sub(state.layers[def.layer].currency, cost);
-      bState.unlocked = true;
-      bState.count = 1;
-      bState.progress = 0;
-      state.discovered[id] = true;
-      invalidateMods(def.layer);
-      if (!offline) {
-        emit('unlock', { id, layer: def.layer });
-      }
-      return true;
-    }
-
-    if (id === 'b001' || bState.count >= Number.MAX_SAFE_INTEGER) return false;
-
-    // Expand existing block (cost * 10)
-    const cost = getExpandCost(id);
-    if (!BN.gte(state.layers[def.layer].currency, cost)) return false;
-    state.layers[def.layer].currency = BN.sub(state.layers[def.layer].currency, cost);
-    bState.count += 1;
-    invalidateMods(def.layer);
-    return true;
-  }
-
-  function upgradeBlock(id, amountOverride) {
-    const amt = amountOverride != null ? amountOverride : state.buyAmount;
-    const info = getUpgradeCost(id, amt);
-    if (!info.affordable || info.count <= 0) return false;
-
-    if (HB.CIV_BLOCKS[id]) {
-      const cDef = HB.CIV_BLOCKS[id];
-      const cState = state.civBlocks[id];
-      if (!cState.unlocked) return false;
-      state.layers[cDef.layer].currency = BN.sub(state.layers[cDef.layer].currency, info.cost);
-      cState.level += info.count;
-      invalidateMods(cDef.sourceLayer);
-      invalidateMods(cDef.layer);
-      return true;
-    }
-
-    const def = getBlockDef(id);
-    const bState = state.blocks[id];
-    if (!def || !bState.unlocked) return false;
-    applyBlockUpgrade(def, info.cost, info.count);
-    return true;
-  }
-
-  function applyBlockUpgrade(def, cost, count) {
-    const layerId = def.layer;
-    state.layers[layerId].currency = BN.sub(state.layers[layerId].currency, cost);
-    const block = state.blocks[def.id];
-    const previousLevel = block.level;
-    block.level += count;
-    if (cachedMods[layerId]) {
-      const { freeLevel } = getConvergenceBonuses(layerId);
-      const before = previousLevel + freeLevel;
-      const after = block.level + freeLevel;
-      for (const milestone of LEVEL_MILESTONES) {
-        if (before < milestone && after >= milestone) {
-          invalidateMods(layerId);
-          return;
-        }
-      }
-      invalidateBlockYield(def);
-      if (Math.floor(before / 5) !== Math.floor(after / 5)) {
-        for (const id of HB.CHILDREN[def.id]) invalidateBlockYield(getBlockDef(id));
-      }
-    }
-  }
-
-  function invalidateBlockYield(def) {
-    const plan = cachedTickPlan[def.layer];
-    if (!plan?.yieldById[def.id]) return;
-    delete plan.yieldById[def.id];
-    plan.dirtyYields.add(def.id);
-    plan.rateById = null;
-    plan.totalRate = null;
-  }
-
-  function canCollapse(layerId) {
-    const lDef = getLayerDef(layerId);
-    if (!lDef || !lDef.collapseTarget) return false;
-    const lState = state.layers[layerId];
-    if (!lState.unlocked) return false;
-    const capState = state.blocks[lDef.capstoneId];
-    if (!capState || !capState.unlocked) return false;
-    return BN.gte(lState.runEarned, BN.from(lDef.collapseTarget));
-  }
-
-  function getCollapseProgress(layerId) {
-    const lDef = getLayerDef(layerId);
-    if (!lDef || !lDef.collapseTarget) return 1;
-    const lState = state.layers[layerId];
-    const targetLog = BN.log10(BN.from(lDef.collapseTarget));
-    const curLog = BN.isZero(lState.runEarned) ? 0 : Math.max(0, BN.log10(lState.runEarned));
-    return Math.max(0, Math.min(1, curLog / targetLog));
-  }
-
-  function doCollapse(layerId, options) {
-    const opts = options || {};
-    if (!opts.force && !canCollapse(layerId)) return false;
-    const lDef = getLayerDef(layerId);
-    const nextLayerId = layerId + 1;
-    const civDef = getCivBlockForLayer(layerId);
-    if (!lDef || !civDef || !state.layers[nextLayerId]) return false;
-
-    const cState = state.civBlocks[civDef.id];
-    const firstCollapse = !cState.unlocked;
-
-    // Reset lower layer blocks & run currency
-    state.layers[layerId].currency = { m: 0, e: 0 };
-    state.layers[layerId].runEarned = { m: 0, e: 0 };
-    state.layers[layerId].collapseCount = addCounter(state.layers[layerId].collapseCount, 1);
-
-    const originId = getOriginIdOfLayer(layerId);
-    for (const b of getLayerBlocks(layerId)) {
-      if (b.layer !== layerId) continue;
-      state.blocks[b.id] = {
-        unlocked: b.id === originId,
-        count: b.id === originId ? 1 : 0,
-        level: 0,
-        progress: 0
-      };
-    }
-
-    // Unlock upper layer & increment stacks; every collapse grants exact +1 upper currency
-    state.layers[nextLayerId].unlocked = true;
-    cState.unlocked = true;
-    cState.stacks = addCounter(cState.stacks, 1);
-    state.stats.totalCollapses = addCounter(state.stats.totalCollapses, 1);
-
-    addCurrency(nextLayerId, BN.from(1));
-    if (firstCollapse && !opts.silent) {
-      state.activeLayer = nextLayerId;
-      state.selectedId = civDef.id;
-    }
-
-    emit('stackUp', { civId: civDef.id, layer: nextLayerId, stacks: cState.stacks });
-    invalidateMods(layerId);
-    invalidateMods(nextLayerId);
-    emit('collapse', { fromLayer: layerId, toLayer: nextLayerId, firstCollapse, stacks: cState.stacks });
-    return true;
-  }
-
-  // Run lower-layer automation protocols driven by its compressed block
-  const AUTO_INTERVAL = 0.25;
-  const LOOP_INTERVAL = 6;
-  const EXPAND_BUDGET = BN.from(0.35);
-  const UPGRADE_BUDGET = BN.from(0.15);
-  const TIME_EPSILON = 1e-9;
-  const civDefs = Object.values(HB.CIV_BLOCKS);
-  const layerIds = HB.LAYERS.map(layer => layer.id);
-  function advanceAutomationClock(dt) {
-    state.autoTimer += dt;
-    const batchCount = Math.floor((state.autoTimer + TIME_EPSILON) / AUTO_INTERVAL);
-    if (batchCount > 0) state.autoTimer = Math.max(0, state.autoTimer - batchCount * AUTO_INTERVAL);
-    return batchCount;
-  }
-
-  function runAutomations(dt, opts, batchCount, scanPurchases, bulk = null, flushAll = false) {
-    const offline = !!opts.offline;
-    let purchased = false;
-    let looped = false;
-
-    for (const cDef of civDefs) {
-      const cid = cDef.id;
-      const cState = state.civBlocks[cid];
-      if (!cState.unlocked) continue;
-      const srcLayer = cDef.sourceLayer;
-      const autos = cState.automations;
-      const srcBlocks = getLayerBlocks(srcLayer);
-      const scanLayer = scanPurchases === true || (scanPurchases && scanPurchases.has(srcLayer));
-      const quotes = bulk?.minimumsByLayer[srcLayer];
-      let boughtInLayer = false;
-
-      if (batchCount > 0) {
-        // 1. Auto clicker: 4 clicks/sec on lower origin
-        if (autos.auto_click && !bulk) {
-          const originId = getOriginIdOfLayer(srcLayer);
-          clickBlock(originId, true, batchCount, opts);
-        }
-
-        // 2. Auto unlock adjacent lower blocks
-        if (scanLayer && autos.auto_unlock && (!quotes || quotes.unlock)) {
-          for (let i = 0; i < srcBlocks.length; i++) {
-            const b = srcBlocks[i];
-            if (!state.blocks[b.id].unlocked && canUnlockBlock(b.id)) {
-              if (unlockOrExpandBlock(b.id, opts)) boughtInLayer = true;
-            }
-          }
-        }
-
-        // 3. Auto expand lower blocks from frontline backward (keep 65% reserve so unlocking next block isn't starved)
-        if (scanLayer && autos.auto_expand && (!quotes || quotes.expand || boughtInLayer)) {
-          let budget = BN.mul(state.layers[srcLayer].currency, EXPAND_BUDGET);
-          for (let i = srcBlocks.length - 1; i >= 0; i--) {
-            const b = srcBlocks[i];
-            const bState = state.blocks[b.id];
-            if (!bState.unlocked || b.id === 'b001' || bState.count >= 8) continue;
-            const cost = getExpandCost(b.id);
-            if (BN.gte(budget, cost) && unlockOrExpandBlock(b.id, opts)) {
-              boughtInLayer = true;
-              budget = BN.sub(budget, cost);
-              if (BN.isZero(budget)) break;
-            }
-          }
-        }
-
-        // 4. Auto upgrade lower blocks from frontline backward (use at most 15% of currency per batch)
-        if (scanLayer && autos.auto_upgrade && (!quotes || quotes.upgrade || boughtInLayer)) {
-          let upBudget = BN.mul(state.layers[srcLayer].currency, UPGRADE_BUDGET);
-          for (let i = srcBlocks.length - 1; i >= 0; i--) {
-            const b = srcBlocks[i];
-            const bState = state.blocks[b.id];
-            if (!bState.unlocked || bState.level >= 100) continue;
-            const cost = quotes?.upgradeCosts[b.id] || getUpgradeCost(b.id, 1).cost;
-            if (BN.lte(cost, upBudget)) {
-              applyBlockUpgrade(b, cost, 1);
-              if (quotes) delete quotes.upgradeCosts[b.id];
-              boughtInLayer = true;
-              upBudget = BN.sub(upBudget, cost);
-              if (BN.isZero(upBudget)) break;
-            }
-          }
-        }
-      }
-      if (boughtInLayer) {
-        purchased = true;
-        if (quotes) quotes.dirty = true;
-      }
-
-      // 5. Auto-loop protocol: continuously evolve and add +1 stack + 1 currency every 6s without switching back!
-      // A loop's currency and core yield belong to the upper layer. Settle its
-      // clock after production and before the next civ scans that layer.
-      const loopDt = bulk
-        ? (flushAll || scanPurchases.has(cDef.layer) ? bulk.pending[cDef.layer].dt : 0)
-        : dt;
-      if (autos.auto_loop && loopDt > 0) {
-        cState.loopTimer += loopDt;
-        const gains = Math.floor((cState.loopTimer + TIME_EPSILON) / LOOP_INTERVAL);
-        if (gains > 0) {
-          cState.loopTimer = Math.max(0, cState.loopTimer - gains * LOOP_INTERVAL);
-          const boostStarted = cState.stacks === 0 && cState.level > 0;
-          cState.stacks = addCounter(cState.stacks, gains);
-          addCurrency(cDef.layer, BN.from(gains));
-          state.layers[srcLayer].collapseCount = addCounter(state.layers[srcLayer].collapseCount, gains);
-          state.stats.totalCollapses = addCounter(state.stats.totalCollapses, gains);
-          if (boostStarted) invalidateMods(srcLayer);
-          looped = true;
-          if (!offline) {
-            emit('stackUp', { civId: cid, layer: cDef.layer, stacks: cState.stacks, auto: true });
-          }
-        }
-      }
-    }
-    if (!bulk) return { purchased, looped };
-  }
-
-  function getAutomationMinimums(layerId, autos, previous) {
-    if (!autos.auto_unlock && !autos.auto_expand && !autos.auto_upgrade) return {};
-    const upgradeCosts = previous?.upgradeCosts ?? Object.create(null);
-    const { upgradeCostMult } = getConvergenceBonuses(layerId);
-    let unlock, expand, upgrade;
-    for (const def of getLayerBlocks(layerId)) {
-      const block = state.blocks[def.id];
-      if (!block.unlocked) {
-        if (autos.auto_unlock && canReachLockedBlock(def)) {
-          const cost = getBlockUnlockCost(def.id);
-          unlock = unlock ? BN.min(unlock, cost) : cost;
-        }
-        continue;
-      }
-      if (autos.auto_expand && def.id !== 'b001' && block.count < 8) {
-        const cost = getExpandCost(def.id);
-        expand = expand ? BN.min(expand, cost) : cost;
-      }
-      if (autos.auto_upgrade && block.level < 100) {
-        const cost = upgradeCosts[def.id] ??= getSingleUpgradeCost(
-          Math.max(1, Math.round(def.upgradeBase * upgradeCostMult)), block.level);
-        upgrade = upgrade ? BN.min(upgrade, cost) : cost;
-      }
-    }
-    let target = unlock;
-    if (expand) {
-      const required = BN.div(expand, EXPAND_BUDGET);
-      target = target ? BN.min(target, required) : required;
-    }
-    if (upgrade) {
-      const required = BN.div(upgrade, UPGRADE_BUDGET);
-      target = target ? BN.min(target, required) : required;
-    }
-    const quotes = previous ?? { upgradeCosts };
-    quotes.unlock = unlock;
-    quotes.expand = expand;
-    quotes.upgrade = upgrade;
-    quotes.target = target;
-    quotes.dirty = false;
-    return quotes;
-  }
-
-  function canSpend(balance, { unlock, expand, upgrade }) {
-    return (unlock && BN.gte(balance, unlock)) ||
-      (expand && BN.gte(BN.mul(balance, EXPAND_BUDGET), expand)) ||
-      (upgrade && BN.gte(BN.mul(balance, UPGRADE_BUDGET), upgrade));
-  }
-
-  function projectedBalance(layerId, plan, dt, clicks, firstClick) {
-    let production = BN.from(0);
-    let surgeProduction = BN.from(0);
-    const clickCount = plan.autoClick ? clicks : 0;
-    const origin = getOriginIdOfLayer(layerId);
-    if (clickCount) production = getAutoClickIncome(origin, clickCount, firstClick, plan);
-    if (plan.civEntry) {
-      const { cState, cyc, autoY } = plan.civEntry;
-      const completions = Math.floor(cState.progress + dt / cyc + TIME_EPSILON);
-      if (completions > 0) {
-        const factors = totalStackFactors(cState, completions, (1 - cState.progress) * cyc, cyc, false);
-        production = BN.add(production, BN.mul(autoY, BN.from(factors / civStackFactor(cState.stacks))));
-      }
-    }
-    for (const entry of plan.entries) {
-      const { def, bState, cyc, baseY, expectedMult } = entry;
-      const work = dt + entry.clickAccel * clickCount;
-      if (def.trait?.type === 'surge') {
-        const tracked = getTrackedSurge(bState);
-        const active = sameSurgeProduction(tracked, entry);
-        if (tracked && !active) surgeProduction = BN.add(surgeProduction, pendingSurgeIncome(tracked));
-        const end = active ? surgeProgress(tracked, dt, clickCount) : bState.progress + work / cyc;
-        const completed = getSurgeExpectation(entry.surge, end).completions - (active ? tracked.paid : 0);
-        surgeProduction = BN.add(surgeProduction, surgeIncome(def.trait, baseY, completed));
-      } else {
-        const completed = Math.floor(bState.progress + work / cyc + TIME_EPSILON);
-        if (completed > 0) production = BN.add(production, BN.mul(baseY, BN.from(completed * expectedMult)));
-      }
-    }
-    const balance = BN.add(state.layers[layerId].currency, BN.add(production, surgeProduction));
-    return BN.add(balance, BN.from(countLoops(state.civBlocks[origin], dt)));
-  }
-
-  function findPurchaseTick(layerId, quotes, firstClick, first, last, entries) {
-    const currency = state.layers[layerId].currency;
-    const target = quotes.target.m;
-    const exponent = quotes.target.e;
-    const margin = target * 1e-12;
-    let initial = currency.m * 10 ** (currency.e - exponent);
-    if (initial >= target - margin && canSpend(currency, quotes)) return first;
-    const plan = getLayerTickPlan(layerId);
-    const { origin, civEntry } = plan;
-    const core = state.civBlocks[origin];
-    const originClick = origin === 'b001' ? plan.yieldById.b001 : civEntry?.clickY;
-    const clickYield = plan.autoClick && originClick ? originClick.m * 10 ** (originClick.e - exponent) : 0;
-    const civFactor = civEntry ? civStackFactor(civEntry.cState.stacks) : 0;
-    const civYield = civEntry ? civEntry.autoY.m * 10 ** (civEntry.autoY.e - exponent) : 0;
-    const clickFactor = core && clickYield > 0 ? civStackFactor(core.stacks) : 1;
-    const count = plan.entries.length;
-    for (let i = 0; i < count; i++) {
-      const entry = plan.entries[i];
-      const tracked = entry.surge && getTrackedSurge(entry.bState);
-      const active = sameSurgeProduction(tracked, entry);
-      if (tracked && !active) {
-        const income = pendingSurgeIncome(tracked);
-        initial += income.m * 10 ** (income.e - exponent);
-      }
-      const probe = entries[i] ??= {};
-      probe.cyc = entry.cyc;
-      probe.surge = entry.surge;
-      probe.paid = active ? tracked.paid : 0;
-      probe.accel = plan.autoClick ? entry.clickAccel : 0;
-      probe.time = active ? tracked.time : 0;
-      probe.clicks = active ? tracked.clicks : 0;
-      probe.progress = active ? tracked.progress + tracked.carry : entry.bState.progress;
-      probe.yield = entry.baseY.m * 10 ** (entry.baseY.e - exponent) * entry.purchaseMult;
-    }
-    const loopYield = 10 ** -exponent;
-    let sampledBalance;
-    const sample = (index, exactSurges = false) => {
-      const dt = firstClick + index * AUTO_INTERVAL;
-      const clicks = index + 1;
-      let balance = initial;
-      let surgeUncertainty = 0;
-      if (clickYield > 0) {
-        const factors = core ? totalStackFactors(core, clicks, firstClick, AUTO_INTERVAL, true) / clickFactor : clicks;
-        balance += clickYield * factors;
-      }
-      if (civEntry) {
-        const ce = civEntry;
-        const completed = Math.floor(ce.cState.progress + dt / ce.cyc + TIME_EPSILON);
-        if (completed > 0) {
-          const factors = totalStackFactors(ce.cState, completed, (1 - ce.cState.progress) * ce.cyc, ce.cyc, false);
-          balance += civYield * factors / civFactor;
-        }
-      }
-      for (let i = 0; i < count; i++) {
-        const entry = entries[i];
-        const progress = entry.progress + (entry.time + dt + entry.accel * (entry.clicks + clicks)) / entry.cyc;
-        let completed;
-        const model = entry.surge;
-        if (model) {
-          if (progress < 1 - TIME_EPSILON) continue;
-          const work = Math.floor((progress + TIME_EPSILON) * model.unit);
-          if (!exactSurges && model.known && work >= model.size && work < model.limitAt) {
-            // The recurrence is a weighted average of the starting offsets.
-            // Its upper bound is zero and its lower bound is the smallest seed.
-            completed = work / model.mean - entry.paid;
-            surgeUncertainty += entry.yield * (model.unit - 1) / model.mean;
-          } else {
-            completed = work / model.mean + getSurgeOffset(model, work) - entry.paid;
-          }
-        } else {
-          completed = Math.floor(progress + TIME_EPSILON);
-        }
-        if (completed > 0) balance += entry.yield * completed;
-      }
-      balance += countLoops(core, dt) * loopYield;
-      sampledBalance = balance;
-      if (balance < target - margin) return false;
-      if (balance - surgeUncertainty > target + margin) return true;
-      return surgeUncertainty ? sample(index, true)
-        : canSpend(projectedBalance(layerId, plan, dt, clicks, firstClick), quotes);
-    };
-    let low = first;
-    if (sample(low)) return low;
-    let lowerBalance = sampledBalance;
-    if (last === low) return Infinity;
-    let blockIncome = 0;
-    for (let i = 0; i < count; i++) {
-      const entry = entries[i];
-      blockIncome += entry.yield * (1 + entry.accel / AUTO_INTERVAL) / entry.cyc;
-    }
-    const incomePerTick = clickYield + (AUTO_INTERVAL * (
-      blockIncome + (civEntry ? civYield / civEntry.cyc : 0) +
-      (core?.unlocked && core.automations.auto_loop ? loopYield / LOOP_INTERVAL : 0)
-    ));
-    const estimate = incomePerTick > 0 ? Math.ceil((target - lowerBalance) / incomePerTick) : last;
-    let high = Math.min(last, low + Math.max(1, estimate));
-    let affordable = sample(high);
-    while (!affordable && high < last) {
-      low = high;
-      lowerBalance = sampledBalance;
-      high = Math.min(last, first + (high - first) * 2);
-      affordable = sample(high);
-    }
-    if (!affordable) return Infinity;
-    let upperBalance = sampledBalance;
-
-    // Interpolate the affordability crossing, then bracket it on the automation clock.
-    // Periodic income is a staircase, so limit each probe away from a bracket endpoint.
-    while (high - low > 1) {
-      const width = high - low;
-      const fraction = (target - lowerBalance) / (upperBalance - lowerBalance);
-      const guard = Math.max(1, Math.floor(width / 8));
-      const offset = Math.min(width - guard, Math.max(guard, Math.ceil(width * fraction)));
-      const probe = low + offset;
-      if (sample(probe)) {
-        high = probe;
-        upperBalance = sampledBalance;
-      } else {
-        low = probe;
-        lowerBalance = sampledBalance;
-      }
-    }
-    return high;
-  }
-
-  function refreshPlanYield(plan, id) {
-    const yieldAmount = getBlockYield(id, plan.mods);
-    plan.yieldById[id] = yieldAmount;
-    const entry = plan.entryById[id];
-    if (entry) entry.baseY = yieldAmount;
-    plan.dirtyYields.delete(id);
-  }
-
-  function getLayerTickPlan(layerId, refreshYields = true) {
-    const autoClick = hasAutoClick(layerId);
-    const cached = cachedTickPlan[layerId];
-    if (cached?.autoClick === autoClick) {
-      if (refreshYields) {
-        for (const id of cached.dirtyYields) refreshPlanYield(cached, id);
-      }
-      refreshCorePlan(cached);
-      return cached;
-    }
-
-    const mods = getLayerModifiers(layerId);
-    const entries = [];
-    const yieldById = Object.create(null);
-    const entryById = Object.create(null);
-
-    const layerBlocks = getLayerBlocks(layerId);
-    for (let i = 0; i < layerBlocks.length; i++) {
-      const def = layerBlocks[i];
-      const bState = state.blocks[def.id];
-      if (!bState.unlocked) continue;
-      const baseY = getBlockYield(def.id, mods);
-      yieldById[def.id] = baseY;
-      if (def.cycle <= 0) continue;
-      const cyc = getBlockCycle(def.id, mods);
-      const trait = def.trait;
-      const expectedMult = getExpectedTraitMult(trait);
-      const surge = trait?.type === 'surge' ? getSurgeModel(trait) : null;
-      const purchaseMult = surge ? 1 + trait.chance * (trait.mult - 1) : expectedMult;
-      const entry = { def, bState, cyc, baseY, expectedMult, surge, purchaseMult, clickAccel: getClickAcceleration(def, 1) };
-      entries.push(entry);
-      entryById[def.id] = entry;
-    }
-
-    const origin = getOriginIdOfLayer(layerId);
-    const plan = { mods, origin, civEntry: null, entries, yieldById, entryById, dirtyYields: new Set(), autoClick };
-    refreshCorePlan(plan);
-    cachedTickPlan[layerId] = plan;
-    return plan;
-  }
-
-  function refreshCorePlan(plan) {
-    const { origin } = plan;
-    const core = state.civBlocks[origin];
-    if (!core) return;
-    const active = core.unlocked && core.techLevel >= 10;
-    const loop = core.unlocked && core.automations.auto_loop;
-    if (plan.coreActive === active && plan.coreLoop === loop &&
-        plan.coreStacks === core.stacks && plan.coreLevel === core.level) return;
-    plan.coreActive = active;
-    plan.coreLoop = loop;
-    plan.coreStacks = core.stacks;
-    plan.coreLevel = core.level;
-    plan.totalRate = null;
-    if (active) {
-      const entry = plan.civEntry ??= {};
-      entry.cState = core;
-      entry.cyc = getBlockCycle(origin, plan.mods);
-      const { auto: autoY, click: clickY } = getBlockYield(origin, plan.mods);
-      entry.autoY = autoY;
-      entry.clickY = clickY;
-    } else {
-      plan.civEntry = null;
-    }
-  }
-
-  function getLayerRates(layerId, plan = getLayerTickPlan(layerId)) {
-    if (!plan.rateById) {
-      const rateById = Object.create(null);
-      let blockRate = BN.from(0);
-      if (plan.autoClick && plan.yieldById.b001) {
-        blockRate = rateById.b001 = BN.mul(plan.yieldById.b001, BN.from(1 / AUTO_INTERVAL));
-      }
-      for (const { def, baseY, expectedMult, cyc, clickAccel } of plan.entries) {
-        const timeRate = 1 + (plan.autoClick ? clickAccel * (1 / AUTO_INTERVAL) : 0);
-        const rate = BN.mul(baseY, BN.from(expectedMult * timeRate / cyc));
-        rateById[def.id] = rate;
-        blockRate = BN.add(blockRate, rate);
-      }
-      plan.rateById = rateById;
-      plan.blockRate = blockRate;
-    }
-    if (!plan.totalRate) {
-      const coreId = plan.origin;
-      let rate = BN.from(plan.coreLoop ? 1 / LOOP_INTERVAL : 0);
-      const core = plan.civEntry;
-      if (core) {
-        rate = BN.add(rate, BN.div(core.autoY, BN.from(core.cyc)));
-        if (plan.autoClick) rate = BN.add(rate, BN.mul(core.clickY, BN.from(1 / AUTO_INTERVAL)));
-      }
-      if (layerId > 1) plan.rateById[coreId] = rate;
-      plan.totalRate = BN.add(plan.blockRate, rate);
-    }
-    return plan;
-  }
-  function hasAutoClick(layerId) {
-    const civ = state.civBlocks[getCivBlockForLayer(layerId)?.id];
-    return !!(civ?.unlocked && civ.automations.auto_click);
-  }
-
   function getClickAcceleration(def, clicks) {
     return clicks && def.parents.includes('b001') ? HB.BLOCKS.b001.trait.accelSec * clicks : 0;
-  }
-
-  function civStackFactor(stacks) {
-    return 1 + Math.max(0, stacks - 10) * 0.25;
-  }
-
-  function countLoops(civ, dt) {
-    return civ?.unlocked && civ.automations.auto_loop
-      ? Math.floor((civ.loopTimer + dt + TIME_EPSILON) / LOOP_INTERVAL) : 0;
-  }
-
-  function sumFloors(count, divisor, stride, start) {
-    // Scale the binary floating-point clock values without rounding them to decimal ticks.
-    const scale = 2 ** 58;
-    let n = BigInt(count), m = BigInt(divisor * scale);
-    let a = BigInt(stride * scale), b = BigInt(Math.round(start * scale));
-    let sum = 0n;
-    if (b < 0n) {
-      const shift = (-b + m - 1n) / m;
-      sum -= n * shift;
-      b += m * shift;
-    }
-    // Remove the integer parts, then swap axes to count the remaining floor sum.
-    while (true) {
-      sum += (a / m) * n * (n - 1n) / 2n + (b / m) * n;
-      a %= m;
-      b %= m;
-      const top = a * n + b;
-      if (top < m) return Number(sum);
-      n = top / m;
-      b = top % m;
-      [a, m] = [m, a];
-    }
-  }
-
-  function totalStackFactors(civ, count, firstAt, interval, includeTies) {
-    const base = count * civStackFactor(civ.stacks);
-    if (count === 0 || !civ.automations.auto_loop) return base;
-    const floor = Math.floor;
-    const lastAt = firstAt + (count - 1) * interval;
-    const priorLoops = Math.min(floor((lastAt + civ.loopTimer + (includeTies ? TIME_EPSILON : -TIME_EPSILON)) / LOOP_INTERVAL),
-      Number.MAX_SAFE_INTEGER - civ.stacks);
-    const skipped = Math.max(0, 10 - civ.stacks);
-    const loops = priorLoops - skipped;
-    if (loops <= 0) return base;
-    const firstLoop = (skipped + 1) * LOOP_INTERVAL - civ.loopTimer;
-    const offset = includeTies ? -TIME_EPSILON : TIME_EPSILON;
-    const stride = LOOP_INTERVAL / interval;
-    // Each loop contributes +0.25 to each later event. Aligned periods form an arithmetic series.
-    if (Number.isInteger(stride)) {
-      const first = Math.max(0, includeTies
-        ? Math.ceil((firstLoop - firstAt + offset) / interval)
-        : floor((firstLoop - firstAt + offset) / interval) + 1);
-      return base + 0.25 * (loops * (count - first) - stride * loops * (loops - 1) / 2);
-    }
-    // Clicks always take the aligned branch. For production, exclude ties at the loop boundary.
-    const earlierEvents = loops + sumFloors(loops, interval, LOOP_INTERVAL, firstLoop - firstAt + offset);
-    const laterEvents = loops * count - earlierEvents;
-    return base + 0.25 * laterEvents;
-  }
-
-  function getAutoClickIncome(origin, clicks, firstClick, plan) {
-    if (origin === 'b001') return BN.mul(plan ? plan.yieldById.b001 : getBlockYield(origin), clicks);
-    const civ = state.civBlocks[origin];
-    const clickYield = plan ? plan.civEntry?.clickY : getBlockYield(origin).click;
-    if (!clickYield) return BN.from(0);
-    const factors = totalStackFactors(civ, clicks, firstClick, AUTO_INTERVAL, true);
-    return BN.mul(clickYield, factors / civStackFactor(civ.stacks));
-  }
-
-  function tick(dt, options) {
-    const opts = options || {};
-    if (!Number.isFinite(dt) || dt <= 0) return;
-    if (dt > OFFLINE_STEP_SEC && !opts.bulk) {
-      advanceElapsed(dt, opts);
-      return;
-    }
-
-    const duration = Math.min(dt, MAX_OFFLINE_SEC);
-    if (opts.offline && opts.bulk) {
-      tickBulk(duration, opts);
-      return;
-    }
-
-    const activeAutos = Object.values(state.civBlocks).filter(c => c.unlocked &&
-      Object.keys(c.automations).some(key => key !== 'hyper_boost' && c.automations[key]));
-    let remaining = duration;
-    let productionChanged = false;
-    while (remaining > 0) {
-      let step = remaining;
-      const scanPurchases = activeAutos.length > 0;
-      if (scanPurchases) {
-        let untilLoop = Infinity;
-        for (const c of activeAutos) {
-          if (c.automations.auto_loop) {
-            untilLoop = Math.min(untilLoop, Math.max(TIME_EPSILON, LOOP_INTERVAL - c.loopTimer));
-          }
-        }
-        step = Math.min(step, untilLoop, Math.max(TIME_EPSILON, AUTO_INTERVAL - state.autoTimer));
-      }
-      advanceProduction(step, opts);
-      const changes = runAutomations(step, opts, advanceAutomationClock(step), scanPurchases);
-      if (changes.purchased || changes.looped) productionChanged = true;
-      remaining -= step;
-    }
-
-    if (productionChanged) refreshLayerRates();
-  }
-
-  function tickBulk(duration, opts) {
-    const bulk = opts.bulk;
-    const finalPlayTime = state.stats.playTimeSec + duration;
-    const pending = [];
-    for (const id of layerIds) {
-      pending[id] = { elapsed: 0, ticks: 0, dt: 0, firstClick: AUTO_INTERVAL - state.autoTimer };
-    }
-    const buyers = [];
-    const boosts = [];
-    for (const { id, layer, sourceLayer } of civDefs) {
-      const civ = state.civBlocks[id];
-      if (!civ.unlocked) continue;
-      const autos = civ.automations;
-      if (autos.auto_unlock || autos.auto_expand || autos.auto_upgrade) buyers.push(sourceLayer, autos);
-      if (civ.stacks === 0 && autos.auto_loop) boosts.push(layer, civ);
-    }
-    const minimumsByLayer = [];
-    const nextPurchases = [];
-    const purchaseEntries = [];
-    const surges = [];
-    bulk.pending = pending;
-    bulk.minimumsByLayer = minimumsByLayer;
-    bulk.surges = surges;
-    bulk.gains = [];
-    const scanPurchases = new Set();
-    // A supplied Set can retain batches for observation after the tick.
-    const reuseScan = Object.getPrototypeOf(Set.prototype) === Object.prototype;
-
-    let elapsed = 0;
-    let remaining = duration;
-    let ticks = 0;
-    while (remaining > 0) {
-      const purchaseBatch = reuseScan ? scanPurchases : new Set();
-      purchaseBatch.clear();
-      let boostBoundary = Infinity;
-      for (let i = 0; i < boosts.length; i += 2) {
-        const layer = boosts[i], civ = boosts[i + 1];
-        if (civ.stacks === 0) {
-          const untilLoop = LOOP_INTERVAL - civ.loopTimer - (elapsed - pending[layer].elapsed);
-          boostBoundary = Math.min(boostBoundary, Math.max(TIME_EPSILON, untilLoop));
-        }
-      }
-
-      let step = Math.min(remaining, boostBoundary);
-      const firstClick = Math.max(TIME_EPSILON, AUTO_INTERVAL - state.autoTimer);
-      const last = Math.floor((state.autoTimer + step + TIME_EPSILON) / AUTO_INTERVAL) - 1;
-      if (last >= 0) {
-        let next = Infinity;
-        for (let i = 0; i < buyers.length; i += 2) {
-          const sourceLayer = buyers[i], autos = buyers[i + 1];
-          let absolute = nextPurchases[sourceLayer];
-          if (absolute === undefined) {
-            let quotes = minimumsByLayer[sourceLayer];
-            if (!quotes || quotes.dirty) {
-              quotes = minimumsByLayer[sourceLayer] = getAutomationMinimums(sourceLayer, autos, quotes);
-            }
-            const clock = pending[sourceLayer];
-            const pendingClicks = ticks - clock.ticks;
-            // Forecast from this layer's last flush and cache on the shared click clock.
-            absolute = nextPurchases[sourceLayer] = quotes.target ? clock.ticks +
-              findPurchaseTick(sourceLayer, quotes, clock.firstClick, pendingClicks,
-                pendingClicks + last, purchaseEntries) : Infinity;
-          }
-          const index = absolute - ticks;
-          if (index > last) continue;
-          if (index < next) {
-            next = index;
-            purchaseBatch.clear();
-          }
-          if (index === next) purchaseBatch.add(sourceLayer);
-        }
-        if (purchaseBatch.size) step = Math.min(step, firstClick + next * AUTO_INTERVAL);
-      }
-
-      const clicks = advanceAutomationClock(step);
-      const startsBoost = step + TIME_EPSILON >= boostBoundary;
-      const flushAll = startsBoost || step === remaining;
-      const flushLayers = flushAll ? layerIds : purchaseBatch;
-
-      // Offline purchases act on their own layer. Civ upgrades, convergence and
-      // collapse are synchronous player actions, so all layers are settled before them.
-      for (const id of flushLayers) {
-        const clock = pending[id];
-        clock.dt = (elapsed - clock.elapsed) + step;
-        surges.length = 0;
-        advanceLayerProduction(id, clock.dt, true, bulk, ticks - clock.ticks + clicks, clock.firstClick);
-        for (const tracked of surges) paySurge(tracked);
-      }
-
-      runAutomations(step, opts, clicks, purchaseBatch, bulk, flushAll);
-      elapsed += step;
-      ticks += clicks;
-      for (const id of flushLayers) {
-        const clock = pending[id];
-        clock.elapsed = elapsed;
-        clock.ticks = ticks;
-        clock.firstClick = AUTO_INTERVAL - state.autoTimer;
-        nextPurchases[id] = undefined;
-      }
-      remaining -= step;
-    }
-    state.stats.playTimeSec = finalPlayTime;
-    refreshLayerRates();
-  }
-
-  function refreshLayerRates() {
-    for (const { id } of HB.LAYERS) {
-      if (state.layers[id].unlocked) state.layers[id].ratePerSec = getLayerRates(id).totalRate;
-    }
   }
 
   const surgeModels = new WeakMap();
@@ -1692,8 +599,22 @@
     return tracked && tracked.cyc === cyc && BN.cmp(tracked.baseY, baseY) === 0;
   }
 
-  function getTrackedSurge(block) {
-    const tracked = trackedSurges.get(block);
+  function getTrackedSurge(block, def, world) {
+    let tracked = trackedSurges.get(block);
+    if (!tracked && block.surge) {
+      const { credit, ...saved } = block.surge;
+      delete block.surge;
+      tracked = { ...saved, def, world };
+      tracked.expected = getSurgeExpectation(getSurgeModel(def.trait),
+        tracked.progress + (tracked.time + getClickAcceleration(def, tracked.clicks)) / tracked.cyc);
+      tracked.paid = tracked.expected.completions;
+      if (credit) {
+        const { completed, ...base } = credit;
+        tracked.credit = { completed, base, currency: world.currency,
+          runEarned: world.runEarned, totalEarned: world.totalEarned };
+      }
+      trackedSurges.set(block, tracked);
+    }
     return tracked && tracked.expected.progress + tracked.carry === block.progress ? tracked : null;
   }
 
@@ -1713,8 +634,6 @@
     return surgeIncome(tracked.def.trait, tracked.baseY, tracked.expected.completions - tracked.paid);
   }
 
-  const surgeLedgerFields = ['currency', 'runEarned', 'totalEarned'];
-
   function matchesSurgeCredit(credit, layer) {
     return credit && credit.currency === layer.currency &&
       credit.runEarned === layer.runEarned && credit.totalEarned === layer.totalEarned;
@@ -1722,7 +641,8 @@
 
   function paySurge(tracked) {
     if (tracked.expected.completions === tracked.paid) return;
-    const layer = state.layers[tracked.layerId];
+    const layer = tracked.world;
+    const previousTotal = layer.totalEarned;
     let credit = tracked.credit;
     if (!matchesSurgeCredit(credit, layer)) {
       // Reuse the ledger baseline while this surge is its only writer, so posting
@@ -1739,14 +659,18 @@
     layer.runEarned = credit.runEarned = runEarned === currency ? layer.currency : BN.add(runEarned, gained);
     layer.totalEarned = credit.totalEarned = totalEarned === runEarned ? layer.runEarned : BN.add(totalEarned, gained);
     tracked.paid = tracked.expected.completions;
+    if (settlementGains) {
+      const amount = BN.sub(layer.totalEarned, previousTotal);
+      settlementGains[layer.layer] = BN.add(settlementGains[layer.layer], amount);
+    }
   }
 
-  function advanceSurge(entry, dt, clicks = 0, bulk) {
+  function advanceSurge(world, entry, dt, clicks) {
     const { def, bState, cyc, baseY } = entry;
-    let tracked = getTrackedSurge(bState);
+    let tracked = getTrackedSurge(bState, def, world);
     if (!sameSurgeProduction(tracked, entry)) {
       if (tracked) paySurge(tracked);
-      tracked = { def, layerId: def.layer, cyc, baseY, progress: bState.progress, time: 0, clicks: 0, carry: 0, paid: 0 };
+      tracked = { def, world, cyc, baseY, progress: bState.progress, time: 0, clicks: 0, carry: 0, paid: 0 };
       trackedSurges.set(bState, tracked);
     }
     tracked.expected = getSurgeExpectation(entry.surge, surgeProgress(tracked, dt, clicks), tracked.expected);
@@ -1755,227 +679,885 @@
     tracked.time += dt;
     tracked.clicks += clicks;
     bState.progress = tracked.expected.progress;
-    if (bulk) bulk.surges.push(tracked);
-    else paySurge(tracked);
+    paySurge(tracked);
   }
 
-  function advanceBlockProduction(entry, progress, offline) {
-    const { def, bState: block, baseY } = entry;
-    const trait = def.trait;
-    let tracked = trait?.type === 'surge' && getTrackedSurge(block);
-    if (tracked && !sameSurgeProduction(tracked, entry)) {
-      paySurge(tracked);
-      trackedSurges.delete(block);
-      tracked = null;
-    }
-    block.progress = tracked ? tracked.expected.progress + (tracked.carry + progress) : block.progress + progress;
-    const completions = Math.floor(block.progress + TIME_EPSILON);
-    if (tracked) {
-      if (!completions) {
-        // Realign only when online production actually completes an RNG cycle.
-        tracked.carry += progress;
-      } else {
-        trackedSurges.delete(block);
+  function refreshLocalPlan(world, plan) {
+    if (plan.dirtyYields.size === 0) return;
+    for (const id of plan.dirtyYields) {
+      const localYield = getLocalBlockYield(getBlockDef(id), world, plan.mods);
+      const entry = plan.entryById[id];
+      const effectiveYield = BN.mul(localYield, plan.mods.externalMult);
+      plan.localYieldById[id] = localYield;
+      plan.effectiveYieldById[id] = effectiveYield;
+      if (entry) {
+        entry.baseY = effectiveYield;
+        const speed = 1 + (plan.autoClick ? entry.clickAccel / AUTO_INTERVAL : 0);
+        plan.localRateById[id] = BN.mul(localYield, entry.expectedMult * speed / entry.cyc);
+      }
+      if (id === 'b001' && plan.autoClick) {
+        plan.localRateById.b001 = BN.mul(localYield, 1 / AUTO_INTERVAL);
       }
     }
-    if (completions === 0) return;
-    let multiplier = completions;
-    let remaining = Math.max(0, block.progress - completions);
-    let fxKind = 'auto';
-    if (trait?.type === 'surge' && (offline || completions > 1)) {
-      const expected = getSurgeExpectation(entry.surge ?? getSurgeModel(trait), block.progress);
-      multiplier = expected.completions * (1 + trait.chance * (trait.mult - 1));
-      remaining = expected.progress;
-    } else if (trait?.type === 'crit' && (offline || completions > 1)) {
-      multiplier *= getExpectedTraitMult(trait);
-    } else if (trait && completions === 1) {
-      if (trait.type === 'crit' && Math.random() < trait.chance) {
-        multiplier = trait.mult;
-        fxKind = 'crit';
-      } else if (trait.type === 'surge' && Math.random() < trait.chance) {
-        multiplier = trait.mult;
-        remaining = Math.min(0.95, remaining + trait.refund);
-        fxKind = 'surge';
-      }
+    plan.dirtyYields.clear();
+
+    const rates = plan.localRateById;
+    let rate = rates.b001 ?? ZERO;
+    for (const entry of plan.entries) rate = BN.add(rate, rates[entry.def.id]);
+    if (world.parentId && BN.cmp(world.localRatePerSec, rate) !== 0) {
+      const weight = Multiverse.calcSlotWeight(rate, world.layer);
+      penetrationDirty ||= weight !== plan.slotWeight;
+      plan.slotWeight = weight;
     }
-    block.progress = remaining;
-    const gained = multiplier === 1 ? baseY : BN.mul(baseY, BN.from(multiplier));
-    addCurrency(def.layer, gained);
-    if (!offline) emit('produce', { id: def.id, layer: def.layer, amount: gained, kind: fxKind });
+    world.localRatePerSec = rate;
   }
 
-  function advanceProduction(dt, opts) {
-    state.stats.playTimeSec += dt;
-    const rates = {};
-    for (const { id } of HB.LAYERS) rates[id] = advanceLayerProduction(id, dt, opts.offline);
-    for (const { id } of HB.LAYERS) state.layers[id].ratePerSec = rates[id];
-    if (!opts.offline) sampleIncomeHistory(dt, rates);
-  }
-
-  function advanceLayerProduction(layerId, clampedDt, offline, bulk = null, clicks = 0, firstClick = 0) {
-    let production = BN.from(0);
-    const plan = state.layers[layerId].unlocked ? getLayerTickPlan(layerId, !bulk) : null;
-    const dirty = plan?.dirtyYields.size ? plan.dirtyYields : null;
-    const autoClick = clicks > 0 && (plan?.autoClick ?? hasAutoClick(layerId));
-    const autoClicks = autoClick ? clicks : 0;
-    if (autoClick) {
-      const origin = plan?.origin ?? getOriginIdOfLayer(layerId);
-      if (dirty?.has(origin)) refreshPlanYield(plan, origin);
-      production = getAutoClickIncome(origin, clicks, firstClick, plan);
-    }
+  function getTickPlan(world) {
+    const mods = getMods(world);
+    let plan = cachedTickPlan.get(world.id);
     if (!plan) {
-      if (autoClick) addCurrency(layerId, production);
-      return BN.from(0);
-    }
-    const rate = bulk ? null : getLayerRates(layerId, plan).totalRate;
-
-    const gains = bulk ? bulk.gains : null;
-    if (gains) gains.length = 0;
-    const ce = plan.civEntry;
-    if (ce) {
-      const cState = ce.cState;
-      const firstAt = (1 - cState.progress) * ce.cyc;
-      cState.progress += clampedDt / ce.cyc;
-      const completions = Math.floor(cState.progress + TIME_EPSILON);
-      if (completions > 0) {
-        cState.progress = Math.max(0, cState.progress - completions);
-        const factors = bulk
-          ? totalStackFactors(cState, completions, firstAt, ce.cyc, false) / civStackFactor(cState.stacks) : completions;
-        if (bulk) {
-          gains.push(ce.autoY, factors);
-        } else {
-          const gained = factors === 1 ? ce.autoY : BN.mul(ce.autoY, factors);
-          addCurrency(layerId, gained);
-          if (!offline) emit('produce', { id: plan.origin, layer: layerId, amount: gained, kind: 'auto' });
-        }
+      plan = {
+        mods, entries: [], entryById: Object.create(null), dirtyYields: new Set(),
+        localYieldById: Object.create(null), effectiveYieldById: Object.create(null),
+        localRateById: Object.create(null), autoClick: world.layer === 1 && world.auto.grants.auto_click,
+        slotWeight: Multiverse.calcSlotWeight(world.localRatePerSec, world.layer)
+      };
+      cachedTickPlan.set(world.id, plan);
+      for (const def of getLayerBlocks(world.layer)) {
+        const block = world.blocks[def.id];
+        if (!block?.unlocked) continue;
+        plan.dirtyYields.add(def.id);
+        if (!(def.cycle > 0)) continue;
+        const entry = {
+          def, bState: block, cyc: getBlockCycle(def.id, mods, world.id), baseY: ZERO,
+          clickAccel: getClickAcceleration(def, 1), expectedMult: getExpectedTraitMult(def.trait),
+          surge: def.trait?.type === 'surge' ? getSurgeModel(def.trait) : null
+        };
+        plan.entries.push(entry);
+        plan.entryById[def.id] = entry;
+      }
+      if (plan.dirtyYields.size === 0 && !BN.isZero(world.localRatePerSec)) {
+        world.localRatePerSec = ZERO;
+        penetrationDirty ||= world.parentId != null && plan.slotWeight !== 0;
+        plan.slotWeight = 0;
       }
     }
 
-    const entries = plan.entries;
-    for (let i = 0; i < entries.length; i++) {
-      const en = entries[i];
-      if (offline && en.surge) {
-        if (dirty?.has(en.def.id)) refreshPlanYield(plan, en.def.id);
-        advanceSurge(en, clampedDt, autoClicks, bulk);
+    if (plan.externalMult !== mods.externalMult) {
+      plan.externalMult = mods.externalMult;
+      for (const id in plan.localYieldById) {
+        const effectiveYield = BN.mul(plan.localYieldById[id], mods.externalMult);
+        plan.effectiveYieldById[id] = effectiveYield;
+        const entry = plan.entryById[id];
+        if (entry) entry.baseY = effectiveYield;
+      }
+    }
+    refreshLocalPlan(world, plan);
+    return plan;
+  }
+
+  function invalidateUpgrade(world, def, before, after) {
+    const plan = cachedTickPlan.get(world.id);
+    if (!plan || LEVEL_MILESTONES.some(milestone => before < milestone && after >= milestone)) {
+      invalidateWorld(world.id);
+      return;
+    }
+    plan.dirtyYields.add(def.id);
+    if (Math.floor(before / 5) !== Math.floor(after / 5)) {
+      for (const id of HB.CHILDREN[def.id]) {
+        if (world.blocks[id]?.unlocked) plan.dirtyYields.add(id);
+      }
+    }
+    plan.buyQuote = undefined;
+    plan.machineBalance = undefined;
+  }
+
+  function getDirectRate(world, plan = getTickPlan(world)) {
+    if (!world.slots) return ZERO;
+    const { solidMask, liveIds } = world.slots;
+    let liveWeight = 0;
+    for (let slot = 0; slot < liveIds.length; slot++) {
+      if (!liveIds[slot]) continue;
+      const child = getLiveChild(world, slot);
+      if (child) liveWeight = getTickPlan(child).slotWeight;
+      break;
+    }
+    if (plan.directMask !== solidMask || plan.directWeight !== liveWeight) {
+      let count = 0;
+      for (let bits = solidMask; bits; bits &= bits - 1) count++;
+      const perSlot = HB.LAYER_SOLIDIFY_CFG[world.layer - 1].directIncomePerSec;
+      plan.directRate = BN.mul(BN.from(perSlot), BN.add(BN.from(count), BN.from(liveWeight)));
+      plan.directMask = solidMask;
+      plan.directWeight = liveWeight;
+    }
+    return plan.directRate;
+  }
+
+  function refreshPenetration() {
+    if (penetrationDirty) {
+      penetration = Multiverse.rebuildPenetration(state);
+      penetrationDirty = false;
+    }
+    const block = getLayerWorld(4)?.blocks.b107;
+    const count = block?.unlocked ? Math.min(block.count, 20) : 0;
+    if (fingertipCount !== count) {
+      fingertipCount = count;
+      fingertipMult = BN.pow(10, count);
+    }
+  }
+
+  function refreshRate(world) {
+    const plan = getTickPlan(world);
+    const direct = getDirectRate(world, plan);
+    if (plan.displayLocal !== world.localRatePerSec || plan.displayExternal !== plan.externalMult ||
+        plan.displayDirect !== direct || plan.displayRate !== world.ratePerSec) {
+      plan.displayLocal = world.localRatePerSec;
+      plan.displayExternal = plan.externalMult;
+      plan.displayDirect = direct;
+      world.ratePerSec = plan.displayRate = BN.add(BN.mul(world.localRatePerSec, plan.externalMult), direct);
+    }
+    return plan;
+  }
+
+  function getLayerIncomeRate(worldId) {
+    const world = resolveWorld(worldId);
+    if (!world) return ZERO;
+    refreshRate(world);
+    return world.ratePerSec;
+  }
+
+  function getBlockIncomeRate(id, worldId) {
+    const world = resolveWorld(worldId);
+    if (!world) return ZERO;
+    if (isWorldOrigin(id, world)) return getDirectRate(world);
+    const plan = getTickPlan(world);
+    return BN.mul(plan.localRateById[id] ?? ZERO, plan.externalMult);
+  }
+
+  const productionTerms = [];
+
+  function getClockClicks(dt, phase = state.autoTimer) {
+    return Math.floor((phase + dt + TIME_EPSILON) / AUTO_INTERVAL);
+  }
+
+  function produce(world, plan, dt, clicks, offline, manual = false) {
+    const clickYield = clicks ? plan.effectiveYieldById.b001 ?? ZERO : ZERO;
+    const direct = getDirectRate(world, plan);
+    const notify = !offline && listeners.produce.length > 0;
+    const terms = productionTerms;
+    terms.length = 0;
+    if (clicks && !BN.isZero(clickYield)) {
+      terms.push(clickYield, clicks);
+      if (notify) emit('produce', { worldId: world.id, id: 'b001', layer: world.layer,
+        amount: BN.mul(clickYield, clicks), kind: 'click', isAuto: !manual });
+    }
+    if (dt > 0 && !BN.isZero(direct)) terms.push(direct, dt);
+
+    for (const entry of plan.entries) {
+      if (entry.surge) continue;
+      const block = entry.bState;
+      const progress = block.progress + (dt + entry.clickAccel * clicks) / entry.cyc;
+      const completed = Math.floor(progress + TIME_EPSILON);
+      block.progress = Math.max(0, progress - completed);
+      if (!completed) continue;
+      const multiplier = completed * entry.expectedMult;
+      terms.push(entry.baseY, multiplier);
+      if (notify) emit('produce', { worldId: world.id, id: entry.def.id, layer: world.layer,
+        amount: BN.mul(entry.baseY, multiplier), kind: 'auto' });
+    }
+    if (terms.length) addCurrency(world, BN.sumProducts(ZERO, terms));
+
+    for (const entry of plan.entries) {
+      if (!entry.surge || (dt === 0 && !(entry.clickAccel * clicks))) continue;
+      const before = world.totalEarned;
+      advanceSurge(world, entry, dt, clicks);
+      if (notify && world.totalEarned !== before && BN.gt(world.totalEarned, before)) {
+        emit('produce', { worldId: world.id, id: entry.def.id, layer: world.layer,
+          amount: BN.sub(world.totalEarned, before), kind: 'auto' });
+      }
+    }
+  }
+
+  function projectedBalance(world, plan, dt, clicks) {
+    const terms = productionTerms;
+    terms.length = 0;
+    const direct = getDirectRate(world, plan);
+    if (clicks && plan.effectiveYieldById.b001) terms.push(plan.effectiveYieldById.b001, clicks);
+    if (!BN.isZero(direct)) terms.push(direct, dt);
+    for (const entry of plan.entries) {
+      if (entry.surge) continue;
+      const completed = Math.floor(entry.bState.progress + (dt + entry.clickAccel * clicks) / entry.cyc + TIME_EPSILON);
+      if (completed) terms.push(entry.baseY, completed * entry.expectedMult);
+    }
+    let balance = terms.length ? BN.add(world.currency, BN.sumProducts(ZERO, terms)) : world.currency;
+
+    for (const entry of plan.entries) {
+      if (!entry.surge) continue;
+      const { def, bState, cyc, baseY, surge, clickAccel } = entry;
+      const tracked = getTrackedSurge(bState, def, world);
+      const same = sameSurgeProduction(tracked, entry);
+      const progress = same ? surgeProgress(tracked, dt, clicks) : bState.progress + (dt + clickAccel * clicks) / cyc;
+      const completed = getSurgeExpectation(surge, progress).completions;
+      if (same && completed === tracked.paid) continue;
+      if (same && balance === world.currency && matchesSurgeCredit(tracked.credit, world)) {
+        balance = BN.add(tracked.credit.base.currency, surgeIncome(def.trait, baseY, completed - tracked.credit.completed));
       } else {
-        const work = clampedDt + en.clickAccel * autoClicks;
-        const progress = work / en.cyc;
-        if (bulk) {
-          const elapsed = en.bState.progress + progress;
-          const completed = Math.floor(elapsed + TIME_EPSILON);
-          en.bState.progress = completed ? Math.max(0, elapsed - completed) : elapsed;
-          if (completed) {
-            if (dirty?.has(en.def.id)) refreshPlanYield(plan, en.def.id);
-            gains.push(en.baseY, completed * en.expectedMult);
+        balance = BN.add(balance, surgeIncome(def.trait, baseY, completed - (same ? tracked.paid : 0)));
+      }
+    }
+    return balance;
+  }
+
+  function bumpScene(world) {
+    sceneRevs.set(world.id, { rev: ++sceneSerial, unlocked: null });
+  }
+
+  function applyUpgrade(world, def, block, cost, count, freeLevel) {
+    world.currency = BN.sub(world.currency, cost);
+    const before = block.level + freeLevel;
+    block.level += count;
+    invalidateUpgrade(world, def, before, block.level + freeLevel);
+  }
+
+  function applyAction(world, id, action, amount, offline) {
+    const block = world.blocks[id];
+    const def = getBlockDef(id);
+    if (!block || def?.layer !== world.layer) return result(false, 'block_missing', world.id);
+    if (action === 'click') {
+      if (id !== 'b001' || !block.unlocked) return result(false, 'not_clickable', world.id);
+      const clicks = Math.max(1, addCounter(0, Math.floor(Number(amount) || 1)));
+      produce(world, getTickPlan(world), 0, clicks, offline, true);
+      state.stats.totalClicks = addCounter(state.stats.totalClicks, clicks);
+    } else if (action === 'upgrade') {
+      if (!block.unlocked) return result(false, 'block_locked', world.id);
+      const quote = getUpgradeCost(id, amount ?? state.buyAmount, world.id);
+      if (!quote.affordable || quote.count === 0) return result(false, 'insufficient_currency', world.id);
+      applyUpgrade(world, def, block, quote.cost, quote.count, getMods(world).profile.freeLevel);
+    } else if (action === 'build' || action === 'unlock' || action === 'expand') {
+      const building = !block.unlocked;
+      if (building && action === 'expand') return result(false, 'block_locked', world.id);
+      if (building && !canReachLockedBlock(def, world.id)) return result(false, 'prerequisites', world.id);
+      if (!building && action === 'unlock') return result(false, 'already_unlocked', world.id);
+      if (!building && (id === 'b001' || block.count >= Number.MAX_SAFE_INTEGER)) {
+        return result(false, 'expand_limit', world.id);
+      }
+      const cost = building ? getBlockUnlockCost(id, world.id) : getExpandCost(id, world.id);
+      if (!BN.gte(world.currency, cost)) return result(false, 'insufficient_currency', world.id);
+      world.currency = BN.sub(world.currency, cost);
+      block.count++;
+      if (building) {
+        block.unlocked = true;
+        block.progress = 0;
+        state.discovered[id] = true;
+        if (id === 'b098') globalSolidifyPending = true;
+        bumpScene(world);
+        emit('unlock', { worldId: world.id, id, blockId: id, layer: world.layer });
+      }
+      invalidateWorld(world.id);
+    } else {
+      return result(false, 'invalid_action', world.id);
+    }
+    return result(true, '', world.id);
+  }
+
+  function isAuthorized(world) {
+    return world.auto.grants.auto_unlock && world.auto.authorized;
+  }
+
+  function getUnlockReserve(world) {
+    return isAuthorized(world) ? WorldAuto.getProtectedUnlockReserve(
+      world, getBlockDef, canReachLockedBlock, getBlockUnlockCost) : null;
+  }
+
+  function getBuyQuote(world, plan) {
+    if (plan.buyQuote !== undefined) return plan.buyQuote;
+    const grants = world.auto.grants;
+    if (!isAuthorized(world) && !grants.auto_expand && !grants.auto_upgrade) return plan.buyQuote = null;
+    const unlock = getUnlockReserve(world);
+    if (unlock) return plan.buyQuote = { unlock, target: unlock };
+    let expand = null;
+    let upgrade = null;
+    const { costDiscountMult } = plan.mods.profile;
+    for (const def of getLayerBlocks(world.layer)) {
+      const { id } = def;
+      const block = world.blocks[id];
+      if (!block?.unlocked) continue;
+      if (grants.auto_expand && id !== 'b001' && block.count < 8) {
+        const cost = getConstructionCost(def, block.count, costDiscountMult);
+        expand = expand ? BN.min(expand, cost) : cost;
+      }
+      if (grants.auto_upgrade && block.level < 100) {
+        const base = Math.max(1, Math.round(def.upgradeBase * costDiscountMult));
+        const cost = getSingleUpgradeCost(base, block.level);
+        upgrade = upgrade ? BN.min(upgrade, cost) : cost;
+      }
+    }
+
+    const expandTarget = expand ? BN.div(expand, EXPAND_BUDGET) : null;
+    const upgradeTarget = upgrade ? BN.div(upgrade, UPGRADE_BUDGET) : null;
+    const target = expandTarget && upgradeTarget ? BN.min(expandTarget, upgradeTarget) : expandTarget ?? upgradeTarget;
+    return plan.buyQuote = target ? { expand, upgrade, target } : null;
+  }
+
+  function canSpend(balance, quote) {
+    if (quote.unlock) return BN.gte(balance, quote.unlock);
+    return (quote.expand && BN.gte(BN.mul(balance, EXPAND_BUDGET), quote.expand)) ||
+      (quote.upgrade && BN.gte(BN.mul(balance, UPGRADE_BUDGET), quote.upgrade));
+  }
+
+  function autoBuy(world, offline) {
+    const plan = getTickPlan(world);
+    const quote = getBuyQuote(world, plan);
+    if (!quote || !canSpend(world.currency, quote)) return;
+    const { costDiscountMult, freeLevel } = plan.mods.profile;
+    const defs = getLayerBlocks(world.layer);
+    let reserve = quote.unlock;
+    if (reserve && BN.gte(world.currency, reserve)) {
+      const def = defs.find(def => canReachLockedBlock(def, world.id) &&
+        BN.cmp(getBlockUnlockCost(def.id, world.id), reserve) === 0);
+      if (def) applyAction(world, def.id, 'build', 1, offline);
+      reserve = getUnlockReserve(world);
+    }
+
+    for (const action of ['expand', 'upgrade']) {
+      if (!world.auto.grants['auto_' + action]) continue;
+      const expand = action === 'expand';
+      const share = expand ? EXPAND_BUDGET : UPGRADE_BUDGET;
+      let budget = BN.min(BN.mul(world.currency, share), BN.sub(world.currency, reserve ?? ZERO));
+      if (BN.isZero(budget)) continue;
+      let expanded = false;
+      for (let i = defs.length - 1; i >= 0; i--) {
+        const def = defs[i];
+        const block = world.blocks[def.id];
+        if (!block?.unlocked || (expand ? def.id === 'b001' || block.count >= 8 : block.level >= 100)) continue;
+        const cost = expand ? getConstructionCost(def, block.count, costDiscountMult) :
+          getSingleUpgradeCost(Math.max(1, Math.round(def.upgradeBase * costDiscountMult)), block.level);
+        if (BN.lt(budget, cost)) continue;
+        if (expand) {
+          world.currency = BN.sub(world.currency, cost);
+          block.count++;
+          expanded = true;
+        } else {
+          applyUpgrade(world, def, block, cost, 1, freeLevel);
+        }
+        budget = BN.sub(budget, cost);
+        if (BN.isZero(budget)) break;
+      }
+      if (expanded) invalidateWorld(world.id);
+    }
+    getTickPlan(world);
+  }
+
+  function isMachine(world, plan) {
+    return world.parentId !== null && plan.mods.profile.grants.auto_solidify && world.auto.stage === 3;
+  }
+
+  function readyOnPurchaseBeat(world) {
+    if (!world.parentId || world.layer >= 4 || world.auto.stage === 0 || world.auto.stage === 4) return false;
+    const cfg = HB.LAYER_SOLIDIFY_CFG[world.layer];
+    return !!world.blocks[cfg.capstoneId]?.unlocked && Multiverse.canSolidify(state, world.id).ok;
+  }
+
+  function machineNeedsSlots(world) {
+    return !!world.slots && world.slots.solidMask !== FULL_MASK && !world.blocks[FIRST_BLOCK[world.layer]].unlocked;
+  }
+
+  function getQueueSlot(world) {
+    if (!machineNeedsSlots(world) || world.slots.liveIds.some(Boolean)) return null;
+    for (let slotIdx = 0; slotIdx < world.slots.liveIds.length; slotIdx++) {
+      if (world.slots.solidMask & (1 << slotIdx)) continue;
+      const check = Multiverse.canCreateSlot(state, world.id, slotIdx);
+      return check.ok || check.reason === 'insufficient_currency' ? { slotIdx, ...check } : null;
+    }
+    return null;
+  }
+
+  const machineContext = {
+    getBlockDef, getLayerBlocks, canReachLockedBlock, getBlockUnlockCost, getExpandCost, getUpgradeCost,
+    canSolidify: worldId => Multiverse.canSolidify(state, worldId),
+    act(worldId, id, action, amount) {
+      const world = getWorld(worldId);
+      if (!world || !machineContext.canPurchase) return result(false, 'waiting_for_purchase', worldId);
+      const applied = applyAction(world, id, action, amount, machineContext.offline);
+      if (applied.ok) getTickPlan(world);
+      return applied;
+    }
+  };
+
+  function advanceMachine(world, plan, dt, beat, offline) {
+    if (machineNeedsSlots(world)) return;
+    const parent = getWorld(world.parentId);
+    const next = WorldAuto.getNextAutoEventDt(world, parent, state);
+    const period = 1 / plan.mods.profile.autoSolidifyRatePerSec;
+    if (next > dt + TIME_EPSILON && world.auto.phaseSec + dt < period - TIME_EPSILON) {
+      world.auto.phaseSec += dt;
+      return;
+    }
+    if (next === Infinity && plan.machineBalance !== undefined &&
+        (!beat || !plan.machineBalance || BN.lt(world.currency, plan.machineBalance))) return;
+    machineContext.state = state;
+    machineContext.parentWorld = parent;
+    machineContext.offline = offline;
+    machineContext.canPurchase = beat || next <= dt + TIME_EPSILON;
+    const advance = WorldAuto.advanceAutoSolidify(world, dt, machineContext);
+    machineContext.state = machineContext.parentWorld = null;
+    world.auto.phaseSec = advance.phaseSec;
+    getTickPlan(world).machineBalance = advance.nextPurchaseBalance;
+    if (advance.ready) readySlots.push(world.id);
+  }
+
+  function findPurchaseTick(world, plan, target, last, quote = null) {
+    const first = AUTO_INTERVAL - state.autoTimer;
+    const isAffordable = balance => quote ? canSpend(balance, quote) : BN.gte(balance, target);
+    if (isAffordable(world.currency)) return first;
+    const direct = getDirectRate(world, plan);
+    if (BN.isZero(world.localRatePerSec) && BN.isZero(direct)) return Infinity;
+
+    const sample = index => projectedBalance(world, plan, first + index * AUTO_INTERVAL,
+      plan.autoClick ? index + 1 : 0);
+    let low = 0;
+    let lower = sample(low);
+    if (isAffordable(lower)) return first;
+    if (last === 0) return Infinity;
+    let high = last;
+    let upper = sample(high);
+    if (!isAffordable(upper)) return Infinity;
+    const threshold = target.m;
+    const exp = target.e;
+    const normalize = amount => BN.isZero(amount) ? 0 : amount.m * 10 ** (amount.e - exp);
+    while (high - low > 1) {
+      const width = high - low;
+      const below = normalize(lower);
+      const fraction = (threshold - below) / (normalize(upper) - below);
+      const guard = Math.max(1, Math.floor(width / 8));
+      const offset = Number.isFinite(fraction) ? Math.ceil(width * fraction) : Math.floor(width / 2);
+      const index = low + Math.max(guard, Math.min(width - guard, offset));
+      const balance = sample(index);
+      if (isAffordable(balance)) {
+        high = index;
+        upper = balance;
+      } else {
+        low = index;
+        lower = balance;
+      }
+    }
+    return first + high * AUTO_INTERVAL;
+  }
+
+  function nextSegment(remaining) {
+    if (globalSolidifyPending) return 0;
+    let step = remaining > 0 ? remaining : Infinity;
+    for (let i = 0; i < path.length; i++) {
+      const world = path[i];
+      const plan = getTickPlan(world);
+      const machine = isMachine(world, plan);
+      let target = null;
+      let quote = null;
+      if (machine) {
+        if (machineNeedsSlots(world)) {
+          const slot = i === 0 ? getQueueSlot(world) : null;
+          target = slot?.openCost ?? null;
+        } else {
+          const next = WorldAuto.getNextAutoEventDt(world, getWorld(world.parentId), state);
+          if (next === 0) return 0;
+          if (!Number.isFinite(next) && plan.machineBalance === undefined) return 0;
+          if (remaining > 0) {
+            if (Number.isFinite(next)) step = Math.min(step, next);
+            else target = plan.machineBalance;
           }
-        } else {
-          advanceBlockProduction(en, progress, offline);
         }
+      } else if (remaining > 0 && (i === 0 || world.auto.authorized)) {
+        if (i === 0 && readyOnPurchaseBeat(world)) step = Math.min(step, AUTO_INTERVAL - state.autoTimer);
+        quote = getBuyQuote(world, plan);
+        target = quote?.target ?? null;
+      }
+      if (remaining > 0 && target) {
+        const last = getClockClicks(step) - 1;
+        if (last >= 0) step = Math.min(step, findPurchaseTick(world, plan, target, last, quote));
       }
     }
-    if (bulk) addCurrency(layerId, BN.sumProducts(production, gains));
-    return rate;
+    return step;
   }
 
-  // 60-second ring buffer for live waveform chart
-  let incomeHistory = { 1: [], 2: [], 3: [], 4: [] };
-  let historySampleTimer = 0;
+  function acceptFold(fold, source, collapse = false) {
+    if (!fold.ok) return fold;
+    const parent = getWorld(fold.parentId);
+    for (const id of fold.removedWorldIds) {
+      invalidateWorld(id);
+      sceneRevs.delete(id);
+      incomeHistory.delete(id);
+    }
+    const plan = cachedTickPlan.get(parent.id);
+    if (plan) {
+      plan.buyQuote = undefined;
+      plan.machineBalance = undefined;
+    }
+    bumpScene(parent);
+    penetrationDirty = true;
+    const gateOpened = parent.slots.solidMask === FULL_MASK;
+    if (gateOpened) openedGates.add(parent.id);
+    emit('solidify', { worldId: fold.solidifiedWorldId, parentId: parent.id, layer: source.layer,
+      slotIdx: fold.slotIdx, gateOpened, removedWorldIds: fold.removedWorldIds });
+    if (collapse) emit('collapse', { worldId: source.id, parentId: parent.id,
+      fromLayer: source.layer, toLayer: parent.layer, firstCollapse: fold.worldId === parent.id });
+    return fold;
+  }
 
-  function sampleIncomeHistory(dt, rates) {
+  function createChild(parentId, slotIdx, queued = false) {
+    const created = Multiverse.createSlot(state, parentId, slotIdx);
+    if (!created.ok) return created;
+    const parent = getWorld(parentId);
+    const child = getWorld(created.worldId);
+    getTickPlan(child);
+    bumpScene(parent);
+    if (queued) parent.auto.queueSlot = slotIdx;
+    else state.viewingWorldId = child.id;
+    state.runningWorldId = child.id;
+    penetrationDirty = globalSolidifyPending = true;
+    return created;
+  }
+
+  function settleSegment(dt, offline, command) {
+    const oldViewing = state.viewingWorldId;
+    const oldRunning = state.runningWorldId;
+    const clicks = getClockClicks(dt);
+    const beat = clicks > 0 && Math.abs(state.autoTimer + dt - clicks * AUTO_INTERVAL) <= TIME_EPSILON;
+    readySlots.length = 0;
+    openedGates.clear();
+
+    // A. Keep the old modifiers and slot weights until the entire path is paid.
+    if (dt > 0) {
+      for (const world of path) {
+        const plan = getTickPlan(world);
+        produce(world, plan, dt, plan.autoClick ? clicks : 0, offline);
+      }
+      state.autoTimer = Math.max(0, state.autoTimer + dt - clicks * AUTO_INTERVAL);
+      state.stats.playTimeSec += dt;
+    }
+
+    // B. Process this world's purchase beat and the already-running machine clocks.
+    for (let i = 0; i < path.length; i++) {
+      const world = path[i];
+      const plan = getTickPlan(world);
+      if (isMachine(world, plan)) advanceMachine(world, plan, dt, beat, offline);
+      else if (i === 0 && beat) {
+        autoBuy(world, offline);
+        if (readyOnPurchaseBeat(world)) readySlots.push(world.id);
+      }
+    }
+    if (command?.purchase) command.outcome = command.purchase();
+
+    // C. Commit occupied slots in source-layer order. Only a local machine
+    // queue opens a slot, using the ordinary creation and price checks.
+    if (command?.change && !command.foldId) command.outcome = command.change();
+    const running = getActiveWorld();
+    if (running && (beat || (command?.startQueue && command.outcome?.ok)) &&
+        isMachine(running, getTickPlan(running))) {
+      const slot = getQueueSlot(running);
+      if (slot?.ok) createChild(running.id, slot.slotIdx, true);
+    }
+
+    const sources = globalSolidifyPending ? WorldAuto.shouldTriggerGlobalAutoSolidify(state) : null;
+    globalSolidifyPending = false;
+    const manual = command?.foldId ? getWorld(command.foldId) : null;
+    for (let layer = 1; layer <= 3; layer++) {
+      if (manual?.layer === layer) command.outcome = command.change();
+      if (sources?.[layer]) {
+        for (const fold of Multiverse.solidifyAllUnfrozen(state, layer)) acceptFold(fold, { layer });
+      }
+      for (const id of readySlots) {
+        if (id === command?.foldId) continue;
+        const world = getWorld(id);
+        if (world?.layer === layer) acceptFold(Multiverse.solidifyWorld(state, id), world);
+      }
+    }
+    if (command?.foldId && !command.outcome) command.outcome = command.change();
+
+    // D. Publish changed penetration before authorized ancestor purchases.
+    refreshPenetration();
+    for (let i = 1; i < path.length; i++) {
+      const world = path[i];
+      if (getWorld(world.id) && world.auto.authorized && (openedGates.has(world.id) || beat) &&
+          !isMachine(world, getTickPlan(world))) autoBuy(world, offline);
+      openedGates.delete(world.id);
+    }
+    for (const id of openedGates) {
+      const world = getWorld(id);
+      if (world?.auto.authorized && !isMachine(world, getTickPlan(world))) autoBuy(world, offline);
+    }
+    refreshPenetration();
+
+    if (oldViewing !== state.viewingWorldId || oldRunning !== state.runningWorldId) {
+      emitWorldChanged(oldViewing, oldRunning);
+    }
+  }
+
+  function updateRateDisplays() {
+    const viewing = getViewingWorld();
+    const running = getActiveWorld();
+    Multiverse.getAncestors(state, running?.id, path);
+    if (viewing && !path.includes(viewing)) refreshRate(viewing);
+    for (const world of path) refreshRate(world);
+  }
+
+  function advanceTransactions(duration, offline, command) {
+    const previousQueue = eventQueue;
+    const queue = !suppressEvents && (listeners.unlock.length || listeners.solidify.length ||
+      listeners.collapse.length || listeners.worldChanged.length || (!offline && listeners.produce.length)) ? [] : null;
+    eventQueue = queue;
+    try {
+      let remaining = duration;
+      if (command) {
+        Multiverse.getAncestors(state, state.runningWorldId, path);
+        settleSegment(0, offline, command);
+      }
+      while (true) {
+        Multiverse.getAncestors(state, state.runningWorldId, path);
+        const step = nextSegment(remaining);
+        if (step === Infinity) break;
+        settleSegment(step, offline);
+        remaining = Math.max(0, remaining - step);
+      }
+      updateRateDisplays();
+      return command?.outcome;
+    } finally {
+      eventQueue = previousQueue;
+      if (queue) {
+        for (let i = 0; i < queue.length; i += 2) emit(queue[i], queue[i + 1]);
+      }
+    }
+  }
+
+  function tickBulk(duration, options = {}) {
+    if (!Number.isFinite(duration) || duration <= 0) return 0;
+    const elapsed = Math.min(duration, MAX_OFFLINE_SEC);
+    advanceTransactions(elapsed, options.offline !== false);
+    if (options.offline === false) sampleIncomeHistory(elapsed);
+    return elapsed;
+  }
+
+  function tick(dt, options = {}) {
+    return tickBulk(dt, { offline: !!options.offline });
+  }
+
+  function simulateElapsed(elapsedSec) {
+    return tickBulk(Math.min(MAX_OFFLINE_SEC, Number(elapsedSec) || 0));
+  }
+
+  function getBreadcrumb(worldId) {
+    return Multiverse.getBreadcrumb(state, resolveWorld(worldId)?.id);
+  }
+
+  function getSlotDefs(parentId) {
+    const parent = resolveWorld(parentId);
+    if (!parent?.slots) return [];
+    getDirectRate(parent);
+    return Multiverse.getSlotDefs(state, parent.id);
+  }
+
+  function getPenetrationSummary(layerId) {
+    return Multiverse.getPenetrationForLayer(penetration, layerId ?? getViewingWorld()?.layer);
+  }
+
+  function canSolidify(worldId) {
+    const world = resolveWorld(worldId);
+    if (world) getTickPlan(world);
+    return Multiverse.canSolidify(state, world?.id);
+  }
+
+  function canCollapse(worldId) {
+    const world = resolveWorld(worldId);
+    if (!world || world.layer >= 4) return false;
+    if (world.parentId !== null) return canSolidify(world.id).ok;
+    const def = getLayerDef(world.layer);
+    return !!def.collapseTarget && !!world.blocks[def.capstoneId]?.unlocked &&
+      BN.gte(world.runEarned, BN.from(def.collapseTarget));
+  }
+
+  function getCollapseProgress(worldId) {
+    const world = resolveWorld(worldId);
+    const target = world && getLayerDef(world.layer).collapseTarget;
+    if (!target) return 1;
+    const log = BN.isZero(world.runEarned) ? 0 : Math.max(0, BN.log10(world.runEarned));
+    return Math.min(1, log / BN.log10(BN.from(target)));
+  }
+
+  function getSceneView(worldId) {
+    const world = resolveWorld(worldId);
+    if (!world) return null;
+    if (!sceneRevs.has(world.id)) bumpScene(world);
+    const scene = sceneRevs.get(world.id);
+    if (!scene.unlocked) {
+      const unlocked = {};
+      for (const [id, block] of Object.entries(world.blocks)) unlocked[id] = block.unlocked;
+      if (world.slots) unlocked[getOriginIdOfLayer(world.layer)] = world.slots.solidMask === FULL_MASK;
+      scene.unlocked = Object.freeze(unlocked);
+    }
+    return { worldId: world.id, sceneRev: scene.rev, layer: world.layer,
+      selectedId: world.selectedId, unlocked: scene.unlocked, blocks: world.blocks, slots: world.slots,
+      slotDefs: getSlotDefs(world.id), canCollapse: canCollapse(world.id) };
+  }
+
+  function emitWorldChanged(previousViewingWorldId, previousRunningWorldId) {
+    const { viewingWorldId, runningWorldId } = state;
+    const worldId = viewingWorldId === previousViewingWorldId && runningWorldId !== previousRunningWorldId
+      ? runningWorldId : viewingWorldId;
+    emit('worldChanged', { worldId, viewingWorldId, runningWorldId,
+      previousViewingWorldId, previousRunningWorldId, layer: getWorld(worldId)?.layer });
+  }
+
+  function selectWorld(worldId) {
+    const world = getWorld(worldId);
+    if (!world) return result(false, 'world_missing', worldId ?? null);
+    const previous = state.viewingWorldId;
+    state.viewingWorldId = worldId;
+    refreshRate(world);
+    if (previous !== worldId) emitWorldChanged(previous, state.runningWorldId);
+    return result(true, '', worldId);
+  }
+
+  function enterSlot(parentId, slotIdx) {
+    if (!Number.isInteger(slotIdx) || slotIdx < 0 || slotIdx >= 10) return result(false, 'invalid_slot');
+    const parent = getWorld(parentId);
+    if (!parent?.slots) return result(false, 'invalid_parent');
+    if (parent.slots.solidMask & (1 << slotIdx)) return result(false, 'slot_solid', parentId);
+    const child = getLiveChild(parent, slotIdx);
+    return child ? selectWorld(child.id) : result(false, 'slot_empty', parentId);
+  }
+
+  function exitToParent() {
+    const world = getViewingWorld();
+    return world?.parentId ? selectWorld(world.parentId) : result(false, 'no_parent', world?.id ?? null);
+  }
+
+  function switchRootLayer(layerId) {
+    const world = getLayerWorld(layerId);
+    return world ? selectWorld(world.id) : result(false, 'layer_unavailable');
+  }
+
+  // The caller supplies elapsed time through tick/tickBulk. Commands settle
+  // at that same clock boundary before changing the world or its modifiers.
+  function setRunningWorld(worldId) {
+    if (!getWorld(worldId)) return result(false, 'world_missing', worldId ?? null);
+    return advanceTransactions(0, false, { startQueue: true, change() {
+      if (!getWorld(worldId)) return result(false, 'world_missing', worldId ?? null);
+      state.runningWorldId = worldId;
+      return result(true, '', worldId);
+    } });
+  }
+
+  function createSlot(parentId, slotIdx) {
+    if (!getWorld(parentId)) return result(false, 'invalid_parent');
+    return advanceTransactions(0, false, { startQueue: true, change: () => createChild(parentId, slotIdx) });
+  }
+
+  function solidifyWorld(worldId) {
+    return foldWorld(worldId, false);
+  }
+
+  function collapseWorld(worldId) {
+    return foldWorld(worldId, true);
+  }
+
+  function foldWorld(worldId, collapse) {
+    if (!getWorld(worldId)) return result(false, 'world_missing', worldId ?? null);
+    return advanceTransactions(0, false, { foldId: worldId, change() {
+      const world = getWorld(worldId);
+      if (!world) return result(false, 'world_missing', worldId ?? null);
+      getTickPlan(world);
+      const ascending = world.parentId === null;
+      const fold = collapse ? Multiverse.collapseAscend(state, worldId) : Multiverse.solidifyWorld(state, worldId);
+      if (!fold.ok) return fold;
+      if (collapse && !ascending) state.stats.totalCollapses = addCounter(state.stats.totalCollapses, 1);
+      acceptFold(fold, world, collapse || ascending);
+      if (ascending) globalSolidifyPending = true;
+      return result(true, '', fold.worldId);
+    } });
+  }
+
+  function toggleAutoAuth(worldId, enabled) {
+    const world = getWorld(worldId);
+    if (!world) return result(false, 'world_missing', worldId ?? null);
+    return advanceTransactions(0, false, { purchase() {
+      if (!getWorld(worldId)) return result(false, 'world_missing', worldId ?? null);
+      const plan = getTickPlan(world);
+      if (enabled && !world.auto.grants.auto_unlock) return result(false, 'auto_unlock_locked', worldId);
+      world.auto.authorized = !!enabled;
+      plan.buyQuote = undefined;
+      return result(true, '', worldId);
+    } });
+  }
+
+  function act(worldId, blockId, action, amount, options = {}) {
+    if (!getWorld(worldId)) return result(false, 'world_missing', worldId ?? null);
+    return advanceTransactions(0, !!options.offline, { purchase() {
+      const world = getWorld(worldId);
+      if (!world) return result(false, 'world_missing', worldId ?? null);
+      const applied = applyAction(world, blockId, action, amount, !!options.offline);
+      if (applied.ok) getTickPlan(world);
+      return applied;
+    } });
+  }
+
+  function selectBlock(worldId, id) {
+    const world = getWorld(worldId);
+    if (!world) return result(false, 'world_missing', worldId ?? null);
+    const slot = /^slot_([0-9])$/.exec(id);
+    if (!isBlockVisible(id, worldId) && !(world.slots && slot)) return result(false, 'block_hidden', worldId);
+    world.selectedId = id;
+    return result(true, '', worldId);
+  }
+
+  function setBuyAmount(amount) {
+    if (!isBuyAmountUnlocked(amount)) return result(false, 'buy_amount_locked', state.viewingWorldId);
+    state.buyAmount = String(amount) === '1' || String(amount) === '10' ? Number(amount) : amount;
+    return result(true, '', state.viewingWorldId);
+  }
+
+  function sampleIncomeHistory(dt) {
     historySampleTimer += dt;
-    if (historySampleTimer < 1.0) return;
-    historySampleTimer -= 1.0;
-    if (historySampleTimer > 1.0) historySampleTimer = 0;
-
-    for (const l of HB.LAYERS) {
-      if (!state.layers[l.id].unlocked) continue;
-      const r = rates[l.id];
-      const logVal = BN.isZero(r) ? 0 : Math.max(0, BN.log10(BN.add(r, BN.from(1))));
-      const arr = incomeHistory[l.id];
-      arr.push({ logVal, rate: BN.clone(r) });
-      if (arr.length > 60) arr.shift();
+    if (historySampleTimer < 1) return;
+    historySampleTimer %= 1;
+    for (const world of path) {
+      const rate = world.ratePerSec;
+      let history = incomeHistory.get(world.id);
+      if (!history) incomeHistory.set(world.id, history = []);
+      history.push({ logVal: BN.isZero(rate) ? 0 : BN.log10(BN.add(rate, ONE)), rate: BN.clone(rate) });
+      if (history.length > 60) history.shift();
     }
   }
 
-  function getLayerIncomeBreakdown(layerId) {
-    const lState = state.layers[layerId];
-    const { mods, rateById, totalRate } = getLayerRates(layerId);
-    const compressedBoost = getCompressedBoost(layerId);
+  function getLayerIncomeBreakdown(worldId) {
+    const world = resolveWorld(worldId);
+    if (!world) return null;
+    const plan = refreshRate(world);
+    const { mods } = plan;
+    const totalRate = world.ratePerSec;
     const items = [];
-
-    // Check compressed origin block in this layer
-    for (const cid of Object.keys(HB.CIV_BLOCKS)) {
-      const cDef = HB.CIV_BLOCKS[cid];
-      const cState = state.civBlocks[cid];
-      if (cDef.layer === layerId && cState.unlocked) {
-        items.push({
-          id: cid,
-          name: cDef.name,
-          icon: cDef.icon,
-          isCiv: true,
-          count: cState.stacks,
-          level: cState.level,
-          rate: rateById[cid] || BN.from(0)
-        });
-      }
+    if (world.slots) {
+      const civ = getCivBlockForLayer(world.layer - 1);
+      const activeSlots = getSlotDefs(world.id).filter(slot => slot.status !== 'empty');
+      items.push({ id: civ.id, name: civ.name, icon: civ.icon, isCiv: true,
+        count: activeSlots.length, level: 0, rate: getDirectRate(world, plan) });
     }
-
-    // Check normal blocks in this layer
-    const layerBlocks = getLayerBlocks(layerId);
-    for (let i = 0; i < layerBlocks.length; i++) {
-      const def = layerBlocks[i];
-      const bState = state.blocks[def.id];
-      const rate = rateById[def.id];
-      if (!bState.unlocked || !rate) continue;
-
-      const eff = getEffectiveBlockStats(def.id);
-      items.push({
-        id: def.id,
-        name: def.name,
-        icon: def.icon,
-        isCiv: false,
-        count: eff.effCount,
-        level: eff.effLevel,
-        rate
-      });
+    for (const def of getLayerBlocks(world.layer)) {
+      const rate = plan.localRateById[def.id];
+      if (!rate) continue;
+      const { effCount, effLevel } = effectiveStats(world.blocks[def.id], def.id, mods.profile);
+      items.push({ id: def.id, name: def.name, icon: def.icon, isCiv: false,
+        count: effCount, level: effLevel, rate: BN.mul(rate, plan.externalMult) });
     }
-
-    for (const it of items) {
-      if (BN.isZero(totalRate)) {
-        it.pct = 0;
-      } else {
-        const ratio = BN.toNumber(BN.div(it.rate, totalRate));
-        it.pct = Number.isFinite(ratio) ? Math.max(0, Math.min(100, ratio * 100)) : 0;
-      }
+    for (const item of items) {
+      item.pct = BN.isZero(totalRate) ? 0 : Math.min(100, 100 * BN.toNumber(BN.div(item.rate, totalRate)));
     }
-
     items.sort((a, b) => BN.cmp(b.rate, a.rate));
-
     return {
-      totalRate,
-      perMin: BN.mul(totalRate, BN.from(60)),
-      runEarned: lState.runEarned,
-      totalEarned: lState.totalEarned,
-      mods: {
-        prodMult: mods.prodMult,
-        speedMult: mods.speedMult,
-        auraMult: mods.auraMult,
-        msLayerMult: mods.msLayerMult,
-        totalMilestones: mods.totalMilestones,
-        compressedBoost
-      },
-      history: incomeHistory[layerId] || [],
-      items
+      worldId: world.id, totalRate, perMin: BN.mul(totalRate, 60), localRate: world.localRatePerSec,
+      runEarned: world.runEarned, totalEarned: world.totalEarned,
+      mods: { prodMult: mods.prodMult, speedMult: mods.speedMult, auraMult: mods.auraMult,
+        msLayerMult: mods.msLayerMult, totalMilestones: mods.totalMilestones, compressedBoost: mods.externalMult },
+      history: incomeHistory.get(world.id) ?? [], items
     };
-  }
-
-  function getChainEdgePercent(sourceId, targetId) {
-    const source = getBlockDef(sourceId);
-    const target = getBlockDef(targetId);
-    if (!source || !target?.parents.includes(sourceId)) return 0;
-    const { effCount, effLevel } = getEffectiveBlockStats(sourceId);
-    return (Math.max(0, effCount - 1) * PARENT_PER_COUNT_PERCENT +
-      Math.floor(effLevel / 5) * PARENT_PER_5_LV_PERCENT) * getConvergenceBonuses(target.layer).chainMult;
   }
 
   function getAuraContribution(trait, count) {
@@ -1985,103 +1567,111 @@
     return weight * (1 + 0.5 * Math.log2(count));
   }
 
-  function getLayerAuraBreakdown(layerId) {
+  function getLayerAuraBreakdown(worldId) {
+    const world = resolveWorld(worldId);
+    if (!world) return null;
     const production = [];
     const speed = [];
     let nearest = null;
-    const conv = getConvergenceBonuses(layerId);
-    for (const def of getLayerBlocks(layerId)) {
-      const { id, name, trait } = def;
-      const { unlocked, count } = state.blocks[id];
-      const { effCount, effLevel } = getEffectiveBlockStats(id);
+    const mods = getMods(world);
+    for (const { id, name, trait } of getLayerBlocks(world.layer)) {
+      const block = world.blocks[id];
+      if (!block) continue;
+      const { unlocked, count } = block;
+      const { effCount, effLevel } = effectiveStats(block, id, mods.profile);
       if (trait?.type === 'global_mult' || trait?.type === 'global_speed') {
         const current = getAuraContribution(trait, effCount);
-        const next = getAuraContribution(trait, unlocked ? effCount + 1 : 1 + conv.freeCount);
-        const entries = trait.type === 'global_speed' ? speed : production;
-        entries.push({ id, name, unlocked, expansions: Math.max(0, count - 1), current, delta: next - current });
+        const next = getAuraContribution(trait, unlocked ? effCount + 1 : 1 + mods.profile.freeCount);
+        (trait.type === 'global_speed' ? speed : production).push({
+          id, name, unlocked, expansions: Math.max(0, count - 1), current, delta: next - current
+        });
       }
       if (!unlocked) continue;
-      const level = getNextLevelMilestone(id);
+      const level = getNextLevelMilestone(id, world.id);
       if (level != null && (!nearest || level - effLevel < nearest.remaining)) {
         nearest = { id, name, level, remaining: level - effLevel };
       }
     }
-    const mods = getCachedMods(layerId);
-    return {
-      production, speed, nearest,
-      speedPool: Math.min(3, 1 + speed.reduce((sum, item) => sum + item.current, 0)),
-      milestoneCount: mods.totalMilestones,
-      milestonePercent: mods.totalMilestones * MS_LAYER_BONUS_PERCENT
-    };
+    return { production, speed, nearest, speedPool: Math.min(3, 1 + speed.reduce((sum, item) => sum + item.current, 0)),
+      milestoneCount: mods.totalMilestones, milestonePercent: mods.totalMilestones * MS_LAYER_BONUS_PERCENT };
   }
 
-  function getBlockYieldBreakdown(id) {
-    const civ = HB.CIV_BLOCKS[id];
-    if (civ) {
-      const block = state.civBlocks[id];
-      const mods = getCachedMods(civ.layer);
-      return {
-        stacks: 1 + (Math.max(1, block.stacks - 9) - 1) * 0.25,
-        automatic: 1 + block.level * 0.5,
-        production: mods.prodMult,
-        speed: mods.speedMult
-      };
-    }
+  function getBlockYieldBreakdown(id, worldId) {
+    const world = resolveWorld(worldId);
     const def = getBlockDef(id);
-    if (!def) return null;
-    const eff = getEffectiveBlockStats(id);
+    if (!world) return null;
+    const mods = getMods(world);
+    if (isWorldOrigin(id, world)) {
+      return { rate: getDirectRate(world), production: ONE, speed: 1 };
+    }
+    if (!def || !world.blocks[id]) return null;
+    const eff = effectiveStats(world.blocks[id], id, mods.profile);
     const synergy = def.trait?.type === 'synergy' ? def.trait : null;
-    const mods = getCachedMods(def.layer);
     return {
       ...eff,
-      parent: 1 + getParentChainBonus(id),
-      milestone: getMilestoneMultiplier(state.blocks[id], eff.effCount, eff.effLevel),
-      synergy: synergy ? 1 + synergy.perCount * getEffectiveBlockStats(synergy.target).effCount : 1,
-      trait: getExpectedTraitMult(def.trait),
-      production: mods.prodMult,
-      speed: mods.speedMult
+      parent: 1 + getParentChainBonusPercent(def, world, mods.profile) / 100,
+      milestone: getMilestoneMultiplier(world.blocks[id], eff.effCount, eff.effLevel),
+      synergy: synergy ? 1 + synergy.perCount *
+        effectiveStats(world.blocks[synergy.target], synergy.target, mods.profile).effCount : 1,
+      trait: getExpectedTraitMult(def.trait), production: mods.prodMult, speed: mods.speedMult
     };
   }
 
-  function getPurchasePreview(id, action, levels = 1) {
+  function getPurchasePreview(id, action, levels = 1, worldId) {
+    const world = resolveWorld(worldId);
     const def = getBlockDef(id);
-    const civ = HB.CIV_BLOCKS[id];
-    if ((!def && !civ) || levels <= 0) return null;
-    const layerId = (def || civ).layer;
-    const plan = getLayerRates(layerId);
-    if (civ) {
-      const core = state.civBlocks[id];
-      if (core.techLevel < 10 || action !== 'upgrade') return null;
-      const { stacks, production } = getBlockYieldBreakdown(id);
-      const factor = BN.mul(production, BN.from(stacks * levels));
-      const extra = civ.baseAuto * 0.5 / getBlockCycle(id, plan.mods) + (plan.autoClick ? 1 / AUTO_INTERVAL : 0);
-      return { rate: BN.mul(factor, BN.from(extra)), perClick: factor };
-    }
+    const block = world?.blocks[id];
+    if (!def || !block || !Number.isSafeInteger(levels) || levels <= 0) return null;
+    const upgrade = action === 'upgrade';
+    const build = action === 'build' || action === 'unlock';
+    if ((!build && !upgrade && action !== 'expand') ||
+        (!block.unlocked && (!build || !canReachLockedBlock(def, world.id))) ||
+        (block.unlocked && action === 'unlock') ||
+        (upgrade && block.level > Number.MAX_SAFE_INTEGER - levels) ||
+        (!upgrade && (id === 'b001' || block.count >= Number.MAX_SAFE_INTEGER))) return null;
 
-    const block = state.blocks[id];
-    if (action === 'expand' && block.count >= Number.MAX_SAFE_INTEGER) return null;
-    const projected = { ...block, unlocked: true,
-      count: block.count + (action === 'upgrade' ? 0 : 1),
-      level: block.level + (action === 'upgrade' ? levels : 0) };
-    const future = getLayerModifiers(layerId, { ...state, blocks: { ...state.blocks, [id]: projected } });
-    const conv = getConvergenceBonuses(layerId);
-    const count = projected.count + (id === 'b001' ? 0 : conv.freeCount);
-    const level = projected.level + conv.freeLevel;
-    const detail = getBlockYieldBreakdown(id);
-    const base = BN.add(BN.from(def.baseYield), BN.mul(BN.from(def.upgradeDelta), BN.from(level)));
-    const factor = count * getMilestoneMultiplier(projected, count, level) * detail.parent * detail.synergy;
-    const yieldAmount = BN.mul(BN.mul(base, BN.from(factor)), future.prodMult);
-    const cycle = getBlockCycle(id, future);
+    const plan = getTickPlan(world);
+    const projected = { ...block, unlocked: true, count: block.count + Number(!upgrade),
+      level: block.level + (upgrade ? levels : 0) };
+    const draft = { ...world, blocks: { ...world.blocks, [id]: projected } };
+    const future = refreshExternalMods(draft, buildMods(draft, plan.mods.profile));
+    const yieldAmount = BN.mul(getLocalBlockYield(def, draft, future), future.externalMult);
+    const cycle = getBlockCycle(id, future, world.id);
     const clickRate = plan.autoClick ? 1 / AUTO_INTERVAL : 0;
-    const frequency = cycle > 0 ? detail.trait * (1 + getClickAcceleration(def, 1) * clickRate) / cycle : clickRate;
+    const frequency = cycle > 0
+      ? getExpectedTraitMult(def.trait) * (1 + getClickAcceleration(def, 1) * clickRate) / cycle : clickRate;
     return {
-      rate: BN.sub(BN.mul(yieldAmount, BN.from(frequency)), plan.rateById[id] || BN.from(0)),
-      perClick: cycle === 0 ? BN.sub(yieldAmount, getBlockYield(id, plan.mods)) : null,
+      rate: BN.sub(BN.mul(yieldAmount, frequency), getBlockIncomeRate(id, world.id)),
+      perClick: cycle === 0 ? BN.sub(yieldAmount, getBlockYield(id, plan.mods, world.id)) : null,
       auraPoints: 100 * BN.toNumber(BN.sub(future.auraMult, plan.mods.auraMult)),
       speed: future.speedMult - plan.mods.speedMult,
       milestonePoints: (future.totalMilestones - plan.mods.totalMilestones) * MS_LAYER_BONUS_PERCENT
     };
   }
+
+  function initializeRuntime() {
+    cachedMods.clear();
+    cachedTickPlan.clear();
+    for (const world of Object.values(state.worlds)) getTickPlan(world);
+    penetrationDirty = true;
+    refreshPenetration();
+    updateRateDisplays();
+  }
+
+  function invalidateMods(worldId) {
+    if (worldId == null) {
+      initializeRuntime();
+    } else {
+      const world = resolveWorld(worldId);
+      if (!world) return;
+      invalidateWorld(world.id);
+      getTickPlan(world);
+      refreshPenetration();
+      refreshRate(world);
+    }
+  }
+
+  initializeRuntime();
 
   const SAVE_STORE = 'saves';
   let storageDatabase;
@@ -2220,180 +1810,6 @@
     }
   }
 
-  function isRecord(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value);
-  }
-
-  function isCounter(value) {
-    return Number.isSafeInteger(value) && value >= 0;
-  }
-
-  function isNonnegative(value) {
-    return Number.isFinite(value) && value >= 0;
-  }
-
-  function readSavedAmount(value) {
-    const validParts = isRecord(value) && Number.isFinite(value.m) && Number.isInteger(value.e) &&
-      ((value.m === 0 && value.e === 0) ||
-       (value.m >= 1 && value.m < 10 && value.e >= -300 && value.e <= 1e9));
-    if (validParts) {
-      if (Object.hasOwn(value, 'd') || Object.hasOwn(value, 's')) {
-        if (Object.hasOwn(value, 'i') || Object.hasOwn(value, 'x') || Object.hasOwn(value, 'n')) {
-          throw new Error('Conflicting exact save amount');
-        }
-        const amount = BN.from(value);
-        if (amount.d !== undefined && amount.d === value.d && amount.s === value.s) return amount;
-        throw new Error('Invalid exact save amount');
-      }
-      const amount = BN.from(value);
-      if (Object.hasOwn(value, 'x') || Object.hasOwn(value, 'n')) {
-        if (!Object.hasOwn(value, 'i') && amount.x === value.x && amount.n === value.n &&
-            (amount.x !== undefined || amount.n !== undefined)) return amount;
-        throw new Error('Invalid exact save amount');
-      }
-      if (!Object.hasOwn(value, 'i')) return amount;
-      const exact = isCounter(value.i) ? BN.from(value.i) : null;
-      if (exact && exact.m === value.m && exact.e === value.e) return exact;
-      throw new Error('Invalid exact save amount');
-    }
-    if (isNonnegative(value)) {
-      const amount = BN.from(value);
-      if (value === 0 || !BN.isZero(amount)) return amount;
-    }
-    if (typeof value === 'string') {
-      const decimal = /^\+?(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(value);
-      if (decimal && (decimal[1] || decimal[2])) {
-        const digits = decimal[1] + (decimal[2] ?? '');
-        const first = digits.search(/[1-9]/);
-        const exponent = Number(decimal[3] ?? 0);
-        const normalizedExponent = decimal[1].length - first - 1 + exponent;
-        if (Number.isFinite(exponent) && (first === -1 || (normalizedExponent >= -300 && normalizedExponent <= 1e9))) {
-          const amount = BN.from(value);
-          if (first === -1 || !BN.isZero(amount)) return amount;
-        }
-      }
-    }
-    throw new Error('Invalid save amount');
-  }
-
-  function readSavedSurge(def, block, layer, saved, cycle) {
-    if (def.trait?.type !== 'surge' || !block.unlocked || !isRecord(saved) ||
-        saved.cyc !== cycle ||
-        !isNonnegative(saved.progress) || !isNonnegative(saved.time) || !isCounter(saved.clicks) ||
-        !isNonnegative(saved.carry) || saved.carry >= 1 || saved.carry > block.progress) return false;
-    const baseY = readSavedAmount(saved.baseY);
-    if (BN.isZero(baseY)) return false;
-    const { cyc, progress, time, clicks, carry } = saved;
-    const tracked = { def, layerId: def.layer, cyc, baseY, progress, time, clicks, carry: 0 };
-    const work = surgeProgress(tracked, 0, 0);
-    if (!isCounter(Math.floor(work * 100))) return false;
-    const expected = getSurgeExpectation(getSurgeModel(def.trait), work);
-    if (expected.progress + carry !== block.progress) return false;
-    tracked.carry = carry;
-    tracked.expected = expected;
-    tracked.paid = expected.completions;
-    if (Object.hasOwn(saved, 'credit')) {
-      const credit = saved.credit;
-      if (!isRecord(credit) || !isNonnegative(credit.completed) || credit.completed > tracked.paid) return false;
-      const gained = surgeIncome(def.trait, baseY, tracked.paid - credit.completed);
-      const restored = { completed: credit.completed, base: {} };
-      for (const field of surgeLedgerFields) {
-        const base = readSavedAmount(credit[field]);
-        if (BN.cmp(BN.add(base, gained), layer[field]) !== 0) return false;
-        restored[field] = layer[field];
-        restored.base[field] = base;
-      }
-      tracked.credit = restored;
-    }
-    trackedSurges.set(block, tracked);
-    return true;
-  }
-
-  function readSave(parsed) {
-    if (!isRecord(parsed) || parsed.version !== 1 ||
-        !isCounter(parsed.lastSaveTime) || parsed.lastSaveTime === 0 ||
-        (Object.hasOwn(parsed, 'saveRev') && !isCounter(parsed.saveRev)) ||
-        !isRecord(parsed.discovered) || parsed.discovered.b001 !== true || !isRecord(parsed.stats) ||
-        !isRecord(parsed.layers) || !isRecord(parsed.blocks) || !isRecord(parsed.civBlocks)) return null;
-    if (!isCounter(parsed.stats.totalClicks) || !isCounter(parsed.stats.totalCollapses) ||
-        !isNonnegative(parsed.stats.playTimeSec)) return null;
-
-    const fresh = createInitialState();
-    fresh.saveRev = parsed.saveRev ?? 0;
-    if (Object.hasOwn(parsed, 'autoTimer')) {
-      if (!isNonnegative(parsed.autoTimer) || parsed.autoTimer >= AUTO_INTERVAL) return null;
-      fresh.autoTimer = parsed.autoTimer;
-    }
-    fresh.lastSaveTime = parsed.lastSaveTime;
-    fresh.stats.totalClicks = parsed.stats.totalClicks;
-    fresh.stats.totalCollapses = parsed.stats.totalCollapses;
-    fresh.stats.playTimeSec = parsed.stats.playTimeSec;
-    for (const [id, discovered] of Object.entries(parsed.discovered)) {
-      if (!Object.hasOwn(HB.BLOCKS, id) || typeof discovered !== 'boolean') return null;
-      fresh.discovered[id] = discovered;
-    }
-    for (const l of HB.LAYERS) {
-      const src = parsed.layers[l.id];
-      if (!isRecord(src) || typeof src.unlocked !== 'boolean' || !isCounter(src.collapseCount) ||
-          (l.id === 1 && !src.unlocked)) return null;
-      fresh.layers[l.id].unlocked = src.unlocked;
-      fresh.layers[l.id].currency = readSavedAmount(src.currency);
-      fresh.layers[l.id].runEarned = readSavedAmount(src.runEarned);
-      fresh.layers[l.id].totalEarned = readSavedAmount(src.totalEarned);
-      fresh.layers[l.id].collapseCount = src.collapseCount;
-      if (Object.hasOwn(src, 'ratePerSec')) readSavedAmount(src.ratePerSec);
-    }
-
-    for (const b of HB.BLOCK_LIST) {
-      const src = parsed.blocks[b.id];
-      if (!isRecord(src) || typeof src.unlocked !== 'boolean' || !isCounter(src.count) ||
-          !isCounter(src.level) || !isNonnegative(src.progress) || src.progress > 50 ||
-          src.unlocked !== (src.count > 0) || (b.id === 'b001' && !src.unlocked)) return null;
-      fresh.blocks[b.id] = { unlocked: src.unlocked, count: src.count, level: src.level, progress: src.progress };
-    }
-
-    for (const cid of Object.keys(HB.CIV_BLOCKS)) {
-      const src = parsed.civBlocks[cid];
-      if (!isRecord(src) || typeof src.unlocked !== 'boolean' || !isCounter(src.stacks) ||
-          !isCounter(src.level) || !isNonnegative(src.progress) || src.progress >= 1) return null;
-      // Early version 1 saves derived convergence tech from their stack count.
-      const techLevel = Object.hasOwn(src, 'techLevel') ? src.techLevel : Math.min(10, src.stacks);
-      const loopTimer = Object.hasOwn(src, 'loopTimer') ? src.loopTimer : 0;
-      if (!isCounter(techLevel) || techLevel > 10 || !isNonnegative(loopTimer) || loopTimer >= LOOP_INTERVAL) return null;
-      const automations = fresh.civBlocks[cid].automations;
-      if (Object.hasOwn(src, 'automations')) {
-        if (!isRecord(src.automations)) return null;
-        for (const [key, enabled] of Object.entries(src.automations)) {
-          if (!Object.hasOwn(automations, key) || typeof enabled !== 'boolean') return null;
-          automations[key] = enabled;
-        }
-      }
-      for (const tech of getConvergenceTechList(cid).slice(0, techLevel)) {
-        if (tech.grantAuto) automations[tech.grantAuto] = true;
-      }
-      fresh.civBlocks[cid] = { unlocked: src.unlocked, stacks: src.stacks, techLevel,
-        level: src.level, progress: src.progress, automations, loopTimer };
-    }
-
-    const saveMods = {};
-    for (const b of HB.BLOCK_LIST) {
-      const src = parsed.blocks[b.id];
-      if (!Object.hasOwn(src, 'surge')) continue;
-      const mods = saveMods[b.layer] ??= getLayerModifiers(b.layer, fresh);
-      if (!readSavedSurge(b, fresh.blocks[b.id], fresh.layers[b.layer], src.surge, getBlockCycle(b.id, mods))) return null;
-    }
-
-    const { activeLayer, selectedId, buyAmount } = parsed;
-    if (!isCounter(activeLayer) || !fresh.layers[activeLayer]?.unlocked ||
-        typeof selectedId !== 'string' ||
-        (!Object.hasOwn(HB.BLOCKS, selectedId) && !Object.hasOwn(HB.CIV_BLOCKS, selectedId)) ||
-        (buyAmount !== 1 && buyAmount !== 10 && buyAmount !== 'max' && buyAmount !== 'milestone')) return null;
-    fresh.activeLayer = activeLayer;
-    fresh.selectedId = selectedId;
-    fresh.buyAmount = isBuyAmountUnlocked(buyAmount, fresh) ? buyAmount : 1;
-    return fresh;
-  }
-
   function enqueuePersistence(action) {
     const result = persistQueue.then(action);
     persistQueue = result.catch(() => {});
@@ -2416,34 +1832,31 @@
     return saveStatus;
   }
 
-  function serializeSave(candidate, now) {
-    const blocks = { ...candidate.blocks };
-    for (const def of HB.BLOCK_LIST) {
-      if (def.trait?.type !== 'surge') continue;
-      const block = blocks[def.id];
-      const tracked = block.unlocked && getTrackedSurge(block);
-      if (!tracked || tracked.paid !== tracked.expected.completions) continue;
-      if (candidate === state && !sameSurgeProduction(tracked, { cyc: getBlockCycle(def.id), baseY: getBlockYield(def.id) })) {
-        trackedSurges.delete(block);
-        continue;
-      }
-      const { cyc, baseY, progress, time, clicks, carry } = tracked;
-      const surge = { cyc, baseY, progress, time, clicks, carry };
-      const credit = tracked.credit;
-      if (matchesSurgeCredit(credit, candidate.layers[def.layer])) {
-        surge.credit = { completed: credit.completed, ...credit.base };
-      }
-      blocks[def.id] = { ...block, surge };
-    }
-    return JSON.stringify({ ...candidate, blocks, lastSaveTime: now });
+  function isCounter(value) {
+    return Number.isSafeInteger(value) && value >= 0;
+  }
+
+  function serializeSurge(block, def, world) {
+    const tracked = getTrackedSurge(block, def, world);
+    if (!tracked || tracked.paid !== tracked.expected.completions ||
+        !isCounter(tracked.clicks) || !isCounter(Math.floor(surgeProgress(tracked, 0, 0) * 100))) return null;
+    const { cyc, baseY, progress, time, clicks, carry, credit } = tracked;
+    const surge = { cyc, baseY, progress, time, clicks, carry };
+    if (matchesSurgeCredit(credit, world)) surge.credit = { completed: credit.completed, ...credit.base };
+    return surge;
   }
 
   function freezeSave(candidate, now) {
-    return JSON.parse(serializeSave(candidate, now));
+    return WorldSave.encode(candidate, now, serializeSurge);
+  }
+
+  function serializeSave(candidate, now) {
+    return JSON.stringify(freezeSave(candidate, Math.max(now, candidate.lastSaveTime)));
   }
 
   function persistState(candidate, { now = Date.now(), reset = false, newGeneration = false, signal } = {}) {
     if (benchmarkMode || signal?.aborted) return Promise.resolve('cancelled');
+    now = Math.max(now, candidate.lastSaveTime);
     const frozen = freezeSave(candidate, now);
     return enqueuePersistence(async () => {
       const status = await commitState(candidate, frozen, { now, reset, newGeneration, signal });
@@ -2527,66 +1940,60 @@
     return persistState(state, { signal });
   }
 
-  function simulateElapsed(elapsedSec) {
-    return advanceElapsed(elapsedSec, { offline: true });
-  }
-
-  function advanceElapsed(elapsedSec, opts) {
-    const clamped = Math.min(MAX_OFFLINE_SEC, Math.max(0, Number(elapsedSec) || 0));
-    if (clamped <= 0) return 0;
-    if (opts.offline) {
-      tick(clamped, { ...opts, bulk: {} });
-      return clamped;
-    }
-    const steps = Math.min(360, Math.max(1, Math.ceil(clamped / OFFLINE_STEP_SEC)));
-    const stepDt = clamped / steps;
-    const options = { ...opts, bulk: clamped > OFFLINE_STEP_SEC ? {} : null };
-    for (let i = 0; i < steps; i++) tick(stepDt, options);
-    return clamped;
+  function replaceState(fresh, notify = true) {
+    const previousViewing = state.viewingWorldId;
+    const previousRunning = state.runningWorldId;
+    state = fresh;
+    penetration = Multiverse.rebuildPenetration(fresh);
+    globalSolidifyPending = true;
+    historySampleTimer = 0;
+    cachedMods = new Map();
+    cachedTickPlan = new Map();
+    sceneRevs = new Map();
+    incomeHistory = new Map();
+    for (const world of Object.values(fresh.worlds)) bumpScene(world);
+    initializeRuntime();
+    if (notify) emitWorldChanged(previousViewing, previousRunning);
   }
 
   function settleLoadedSave(fresh, now) {
-    const previousState = state;
-    state = fresh;
-    invalidateMods();
+    if (now <= fresh.lastSaveTime) return null;
+    const previous = {
+      state, penetration, fingertipCount, fingertipMult, penetrationDirty, globalSolidifyPending,
+      historySampleTimer, cachedMods, cachedTickPlan, sceneRevs, incomeHistory, suppressEvents
+    };
+    const elapsedSec = Math.min(MAX_OFFLINE_SEC, Math.max(0, (now - fresh.lastSaveTime) / 1000));
+    const gained = { 1: ZERO, 2: ZERO, 3: ZERO, 4: ZERO };
     try {
-      const elapsedSec = Math.min(MAX_OFFLINE_SEC, Math.max(0, (now - fresh.lastSaveTime) / 1000));
-      if (elapsedSec === 0) {
-        refreshLayerRates();
-        return null;
-      }
-      if (elapsedSec < 5) {
-        simulateElapsed(elapsedSec);
-        return null;
-      }
-      const before = HB.LAYERS.map(l => fresh.layers[l.id].totalEarned);
-      simulateElapsed(elapsedSec);
-      const gained = {};
-      HB.LAYERS.forEach((l, i) => {
-        gained[l.id] = BN.sub(fresh.layers[l.id].totalEarned, before[i]);
-      });
-      return { elapsedSec, gained };
+      replaceState(fresh, false);
+      settlementGains = gained;
+      suppressEvents = true;
+      advanceTransactions(elapsedSec, true);
+      return elapsedSec >= 5 ? { elapsedSec, gained } : null;
     } finally {
-      state = previousState;
-      invalidateMods();
+      settlementGains = null;
+      ({ state, penetration, fingertipCount, fingertipMult, penetrationDirty, globalSolidifyPending,
+        historySampleTimer, cachedMods, cachedTickPlan, sceneRevs, incomeHistory, suppressEvents } = previous);
+      Multiverse.getAncestors(state, state.runningWorldId, path);
     }
-  }
-
-  function replaceState(fresh) {
-    state = fresh;
-    incomeHistory = { 1: [], 2: [], 3: [], 4: [] };
-    historySampleTimer = 0;
-    invalidateMods();
   }
 
   function beginBenchmark() {
     benchmarkMode = true;
-    const blocks = HB.BLOCK_LIST.map((block, index) => ({
-      ...block, layer: 1, gx: index % 12, gy: Math.floor(index / 12) - 4
+    const defs = HB.BLOCK_LIST.map((def, index) => ({
+      ...def, layer: 1, gx: index % 12, gy: Math.floor(index / 12) - 4
     }));
-    benchmarkBlocks = Object.fromEntries(blocks.map(block => [block.id, block]));
-    benchmarkLayerBlocks = { 1: blocks, 2: [], 3: [], 4: [] };
-    replaceState(createInitialState());
+    benchmarkBlocks = Object.fromEntries(defs.map(def => [def.id, def]));
+    benchmarkLayerBlocks = { 1: defs, 2: [], 3: [], 4: [] };
+    const fresh = Multiverse.createInitialState();
+    const root = fresh.worlds[fresh.rootId];
+    root.currency = BN.from('1e50');
+    for (const { id } of defs) {
+      root.blocks[id] = { unlocked: true, count: id === 'b001' ? 1 : 3, level: 20, progress: 0 };
+      fresh.discovered[id] = true;
+    }
+    Object.assign(root.auto.grants, { auto_click: true, auto_upgrade: true, auto_expand: true, hyper_boost: true });
+    replaceState(fresh);
     return state;
   }
 
@@ -2597,12 +2004,11 @@
     try {
       const trimmed = str.trim();
       const json = trimmed.startsWith('{') ? trimmed : decodeURIComponent(escape(atob(trimmed)));
-      fresh = readSave(JSON.parse(json));
+      fresh = WorldSave.decode(JSON.parse(json));
     } catch { /* Invalid import. */ }
     if (!fresh) return { status: 'invalid' };
-    const now = Date.now();
+    const now = Math.max(Date.now(), fresh.lastSaveTime);
     const report = settleLoadedSave(fresh, now);
-    fresh.saveRev = 0;
     const status = await persistState(fresh, { now, reset: true, signal });
     return { status, report };
   }
@@ -2635,13 +2041,18 @@
       return null;
     }
 
-    let fresh, report;
-    const now = Date.now();
+    let fresh, report, now, shouldSave;
     try {
-      fresh = readSave(JSON.parse(snapshot.raw));
+      fresh = WorldSave.decode(JSON.parse(snapshot.raw));
       if (fresh && ((!snapshot.legacy && !isCounter(snapshot.rev)) || !isEpoch(snapshot.epoch) ||
           (snapshot.rev !== null && fresh.saveRev !== snapshot.rev))) fresh = null;
-      if (fresh) report = settleLoadedSave(fresh, now);
+      if (fresh) {
+        now = Math.max(Date.now(), fresh.lastSaveTime);
+        const liveCount = Object.keys(fresh.worlds).length;
+        report = settleLoadedSave(fresh, now);
+        shouldSave = now > fresh.lastSaveTime || WorldSave.isMigratedFromV1(fresh) ||
+          Object.keys(fresh.worlds).length !== liveCount;
+      }
     } catch {
       fresh = null;
     }
@@ -2654,76 +2065,54 @@
     storageSnapshot = snapshot;
     saveStatus = memoryOnly ? 'memory' : 'ok';
     replaceState(fresh);
-    if (report && !memoryOnly) await commitState(fresh, freezeSave(fresh, now), { now, signal });
+    if (shouldSave && !memoryOnly) await commitState(fresh, freezeSave(fresh, now), { now, signal });
     return report;
   }
 
   function hardReset(signal) {
-    return persistState(createInitialState(), { reset: true, newGeneration: true, signal });
+    return persistState(Multiverse.createInitialState(), { reset: true, newGeneration: true, signal });
+  }
+
+  // Legacy block helpers forward the resolved world explicitly to the v2 command.
+  function clickBlock(id, isAuto, times, options = {}, worldId) {
+    if (isAuto) return false;
+    return act(resolveWorld(worldId)?.id, id, 'click', times, options).ok;
+  }
+
+  function unlockOrExpandBlock(id, options = {}, worldId) {
+    return act(resolveWorld(worldId)?.id, id, 'build', 1, options).ok;
+  }
+
+  function upgradeBlock(id, amount, worldId) {
+    return act(resolveWorld(worldId)?.id, id, 'upgrade', amount).ok;
+  }
+
+  function getConvergenceBonuses(worldId) {
+    const profile = getLayerModifiers(worldId)?.profile;
+    if (!profile) return null;
+    const { stage, freeLevel, freeCount, costDiscountMult, speedBoostMult } = profile;
+    return { tier: stage, freeLevel, freeCount, upgradeCostMult: costDiscountMult,
+      blockCostMult: costDiscountMult, chainMult: 1, speedMult: speedBoostMult };
   }
 
   HB.Engine = {
     saveKey: SAVE_KEY,
-    getState,
-    beginBenchmark,
-    getBlockDef,
-    getLayerBlocks,
-    getLayerDef,
-    getCivBlockForLayer,
-    getOriginIdOfLayer,
-    isNodeUnlocked,
-    isBlockVisible,
-    canUnlockBlock,
-    getConvergenceBonuses,
-    getEffectiveBlockStats,
-    getBlockUnlockCost,
-    getExpandCost,
-    getUpgradeCost,
-    isBuyAmountUnlocked,
-    getNextLevelMilestone,
-    LEVEL_MILESTONES,
-    getBlockMilestoneCount,
-    getMilestoneMultiplier,
-    getParentChainBonus,
+    getState, getViewingWorld, getActiveWorld, getWorld, getBreadcrumb, getSlotDefs,
+    getPenetrationSummary, canSolidify, getSceneView, enterSlot, exitToParent, switchRootLayer, selectWorld,
+    createSlot, setRunningWorld, solidifyWorld, toggleAutoAuth, act, collapseWorld, doCollapse: collapseWorld,
+    selectBlock, setBuyAmount, beginBenchmark,
+    getBlockDef, getLayerBlocks, getLayerDef, getCivBlockForLayer, getOriginIdOfLayer,
+    isNodeUnlocked, isBlockVisible, canUnlockBlock, canReachLockedBlock, getConvergenceBonuses,
+    getEffectiveBlockStats, getBlockUnlockCost, getExpandCost, getUpgradeCost, isBuyAmountUnlocked,
+    getNextLevelMilestone, LEVEL_MILESTONES, getBlockMilestoneCount, getMilestoneMultiplier,
+    getParentChainBonus: (id, worldId) => getBlockYieldBreakdown(id, worldId)?.parent - 1 || 0,
     getExpectedTraitMult,
-    getCompressedBoost,
-    invalidateMods,
-    getLayerModifiers,
-    getCachedMods,
-    getBlockYield,
-    getBlockIncomeRate: id => {
-      const def = HB.CIV_BLOCKS[id] || getBlockDef(id);
-      return def ? getLayerRates(def.layer).rateById[id] || BN.from(0) : BN.from(0);
-    },
-    getBlockCycle,
-    getDiscoveredCount,
-    getLayerIncomeBreakdown,
-    getLayerIncomeRate: layerId => getLayerRates(layerId).totalRate,
-    getLayerAuraBreakdown,
-    getChainEdgePercent,
-    getBlockYieldBreakdown,
-    getPurchasePreview,
-    canReachLockedBlock: id => !!getBlockDef(id) && canReachLockedBlock(getBlockDef(id)),
-    clickBlock,
-    unlockOrExpandBlock,
-    upgradeBlock,
-    getConvergenceTechList,
-    getIterTechPreview,
-    canBuyConvergenceTech,
-    buyConvergenceTech,
-    canCollapse,
-    getCollapseProgress,
-    doCollapse,
-    tick,
-    simulateElapsed,
-    on,
-    exportSave,
-    importSave,
-    saveToStorage,
-    getSaveStatus,
-    getCorruptSave,
-    checkForSaveConflict,
-    loadFromStorage,
-    hardReset
+    getCompressedBoost: worldId => getLayerModifiers(worldId)?.externalMult ?? ONE,
+    invalidateMods, getLayerModifiers, getCachedMods: getLayerModifiers, getBlockYield,
+    getBlockIncomeRate, getBlockCycle, getDiscoveredCount, getLayerIncomeBreakdown, getLayerIncomeRate,
+    getLayerAuraBreakdown, getChainEdgePercent, getBlockYieldBreakdown, getPurchasePreview,
+    clickBlock, unlockOrExpandBlock, upgradeBlock, canCollapse, getCollapseProgress, tick, tickBulk, simulateElapsed,
+    on, exportSave, importSave, saveToStorage, getSaveStatus, getCorruptSave, checkForSaveConflict,
+    loadFromStorage, hardReset
   };
 })(typeof window !== 'undefined' ? window : globalThis);

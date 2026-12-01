@@ -12,7 +12,16 @@
     ['#E0AD4A', '#F7DFAC']
   ];
   const CIV_ERAS = { civ_l1: 4, civ_l2: 8, civ_l3: 10 };
+  const SLOT_DRAWERS = [null, null, 'civ_l1', 'civ_l2', 'civ_l3'];
+  const SLOT_EXITS = [null, null, 'b043', 'b067', 'b089'];
+  const SLOT_COUNT = 10;
+  const SLOT_IDS = Array.from({ length: SLOT_COUNT }, (_, i) => 'slot_' + i);
+  const SLOT_INDEX = Object.create(null);
+  for (let i = 0; i < SLOT_COUNT; i++) SLOT_INDEX[SLOT_IDS[i]] = i;
+  const SLOT_GRID_X = 128, SLOT_GRID_Y = 132;
+  const SLOT_ORIGIN_X = 280, SLOT_ORIGIN_Y = 620;
   const DRAWERS = Object.create(null);
+  const crystalFrames = Object.create(null);
   const visualMeta = Object.create(null);
   const primaryAlpha = [8, 13, 14, 16, 20, 24, 26, 40, 42, 45, 48, 55, 65, 75, 85, 88];
   const secondaryAlpha = [22, 28, 30, 32, 34, 42, 44, 45, 52, 55, 62, 68, 80];
@@ -23,7 +32,10 @@
 
   function registerDrawers(drawerMap) {
     for (const id of Object.keys(drawerMap)) {
-      if (typeof drawerMap[id] === 'function') DRAWERS[id] = drawerMap[id];
+      if (typeof drawerMap[id] === 'function') {
+        DRAWERS[id] = drawerMap[id];
+        delete crystalFrames[id];
+      }
     }
   }
 
@@ -141,8 +153,7 @@
     grid64 = bgCtx ? bakeGrid(bgCtx, 64, 3, 'rgba(145,159,179,0.26)') : null;
     viewW = viewH = 0;
     lastFrameNow = 0;
-    for (const pulse of activePulses) pulse.id = null;
-    invalidateGraph();
+    resetScene();
     if (!fgCanvas) return;
     resize();
     watchDpr();
@@ -169,8 +180,11 @@
     activePulses.push({ id: null, kind: '', startMs: 0, duration: 0, order: 0, progress: 0, next: null });
   }
 
-  function triggerPulse(id, kind) {
-    if (!id || !ctx) return;
+  let renderedWorldId = null;
+  let renderedLayer = null;
+
+  function triggerPulse(id, kind, worldId = renderedWorldId) {
+    if (!id || !ctx || worldId !== renderedWorldId) return;
     const nowMs = animTime * 1000;
     let available = null;
     let oldest = activePulses[0];
@@ -198,17 +212,39 @@
   let graphGetPos = null;
   let graphSize = 0;
   let graphTileSize = 0;
+  let graphSceneRev = null;
   let graphRevision = 0;
-  const nodesById = Object.create(null);
+  let graphCache = null;
+  let nodesById = Object.create(null);
   const nodes = [];
   const keyNodes = [];
   const visibleNodes = [];
+  const slotNodes = [];
+  const slotsByIndex = new Array(SLOT_COUNT);
   const connections = [];
   const synergies = [];
   const view = { left: 0, top: 0, right: 0, bottom: 0 };
 
   function invalidateGraph() {
     graphDirty = true;
+    graphCache = null;
+  }
+
+  function resetScene(worldId = null, layer = null) {
+    renderedWorldId = worldId;
+    renderedLayer = layer;
+    for (const pulse of activePulses) {
+      pulse.id = null;
+      pulse.next = null;
+    }
+    pulseOrder = 0;
+    graphMap = graphGetPos = null;
+    graphSceneRev = null;
+    nodesById = Object.create(null);
+    nodes.length = keyNodes.length = visibleNodes.length = slotNodes.length = 0;
+    slotsByIndex.fill(null);
+    connections.length = synergies.length = 0;
+    invalidateGraph();
   }
 
   function setZones(list) {
@@ -299,19 +335,21 @@
     };
   }
 
-  function refreshNode(id, rec, pos) {
+  function refreshNode(id, rec, pos, slotIdx = -1, drawerId = id) {
     const node = nodesById[id] || (nodesById[id] = {
       id, inputs: Object.create(null), synergy: null, hyperTime: 0,
       info: { unlocked: false, selected: false, hyper: false, progress: 0, techLevel: 0, dim: false, lens: 'standard' }
     });
     node.rec = rec;
     node.pos = pos;
-    node.def = getDef(id);
-    node.meta = getVisualMeta(id, node.def);
-    node.key = node.meta.role === 'core' || node.meta.role === 'hub';
+    node.slotIdx = slotIdx;
+    node.drawerId = drawerId;
+    node.def = getDef(drawerId);
+    node.meta = getVisualMeta(drawerId, node.def);
+    node.key = slotIdx < 0 && (node.meta.role === 'core' || node.meta.role === 'hub');
     node.generation = graphRevision;
     node.zone = benchZone || zonesByEra[node.meta.era];
-    if (rec.isCiv && !benchZone) {
+    if (rec?.isCiv && !benchZone) {
       node.zone = zones.find(z => pos.cx >= z.left && pos.cx <= z.right && pos.cy >= z.top && pos.cy <= z.bottom);
     }
     return node;
@@ -322,19 +360,80 @@
       edge.toX === to.pos.cx && edge.toY === to.pos.cy && edge.half === half;
   }
 
-  function ensureGraph(tileDomMap, getNodePos, tileSize) {
+  function optionalNodePos(getNodePos, id) {
+    // Older position callbacks assume every requested id has a block definition.
+    try {
+      const pos = getNodePos(id);
+      return Number.isFinite(pos?.cx) && Number.isFinite(pos.cy) ? pos : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function addSlotNodes(tileDomMap, getNodePos, tileSize, layer) {
+    const drawerId = SLOT_DRAWERS[layer];
+    const exitId = SLOT_EXITS[layer];
+    const exit = optionalNodePos(getNodePos, exitId);
+    const origin = optionalNodePos(getNodePos, drawerId);
+    const positions = new Array(SLOT_COUNT);
+    let anchor = null, anchorCoord = null;
+    let stepX = 0, stepY = 0;
+    for (let i = 0; i < SLOT_COUNT; i++) {
+      const coord = HB.SLOT_COORDS[i];
+      if (!coord) continue;
+      const pos = positions[i] = optionalNodePos(getNodePos, SLOT_IDS[i]);
+      if (!pos) continue;
+      if (!anchor) {
+        anchor = pos;
+        anchorCoord = coord;
+        continue;
+      }
+      if (stepX <= 0 && coord.gx !== anchorCoord.gx) stepX = (pos.cx - anchor.cx) / (coord.gx - anchorCoord.gx);
+      if (stepY <= 0 && coord.gy !== anchorCoord.gy) stepY = (pos.cy - anchor.cy) / (coord.gy - anchorCoord.gy);
+    }
+    if (stepX <= 0) stepX = origin && exit && exit.cx > origin.cx ? exit.cx - origin.cx : SLOT_GRID_X;
+    if (stepY <= 0) stepY = SLOT_GRID_Y;
+    const originX = origin?.cx ?? (exit ? exit.cx - stepX : anchor ? anchor.cx - anchorCoord.gx * stepX : SLOT_ORIGIN_X);
+    const originY = origin?.cy ?? exit?.cy ?? (anchor ? anchor.cy - anchorCoord.gy * stepY : SLOT_ORIGIN_Y);
+    const half = tileSize / 2;
+    for (let i = 0; i < SLOT_COUNT; i++) {
+      const coord = HB.SLOT_COORDS[i];
+      if (!coord) continue;
+      const id = SLOT_IDS[i];
+      const rec = tileDomMap.get(id);
+      let pos = positions[i];
+      if (!pos) {
+        const cx = originX + coord.gx * stepX, cy = originY + coord.gy * stepY;
+        pos = { cx, cy, left: cx - half, top: cy - half };
+      }
+      const node = refreshNode(id, rec, pos, i, drawerId);
+      nodes.push(node);
+      slotNodes.push(node);
+    }
+    if (slotNodes.length) {
+      graphCache = bakeSlotGraph(originX, originY, exit?.left ?? originX + stepX - half,
+        exit?.cy ?? originY, tileSize);
+    }
+  }
+
+  function ensureGraph(tileDomMap, getNodePos, tileSize, scene) {
+    const sceneRev = scene?.sceneRev ?? null;
     if (!graphDirty && graphMap === tileDomMap && graphGetPos === getNodePos &&
-        graphTileSize === tileSize && graphSize === tileDomMap.size) return;
+        graphTileSize === tileSize && graphSize === tileDomMap.size && graphSceneRev === sceneRev) return;
     graphDirty = false;
     graphMap = tileDomMap;
     graphGetPos = getNodePos;
     graphTileSize = tileSize;
     graphSize = tileDomMap.size;
+    graphSceneRev = sceneRev;
     graphRevision++;
-    nodes.length = keyNodes.length = connections.length = synergies.length = 0;
+    graphCache = null;
+    nodes.length = keyNodes.length = slotNodes.length = connections.length = synergies.length = 0;
     const half = tileSize / 2;
+    const slotDrawer = !benchZone && Array.isArray(scene?.slotDefs) && HB.SLOT_COORDS && SLOT_DRAWERS[scene.layer];
 
     for (const [id, rec] of tileDomMap) {
+      if (slotDrawer && (id === slotDrawer || SLOT_INDEX[id] !== undefined)) continue;
       const pos = getNodePos(id);
       if (!pos) continue;
       const node = refreshNode(id, rec, pos);
@@ -382,6 +481,7 @@
       edge.perCount = trait.perCount;
       if (edge.arc || edge.overlay) synergies.push(edge);
     }
+    if (slotDrawer) addSlotNodes(tileDomMap, getNodePos, tileSize, scene.layer);
   }
 
   function inView(left, top, right, bottom, pad = 0) {
@@ -414,15 +514,39 @@
     return value > 0 ? Math.min(value, 1) : 0;
   }
 
-  function prepareFrame(dt, tileSize) {
+  function prepareFrame(dt, tileSize, st, scene) {
+    if (slotNodes.length) {
+      slotsByIndex.fill(null);
+      const slots = scene.slotDefs;
+      for (let i = 0; i < slots.length; i++) {
+        const slot = slots[i];
+        const index = slot?.slotIdx;
+        if (Number.isInteger(index) && index >= 0 && index < SLOT_COUNT) slotsByIndex[index] = slot;
+      }
+    }
     visibleNodes.length = 0;
     for (const zone of zones) zone.focused = false;
     for (const node of nodes) {
       node.pulseHead = null;
       node.pulseStrength = 0;
-      const cache = node.rec.cache;
-      if (cache.hyper) node.hyperTime += dt * 0.85;
-      if (node.zone && !cache.dim && (cache.unlocked || benchZone)) node.zone.focused = true;
+      const cache = node.rec?.cache;
+      const info = node.info;
+      if (node.slotIdx >= 0) {
+        const slot = slotsByIndex[node.slotIdx];
+        node.slotStatus = slot?.status ?? 'empty';
+        info.unlocked = node.slotStatus === 'live' || node.slotStatus === 'ready';
+        info.progress = clamp01(slot?.weight);
+      } else {
+        const block = scene || !node.rec?.isCiv ? st?.blocks?.[node.id] : st?.civBlocks?.[node.id];
+        const unlocked = scene ? (block?.unlocked ?? cache?.unlocked) : (cache?.unlocked ?? block?.unlocked);
+        node.block = block;
+        info.unlocked = !!unlocked;
+        info.hyper = info.unlocked && !!cache?.hyper;
+        if (info.hyper) node.hyperTime += dt * 0.85;
+      }
+      info.selected = node.id === st?.selectedId;
+      info.dim = !!cache?.dim;
+      if (node.zone && !info.dim && (info.unlocked || benchZone)) node.zone.focused = true;
       const { left, top } = node.pos;
       if (inView(left, top, left + tileSize, top + tileSize)) visibleNodes.push(node);
     }
@@ -438,6 +562,10 @@
       }
       const node = nodesById[p.id];
       if (node?.generation !== graphRevision) continue;
+      if (node.slotIdx >= 0 && !node.info.unlocked) {
+        p.id = null;
+        continue;
+      }
       p.progress = clamp01(age / p.duration);
       p.next = node.pulseHead;
       node.pulseHead = p;
@@ -530,10 +658,10 @@
     const half = tileSize / 2;
     const r = half + 16;
     for (const node of keyNodes) {
-      if (!node.rec.cache.unlocked) continue;
+      if (!node.info.unlocked) continue;
       const { cx, cy } = node.pos;
       if (!inView(cx - r, cy - r, cx + r, cy + r, 6)) continue;
-      const dim = node.rec.cache.dim ? (lens === 'standard' ? 0.55 : 0.27) : 1;
+      const dim = node.info.dim ? (lens === 'standard' ? 0.55 : 0.27) : 1;
       const color = node.meta.role === 'core' ? GOLD : node.meta.primary;
       c.strokeStyle = color;
       c.globalAlpha = prevAlpha * dim * (0.33 + 0.25 * node.pulseStrength);
@@ -602,7 +730,7 @@
     for (const edge of connections) {
       const { from, to, route } = edge;
       if (!edge.onBoard || !routeInView(route, 5)) continue;
-      const a = from.rec.cache, b = to.rec.cache;
+      const a = from.info, b = to.info;
       const powered = a.unlocked && b.unlocked;
       const trunk = from.key || to.key;
       const pulse = Math.max(from.pulseStrength, to.pulseStrength);
@@ -646,7 +774,7 @@
     const prevAlpha = c.globalAlpha;
     c.strokeStyle = GOLD;
     for (const { from, to, arc } of synergies) {
-      const a = from.rec.cache, b = to.rec.cache;
+      const a = from.info, b = to.info;
       if (!arc || !a.unlocked || !b.unlocked) continue;
       const { x1, y1, x2, y2, mx, my, ux, uy } = arc;
       if (!inView(Math.min(x1, x2, mx), Math.min(y1, y2, my),
@@ -689,15 +817,84 @@
     c.closePath();
   }
 
+  function createSheet(width, height) {
+    const sheet = (fgCanvas?.ownerDocument || global.document)?.createElement?.('canvas') ||
+      (typeof global.OffscreenCanvas === 'function' ? new global.OffscreenCanvas(width, height) : null);
+    if (!sheet) return null;
+    sheet.width = width;
+    sheet.height = height;
+    return sheet;
+  }
+
+  function bakeSlotGraph(originX, originY, exitX, exitY, tileSize) {
+    let left = Math.min(originX, exitX), right = Math.max(originX, exitX);
+    let top = Math.min(originY, exitY), bottom = Math.max(originY, exitY);
+    let innerX = -Infinity;
+    const branchDrop = Math.min(10, tileSize / 8);
+    for (const { pos } of slotNodes) {
+      const branchY = pos.top + tileSize + branchDrop;
+      innerX = Math.max(innerX, pos.cx);
+      left = Math.min(left, pos.cx);
+      right = Math.max(right, pos.cx);
+      top = Math.min(top, pos.top + tileSize);
+      bottom = Math.max(bottom, branchY);
+    }
+    left = Math.floor(left - 8);
+    top = Math.floor(top - 8);
+    const width = Math.ceil(right + 8) - left, height = Math.ceil(bottom + 8) - top;
+    const canvas = createSheet(width * 2, height * 2);
+    const c = canvas?.getContext('2d');
+    if (!c) return null;
+    c.setTransform(2, 0, 0, 2, -left * 2, -top * 2);
+    // Leads merge in the gaps between rows and the bus runs beside the inner column.
+    const busX = (innerX + originX) / 2;
+    let busTop = originY, busBottom = originY;
+    c.strokeStyle = 'rgba(217,155,56,0.31)';
+    c.lineWidth = 1;
+    c.beginPath();
+    for (const { pos } of slotNodes) {
+      const branchY = pos.top + tileSize + branchDrop;
+      busTop = Math.min(busTop, branchY);
+      busBottom = Math.max(busBottom, branchY);
+      c.moveTo(pos.cx, pos.top + tileSize);
+      c.lineTo(pos.cx, branchY);
+      c.lineTo(busX, branchY);
+    }
+    c.moveTo(busX, busTop);
+    c.lineTo(busX, busBottom);
+    c.stroke();
+    c.strokeStyle = 'rgba(217,155,56,0.60)';
+    c.lineWidth = 1.25;
+    const turnX = (originX + exitX) / 2;
+    c.beginPath();
+    c.moveTo(busX, originY);
+    c.lineTo(turnX, originY);
+    c.lineTo(turnX, exitY);
+    c.lineTo(exitX, exitY);
+    c.stroke();
+    c.fillStyle = SLOT;
+    c.beginPath();
+    traceDiamond(c, originX, originY, 5);
+    c.fill();
+    c.stroke();
+    return { canvas, left, top, width, height };
+  }
+
+  function drawSlotGraph(c) {
+    if (!graphCache || typeof c.drawImage !== 'function') return;
+    const { canvas, left, top, width, height } = graphCache;
+    if (inView(left, top, left + width, top + height)) c.drawImage(canvas, left, top, width, height);
+  }
+
   function drawBadge(c, edge, x, y, color, synergy) {
     if (!inView(x, y, x, y, 30)) return;
     if (edge.labelRevision !== graphRevision) {
       let pct;
       if (synergy) {
-        const count = HB.Engine?.getEffectiveBlockStats?.(edge.from.id)?.effCount || 0;
+        const count = HB.Engine?.getEffectiveBlockStats?.(edge.from.id, renderedWorldId ?? undefined)?.effCount || 0;
         pct = edge.perCount * count * 100;
       } else {
-        pct = HB.Engine?.getChainEdgePercent?.(edge.from.id, edge.to.id);
+        pct = HB.Engine?.getChainEdgePercent?.(edge.from.id, edge.to.id, renderedWorldId ?? undefined);
       }
       edge.label = '+' + (Number.isFinite(pct) ? Number(pct.toFixed(2)) : 0) + '%';
       edge.labelW = Math.ceil(c.measureText(edge.label).width) + 8;
@@ -879,18 +1076,105 @@
     c.globalAlpha = prevAlpha;
   }
 
-  function drawTile(c, node, st, lens, isLod, lowDetail) {
-    const { rec, id, meta, info } = node;
-    const cache = rec.cache;
-    const block = rec.isCiv ? st?.civBlocks?.[id] : st?.blocks?.[id];
-    info.unlocked = !!cache.unlocked;
-    info.selected = id === st?.selectedId;
-    info.hyper = !!cache.hyper;
+  function drawCrystal(c, cx, cy, meta) {
+    c.fillStyle = meta.p65;
+    c.strokeStyle = meta.secondary;
+    c.lineWidth = 1.1;
+    c.beginPath();
+    c.moveTo(cx, cy - 14);
+    c.lineTo(cx + 20, cy - 4);
+    c.lineTo(cx + 17, cy + 6);
+    c.lineTo(cx, cy + 14);
+    c.lineTo(cx - 17, cy + 6);
+    c.lineTo(cx - 20, cy - 4);
+    c.closePath();
+    c.fill();
+    c.stroke();
+    c.fillStyle = meta.p85;
+    c.beginPath();
+    c.moveTo(cx, cy - 14);
+    c.lineTo(cx + 20, cy - 4);
+    c.lineTo(cx, cy + 14);
+    c.closePath();
+    c.fill();
+  }
+
+  const CRYSTAL_HALF_W = 28, CRYSTAL_HALF_H = 18;
+  const crystalInfo = { unlocked: true, selected: false, hyper: false, progress: 1, techLevel: 10, dim: false, lens: 'standard' };
+
+  function getCrystalFrame(drawerId, meta) {
+    if (Object.hasOwn(crystalFrames, drawerId)) return crystalFrames[drawerId];
+    const sheet = createSheet(CRYSTAL_HALF_W * 4, CRYSTAL_HALF_H * 4);
+    const c = sheet?.getContext('2d');
+    if (!c) return (crystalFrames[drawerId] = null);
+    c.scale(2, 2);
+    drawCrystal(c, CRYSTAL_HALF_W, CRYSTAL_HALF_H, meta);
+    const drawer = DRAWERS[drawerId];
+    if (drawer) drawer(c, CRYSTAL_HALF_W, CRYSTAL_HALF_H, meta.phase, 5, meta, true, crystalInfo);
+    return (crystalFrames[drawerId] = sheet);
+  }
+
+  function drawSlot(c, node, tileSize, lens, isLod, lowDetail, readyAlpha) {
+    const { meta, info, slotStatus } = node;
+    const cx = node.pos.cx, cy = node.pos.top + tileSize * (isLod ? 0.375 : 0.34375);
+    c.save();
+    try {
+      if (info.dim) c.globalAlpha *= lens === 'standard' ? 0.56 : 0.30;
+      if (slotStatus === 'solid') {
+        const frame = typeof c.drawImage === 'function' && getCrystalFrame(node.drawerId, meta);
+        if (frame) {
+          c.drawImage(frame, cx - CRYSTAL_HALF_W, cy - CRYSTAL_HALF_H, CRYSTAL_HALF_W * 2, CRYSTAL_HALF_H * 2);
+        } else {
+          drawCrystal(c, cx, cy, meta);
+        }
+        return;
+      }
+      if (!info.unlocked) {
+        c.strokeStyle = meta.p40;
+        c.lineWidth = 0.9;
+        c.setLineDash(BLUEPRINT_DASH);
+        c.strokeRect(cx - 23, cy - 11, 46, 22);
+        return;
+      }
+
+      const drawer = DRAWERS[node.drawerId] || drawFallbackCube;
+      info.lens = lens;
+      info.techLevel = Math.floor(info.progress * 10);
+      const tier = Math.min(5, 1 + Math.floor(info.progress * 5));
+      drawer(c, cx, cy, animTime + meta.phase, tier, meta, lowDetail, info);
+      const start = -Math.PI / 2;
+      c.lineWidth = 0.85;
+      c.strokeStyle = meta.p24;
+      c.beginPath();
+      c.ellipse(cx, cy, 29, 15, 0, 0, TAU);
+      c.stroke();
+      if (info.progress > 0) {
+        c.strokeStyle = meta.primary;
+        c.lineWidth = 1.4;
+        c.beginPath();
+        c.ellipse(cx, cy, 29, 15, 0, start, start + TAU * info.progress);
+        c.stroke();
+      }
+      if (node.pulseHead) drawPulses(c, cx, cy, node.pulseHead);
+      if (slotStatus === 'ready') {
+        c.globalAlpha *= readyAlpha;
+        c.strokeStyle = meta.secondary;
+        c.lineWidth = 1.2;
+        c.beginPath();
+        traceCorners(c, cx - 33, cy - 18, cx + 33, cy + 18, 6);
+        c.stroke();
+      }
+    } finally {
+      c.restore();
+    }
+  }
+
+  function drawTile(c, node, lens, isLod, lowDetail) {
+    const { rec, id, meta, info, block } = node;
+    const cache = rec?.cache;
     info.progress = info.unlocked ? clamp01(node.def?.cycle === 0 ? 1 : block?.progress) : 0;
-    info.techLevel = rec.isCiv ? block?.techLevel || 0 : 0;
-    info.dim = !!cache.dim;
+    info.techLevel = rec?.isCiv ? block?.techLevel || 0 : 0;
     info.lens = lens;
-    const tier = Math.min(5, Math.max(1, Math.trunc(cache.tier) || 1));
     const x = node.pos.left, y = node.pos.top;
     const cx = x + 40, cy = y + (isLod ? 30 : 27.5);
     const t = animTime + node.hyperTime + meta.phase;
@@ -905,10 +1189,11 @@
         c.rect(cx - 26, top, 52, bottom - top);
         c.clip();
         if (!info.unlocked) {
-          const affordable = cache.affordable ?? rec.el?.classList?.contains('affordable');
+          const affordable = cache?.affordable ?? rec?.el?.classList?.contains('affordable');
           drawBlueprintCube(c, cx, cy, t, affordable, lowDetail);
         } else {
           const drawer = DRAWERS[id] || drawFallbackCube;
+          const tier = Math.min(5, Math.max(1, Math.trunc(cache?.tier ?? block?.count) || 1));
           drawer(c, cx, cy, t, tier, meta, lowDetail, info);
         }
       } finally {
@@ -929,7 +1214,16 @@
   }
 
   function render(now, tileDomMap, getNodePos, cam, st, tileSize = 80, lens = 'standard') {
-    if (!ctx || !cam || !tileDomMap || viewW <= 0 || viewH <= 0 || !Number.isFinite(now)) return;
+    if (!ctx || !cam || !tileDomMap || typeof getNodePos !== 'function' || !Number.isFinite(now)) return;
+    // Accept a SceneView directly, a world id to query, or the old state argument.
+    const requestedWorldId = typeof st === 'string' ? st : st?.viewingWorldId;
+    const scene = st?.worldId != null && st.layer != null && st.blocks ? st :
+      (requestedWorldId != null ? HB.Engine?.getSceneView?.(requestedWorldId) : null);
+    const worldId = scene?.worldId ?? requestedWorldId ?? null;
+    const layer = scene?.layer ?? st?.activeLayer ?? null;
+    if (worldId !== renderedWorldId || layer !== renderedLayer) resetScene(worldId, layer);
+    if (viewW <= 0 || viewH <= 0) return;
+    if (scene) st = scene;
     const rawDt = lastFrameNow === 0 ? 0.016 : (now - lastFrameNow) * 0.001;
     const dt = rawDt <= 0 ? 0 : (rawDt > 0.05 ? 0.05 : rawDt);
     animTime += dt;
@@ -941,9 +1235,10 @@
     view.top = -cam.y / scale;
     view.right = (viewW - cam.x) / scale;
     view.bottom = (viewH - cam.y) / scale;
-    ensureGraph(tileDomMap, getNodePos, tileSize);
-    prepareFrame(dt, tileSize);
+    ensureGraph(tileDomMap, getNodePos, tileSize, scene);
+    prepareFrame(dt, tileSize, st, scene);
     const lowDetail = isLod || visibleNodes.length > 48;
+    const readyAlpha = slotNodes.length ? 0.53 + 0.27 * Math.sin(animTime * 3) : 0;
 
     if (bgCtx) {
       bgCtx.save();
@@ -952,6 +1247,7 @@
         drawGrid(bgCtx, isLod);
         drawZoneAmbience(bgCtx, lowDetail);
         drawKeyBlockFields(bgCtx, tileSize, lens, lowDetail);
+        drawSlotGraph(bgCtx);
         drawConnections(bgCtx, lens, lowDetail);
       } finally {
         bgCtx.restore();
@@ -961,6 +1257,7 @@
     ctx.save();
     try {
       setWorldTransform(ctx, cam, scale);
+      if (!bgCtx) drawSlotGraph(ctx);
       const selected = lens === 'standard' ? st?.selectedId : null;
       const showResonance = synergies.length > 0 && lens !== 'auras' && lens !== 'build';
       // Keep crossing routes out of card content, even when both endpoints are offscreen.
@@ -977,7 +1274,10 @@
           ctx.restore();
         }
       }
-      for (const node of visibleNodes) drawTile(ctx, node, st, lens, isLod, lowDetail);
+      for (const node of visibleNodes) {
+        if (node.slotIdx >= 0) drawSlot(ctx, node, tileSize, lens, isLod, lowDetail, readyAlpha);
+        else drawTile(ctx, node, lens, isLod, lowDetail);
+      }
     } finally {
       ctx.restore();
     }

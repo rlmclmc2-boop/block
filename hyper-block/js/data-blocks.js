@@ -1,4 +1,4 @@
-(function (global) {
+﻿(function (global) {
   'use strict';
   const HB = (global.HB = global.HB || {});
 
@@ -14,7 +14,7 @@
       capstoneId: 'b042',
       collapseTarget: '1e34',
       collapseName: '文明坍缩',
-      collapseDesc: '将整个 42 格凡世文明压缩为【凡世文明方块】，迈入星际画布并获得 1「蓝图」。',
+      collapseDesc: '达成坍缩条件后，当前凡世文明固化为首枚晶体，并获得 1「蓝图」。累计固化 10 个独立凡世文明后开启星际主线。',
       starterUpper: 1
     },
     {
@@ -28,7 +28,7 @@
       capstoneId: 'b066',
       collapseTarget: '1e26',
       collapseName: '维度跃迁',
-      collapseDesc: '将整片星际帝国压缩为【星际文明方块】，跃迁至宇宙画布并获得 1「熵核」。',
+      collapseDesc: '达成跃迁条件后，当前星际文明固化为首枚晶体，并获得 1「熵核」。累计固化 10 个独立星际文明后开启时空宇宙主线。',
       starterUpper: 1
     },
     {
@@ -42,7 +42,7 @@
       capstoneId: 'b088',
       collapseTarget: '1e24',
       collapseName: '高维飞升',
-      collapseDesc: '将四维时空与多元宇宙压缩为【宇宙文明方块】，飞升至高维创世画布并获得 1「法则」。',
+      collapseDesc: '达成飞升条件后，当前时空宇宙固化为首枚晶体，并获得 1「法则」。累计固化 10 个独立时空宇宙后开启高维创世主线。',
       starterUpper: 1
     },
     {
@@ -56,7 +56,7 @@
       capstoneId: 'b108',
       collapseTarget: null,
       collapseName: '永恒创世',
-      collapseDesc: '抵达第 108 格高维创世神座，万物归于循环。',
+      collapseDesc: '固化 10 个独立时空宇宙后开启高维创世主线，最终抵达第 108 格高维创世神座。',
       starterUpper: 0
     }
   ];
@@ -122,7 +122,7 @@
     }
   };
 
-  // Unified 10-step Convergence Techs (1 upper-layer currency each): provides structural boosts (free levels, free expands, discounts, chain boost) + progressive automation
+  // Read-only metadata for legacy readers.
   function buildConvergenceTechs(names, srcLabel, upperName) {
     const specs = [
       { grantAuto: 'auto_click',   desc: `解锁【自动点击】：每秒自动触发 ${srcLabel} 原点 4 次；${srcLabel} 所有方块免费初始等级 +5` },
@@ -136,16 +136,16 @@
       { grantAuto: null,           desc: `奇点临近：${srcLabel} 免费初始等级升至 +35，产业链传导效率 ×2.0，周期再提速 ×1.25（~1~3 分钟一轮）` },
       { grantAuto: 'auto_loop',    desc: `终极收敛：${srcLabel} 彻底全自动自循环，本方块开始自动产出 +1 ${upperName}，并解锁后续建筑群！` }
     ];
-    return specs.map((s, idx) => ({
+    return Object.freeze(specs.map((s, idx) => Object.freeze({
       tier: idx + 1,
       name: names[idx],
       cost: 1,
       grantAuto: s.grantAuto,
       desc: s.desc
-    }));
+    })));
   }
 
-  const CONVERGENCE_TECHS = {
+  const CONVERGENCE_TECHS = Object.freeze({
     civ_l1: buildConvergenceTechs(
       ['石器记忆', '青铜蓝图', '城邦法典', '水力机械', '蒸汽革新', '电气脉动', '硅基觉醒', '神经共鸣', '量子跃迁', '完美凡世'],
       'L1 凡世', '蓝图'
@@ -158,7 +158,7 @@
       ['真空初悟', '量子纠缠', '概率坍缩', '相对论钟', '因果回环', '熵减秩序', '暗质脉络', '虫洞织网', '常数微调', '全知宇宙'],
       'L3 宇宙', '法则'
     )
-  };
+  });
 
   // Compact spec builder: [id, layer, era, gx, gy, parents, icon, name, baseCost, cycle, baseYield, upBase, upDelta, trait, lore]
   function def(id, layer, era, gx, gy, parents, icon, name, baseCost, cycle, baseYield, upBase, upDelta, trait, lore) {
@@ -594,6 +594,112 @@
     }
   }
 
+  // Slot index runs left to right within each row, from top to bottom.
+  const SLOT_COORDS = [
+    { gx: -2, gy: -2 }, { gx: -1, gy: -2 },
+    { gx: -2, gy: -1 }, { gx: -1, gy: -1 },
+    { gx: -2, gy:  0 }, { gx: -1, gy:  0 },
+    { gx: -2, gy:  1 }, { gx: -1, gy:  1 },
+    { gx: -2, gy:  2 }, { gx: -1, gy:  2 }
+  ];
+
+  // Keys are child layers. Rates use the child's currency and slot fees use the parent's currency.
+  // Reference rates track the LAYER_CURVES capstone and local auras around first unlock.
+  // Direct income is the parent's currency per second at weight 1; a live slot pays S(u) of it.
+  // Each penetration route adds min(maxBonus, weight * min(capacity, solidCount + liveWeight)).
+  const LAYER_SOLIDIFY_CFG = {
+    1: {
+      rRef: 5e23,
+      solidThreshold: 3.8e23,
+      capstoneId: 'b042',
+      directIncomePerSlot: 0.1,
+      slotOpenCosts: [0, 5, 25, 45, 70, 100, 135, 180, 230, 290],
+      penetration: {
+        2: { weight: 0.04, capacity: 20, maxBonus: 0.8 },
+        3: { weight: 0.004, capacity: 125, maxBonus: 0.5 },
+        4: { weight: 0.0005, capacity: 600, maxBonus: 0.3 }
+      }
+    },
+    2: {
+      rRef: 5e15,
+      solidThreshold: 4e15,
+      capstoneId: 'b066',
+      directIncomePerSlot: 0.2,
+      slotOpenCosts: [0, 10, 50, 90, 140, 200, 270, 360, 460, 580],
+      penetration: {
+        3: { weight: 0.05, capacity: 20, maxBonus: 1 },
+        4: { weight: 0.005, capacity: 100, maxBonus: 0.5 }
+      }
+    },
+    3: {
+      rRef: 1.2e15,
+      solidThreshold: 9e14,
+      capstoneId: 'b088',
+      directIncomePerSlot: 0.45,
+      slotOpenCosts: [0, 25, 110, 200, 315, 450, 610, 810, 1040, 1305],
+      penetration: {
+        4: { weight: 0.06, capacity: 20, maxBonus: 1.2 }
+      }
+    }
+  };
+
+  // Keep the implementation plan's names available to other Wave 1 modules.
+  for (const cfg of Object.values(LAYER_SOLIDIFY_CFG)) {
+    cfg.directIncomePerSec = cfg.directIncomePerSlot;
+    cfg.penetrationWeights = cfg.penetration;
+  }
+
+  const CORE_AUTO_GRANTS = { auto_click: true, auto_upgrade: true, auto_expand: true };
+  const FRONTIER_AUTO_GRANTS = { ...CORE_AUTO_GRANTS, auto_unlock: true };
+  const BOOSTED_AUTO_GRANTS = { ...FRONTIER_AUTO_GRANTS, hyper_boost: true };
+  const SOLIDIFY_AUTO_GRANTS = { ...BOOSTED_AUTO_GRANTS, auto_solidify: true };
+
+  // Select the highest matching ordinal and slot breakpoints for the child's parent.
+  // An unlocked endgame rule takes precedence. Global automation applies to existing
+  // live children of the source layer and to newly opened slots once they exist.
+  // Multiply speedMult by metaSpeedMult for total acceleration.
+  const AUTO_ORDINAL_STAGES = [
+    {
+      minOrdinal: 1,
+      slots: [
+        { minSlotIdx: 0, stage: 0, grants: {}, speedMult: 1, metaSpeedMult: 1, freeLevel: 0, freeCount: 0 },
+        { minSlotIdx: 1, stage: 1, grants: CORE_AUTO_GRANTS, speedMult: 2.5, metaSpeedMult: 1, freeLevel: 5, freeCount: 0 },
+        { minSlotIdx: 2, stage: 2, grants: FRONTIER_AUTO_GRANTS, speedMult: 4, metaSpeedMult: 1, freeLevel: 10, freeCount: 1, requiresAuthorization: true },
+        { minSlotIdx: 3, stage: 2, grants: FRONTIER_AUTO_GRANTS, speedMult: 6, metaSpeedMult: 1, freeLevel: 12, freeCount: 1, requiresAuthorization: true },
+        { minSlotIdx: 4, stage: 2, grants: FRONTIER_AUTO_GRANTS, speedMult: 8, metaSpeedMult: 1, freeLevel: 15, freeCount: 1, requiresAuthorization: true },
+        { minSlotIdx: 5, stage: 2, grants: FRONTIER_AUTO_GRANTS, speedMult: 10, metaSpeedMult: 1, freeLevel: 18, freeCount: 2, requiresAuthorization: true },
+        { minSlotIdx: 6, stage: 2, grants: FRONTIER_AUTO_GRANTS, speedMult: 13, metaSpeedMult: 1, freeLevel: 20, freeCount: 2, requiresAuthorization: true },
+        { minSlotIdx: 7, stage: 2, grants: FRONTIER_AUTO_GRANTS, speedMult: 16, metaSpeedMult: 1, freeLevel: 25, freeCount: 2, requiresAuthorization: true },
+        { minSlotIdx: 8, stage: 2, grants: FRONTIER_AUTO_GRANTS, speedMult: 20, metaSpeedMult: 1, freeLevel: 30, freeCount: 3, requiresAuthorization: true },
+        { minSlotIdx: 9, stage: 2, grants: FRONTIER_AUTO_GRANTS, speedMult: 24, metaSpeedMult: 1, freeLevel: 35, freeCount: 3, requiresAuthorization: true }
+      ]
+    },
+    {
+      minOrdinal: 2,
+      slots: [
+        { minSlotIdx: 0, stage: 2, grants: BOOSTED_AUTO_GRANTS, speedMult: 10, metaSpeedMult: 2, freeLevel: 15, freeCount: 1, requiresAuthorization: true, targetDurationSec: 300 },
+        { minSlotIdx: 1, stage: 2, grants: BOOSTED_AUTO_GRANTS, speedMult: 16, metaSpeedMult: 2, freeLevel: 25, freeCount: 2, requiresAuthorization: true, targetDurationSec: 60 },
+        { minSlotIdx: 2, stage: 3, grants: SOLIDIFY_AUTO_GRANTS, speedMult: 24, metaSpeedMult: 2, freeLevel: 35, freeCount: 3, autoSolidifyAfterSec: 20 }
+      ]
+    },
+    {
+      minOrdinal: 3,
+      slots: [
+        { minSlotIdx: 0, stage: 4, grants: SOLIDIFY_AUTO_GRANTS, speedMult: 24, metaSpeedMult: 3, freeLevel: 35, freeCount: 3, autoSolidifyAfterSec: 3, globalAutoSolidify: true }
+      ]
+    }
+  ];
+
+  const AUTO_STAGES = {
+    2: { sourceLayer: 1, ordinalStages: AUTO_ORDINAL_STAGES },
+    3: { sourceLayer: 2, ordinalStages: AUTO_ORDINAL_STAGES },
+    4: {
+      sourceLayer: 3,
+      ordinalStages: AUTO_ORDINAL_STAGES,
+      endgame: { requiresBlock: 'b098', ...AUTO_ORDINAL_STAGES[2].slots[0] }
+    }
+  };
+
   // Build children adjacency for each block (including civ origin blocks -> their layer's first block)
   const CHILDREN = {};
   for (const key of Object.keys(CIV_BLOCKS)) {
@@ -616,4 +722,7 @@
   HB.BLOCK_LIST = BLOCK_LIST;
   HB.BLOCKS_BY_LAYER = BLOCKS_BY_LAYER;
   HB.CHILDREN = CHILDREN;
+  HB.SLOT_COORDS = SLOT_COORDS;
+  HB.LAYER_SOLIDIFY_CFG = LAYER_SOLIDIFY_CFG;
+  HB.AUTO_STAGES = AUTO_STAGES;
 })(typeof window !== 'undefined' ? window : globalThis);

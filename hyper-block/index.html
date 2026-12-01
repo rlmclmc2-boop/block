@@ -35,6 +35,11 @@
         <button id="btn-codex" class="btn btn-ghost" title="查看全部 108 种方块图鉴">图鉴</button>
         <button id="btn-save" class="btn btn-ghost" title="导出 / 导入 / 重置存档">存档</button>
       </div>
+      <div class="world-toolbar">
+        <nav id="world-breadcrumb" aria-label="世界路径"></nav>
+        <span id="running-world" class="running-world"></span>
+        <button id="penetration-badge" class="btn btn-ghost penetration-badge" type="button">穿透 ×1.00</button>
+      </div>
     </header>
 
     <!-- 3-Column Main Workspace -->
@@ -140,6 +145,7 @@
           <div class="wallet-balance"><strong id="wallet-balance">0</strong><span id="wallet-unit"></span></div>
           <div class="wallet-rate"><span>净秒产</span><strong id="wallet-rate">0/s</strong></div>
         </div>
+        <p id="world-action-result" class="world-action-result" role="status" hidden></p>
         <div id="inspector-content"></div>
       </aside>
     </main>
@@ -159,6 +165,9 @@
 
   <script src="js/bignum.js"></script>
   <script src="js/data-blocks.js"></script>
+  <script src="js/multiverse.js"></script>
+  <script src="js/world-auto.js"></script>
+  <script src="js/world-save.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/tile-vfx.js"></script>
   <script src="js/vfx/vfx-pack-l1a.js"></script>

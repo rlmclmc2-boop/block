@@ -40,7 +40,7 @@ strong { font-weight: 650; }
 
 #app { height: 100%; height: 100dvh; display: flex; flex-direction: column; }
 #top-hud {
-  display: flex; align-items: center; justify-content: space-between; gap: 18px;
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 7px 18px;
   min-height: 68px; padding: 9px 16px; background: var(--panel);
   border-bottom: 1px solid var(--line); z-index: 6;
 }
@@ -70,7 +70,38 @@ strong { font-weight: 650; }
 .layer-tab.active { background: var(--card); border-color: var(--rim); box-shadow: inset 0 -2px var(--gold); }
 .layer-tab.active .layer-code { color: var(--gold); }
 .layer-tab:hover:not(:disabled), .btn:hover:not(:disabled) { border-color: var(--quiet); }
-.auto-loop-dot { width: 5px; height: 5px; background: var(--green); }
+.world-toolbar {
+  display: flex; align-items: center; flex: 0 0 100%; min-width: 0; gap: 8px;
+  padding-top: 5px; border-top: 1px solid var(--line);
+}
+#world-breadcrumb {
+  display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; overflow-x: auto;
+  scrollbar-width: thin; white-space: nowrap;
+}
+.world-nav-label { color: var(--quiet); font-size: 10px; margin-right: 2px; }
+.world-crumb {
+  flex: 0 0 auto; font-size: 11px; min-height: 23px; padding: 3px 5px; border-radius: 2px;
+  background: var(--slot); border: 1px solid var(--line); color: var(--blue);
+}
+button.world-crumb:hover { border-color: var(--blue); }
+.world-crumb.current { border-color: var(--gold); color: var(--gold); font-weight: 650; }
+.crumb-divider { color: var(--quiet); }
+.running-world {
+  display: inline-flex; align-items: center; flex: 0 0 auto; gap: 5px;
+  font-size: 10px; color: var(--muted); white-space: nowrap;
+}
+.running-world strong { color: var(--green); }
+.running-dot {
+  display: inline-block; flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--green); box-shadow: 0 0 6px #4EA87E80; animation: running-breathe 2s ease-in-out infinite;
+}
+@keyframes running-breathe {
+  50% { opacity: .45; box-shadow: 0 0 2px #4EA87E50; }
+}
+.world-toolbar .penetration-badge {
+  flex: 0 0 auto; padding: 3px 6px; min-height: 23px; font-size: 10px;
+  color: var(--blue); border-color: #365377; background: var(--slot);
+}
 .btn, .btn-primary, .btn-secondary, .era-pill, .btn-icon-close, .perf-exit-btn {
   min-height: 32px; padding: 6px 10px; border-radius: 4px; border: 1px solid var(--line);
   border-top-color: var(--rim); background: var(--card); box-shadow: var(--contact);
@@ -193,6 +224,18 @@ strong { font-weight: 650; }
 .tile.locked.affordable { border-color: var(--clay); }
 .tile.selected.locked { border-color: var(--gold); }
 .tile .tile-role, .tile .tile-badge { position: absolute; top: 3px; font-size: 8px; font-weight: 700; color: var(--muted); }
+.tile.civ-slot { border-color: #365377; }
+.tile.civ-slot[data-slot-status="empty"] { background: #171B22; border-color: #465266; }
+.tile.civ-slot.affordable[data-slot-status="empty"] { border-color: var(--clay); }
+.tile.civ-slot[data-slot-status="live"] { background: #17242A; border-color: var(--blue); }
+.tile.civ-slot[data-slot-status="ready"] { background: #292417; border-color: var(--gold); }
+.tile.civ-slot[data-slot-status="solid"] { background: #172627; border-color: #428976; }
+.tile.civ-origin { border-color: #365377; }
+.civ-slot[data-slot-status="ready"] .tile-badge { color: var(--gold); }
+.civ-slot[data-slot-status="live"] .tile-badge,
+.civ-slot[data-slot-status="solid"] .tile-badge { color: var(--green); }
+.civ-slot[data-slot-status="ready"] .tile-name { color: var(--gold); }
+.civ-slot[data-slot-status="solid"] .tile-bar-fill { background: var(--green); }
 .tile-role { left: 4px; }
 .tile-badge { right: 4px; }
 .tile[data-role="global_mult"] .tile-role { color: var(--green); }
@@ -223,6 +266,8 @@ strong { font-weight: 650; }
 .tile-selection { top: -17px; color: var(--gold); border-color: var(--gold); }
 .tile-lens:empty, .tile-selection:empty { display: none; }
 .zoom-lod .tile-badge, .zoom-lod .tile-cost, .zoom-lod .tile-role { display: none; }
+.zoom-lod .civ-slot .tile-badge, .zoom-lod .civ-slot .tile-cost, .zoom-lod .civ-slot .tile-role,
+.zoom-lod .civ-origin .tile-badge { display: block; font-size: 11px; }
 .zoom-lod .tile-name { top: 48px; font-size: 13px; }
 .zoom-lod .tile-lens, .zoom-lod .tile-selection { font-size: 12px; }
 .tile.click-bounce { animation: tile-press 160ms ease-out; }
@@ -313,6 +358,26 @@ strong { font-weight: 650; }
 .auto-item-top { display: flex; justify-content: space-between; gap: 4px; }
 .auto-item.active .auto-item-top span { color: var(--green); }
 .auto-desc { color: var(--quiet); margin-top: 2px; }
+.world-action-result {
+  color: var(--clay); padding: 5px 8px; margin: 0 12px 6px; border: 1px solid var(--line);
+  background: var(--slot); font-size: 11px;
+}
+.slot-card[data-slot-status="ready"] { border-color: var(--gold); }
+.slot-card[data-slot-status="solid"] { border-color: #428976; }
+.slot-card .action-stack > button, .world-run-card > button { width: 100%; }
+.world-grants { display: flex; flex-wrap: wrap; gap: 4px; }
+.world-auto-switch {
+  display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 7px;
+  margin-top: 5px; border: 1px solid var(--line); border-radius: 2px; background: var(--slot);
+  font-size: 11px; cursor: pointer;
+}
+.world-auto-switch input { accent-color: var(--green); }
+.penetration-target { border-top: 1px solid var(--line); padding: 6px 4px; font-size: 11px; }
+.penetration-target.current { background: #1A222D; }
+.penetration-heading, .penetration-source { display: flex; justify-content: space-between; gap: 6px; }
+.penetration-heading { color: var(--blue); }
+.penetration-source { color: var(--muted); margin-top: 3px; font-size: 10px; }
+.penetration-source strong { color: var(--green); white-space: nowrap; }
 
 .modal-backdrop {
   position: fixed; z-index: 10; inset: 0; background: #0A0B0DD9;
@@ -353,6 +418,9 @@ strong { font-weight: 650; }
   .brand-logo, .brand-meta { display: none; }
   .brand-title { font-size: 12px; }
   #layer-tabs { order: 3; width: 100%; }
+  .world-toolbar { order: 4; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 6px; }
+  #world-breadcrumb { grid-column: 1 / -1; padding-bottom: 2px; }
+  .world-toolbar .penetration-badge { justify-self: end; }
   .layer-tab { flex: 1; justify-content: center; gap: 4px; padding: 3px 2px; min-height: 26px; }
   .layer-tab strong { font-size: 10px; }
   .layer-tab small { display: none; }
