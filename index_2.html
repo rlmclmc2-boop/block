@@ -147,7 +147,7 @@ button.world-crumb:hover { border-color: var(--blue); }
   transform: var(--drawer-slide); visibility: hidden; pointer-events: none; transition-delay: 0s, 220ms;
 }
 #top-hud [aria-expanded="true"], .tile-action-dock [aria-expanded="true"] { color: var(--gold); border-color: var(--gold); }
-.stats-header, .wallet-label, .wallet-rate, .chart-head, .ranking-head, .gauge-caption {
+.stats-header, .wallet-label, .chart-head, .ranking-head, .gauge-caption {
   display: flex; justify-content: space-between; align-items: baseline; gap: 7px;
 }
 .stats-header { padding: 15px 14px 10px; font-weight: 700; }
@@ -166,7 +166,7 @@ button.world-crumb:hover { border-color: var(--blue); }
 #intel-tabs { margin: 0 14px 10px; }
 .intel-content { overflow: auto; flex: 1; padding: 2px 14px 18px; scrollbar-color: var(--rim) transparent; }
 .stats-kpi-grid, .stat-grid { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.kpi-card, .chart-card, .stat-box, #wallet {
+.kpi-card, .chart-card, .stat-box {
   background: var(--slot); border: 1px solid var(--line); border-radius: 2px;
 }
 .kpi-card, .stat-box { padding: 8px; min-width: 0; }
@@ -385,16 +385,55 @@ button.world-crumb:hover { border-color: var(--blue); }
   display: flex; align-items: center; justify-content: space-between; padding: 7px 14px;
   border-bottom: 1px solid var(--line); margin-bottom: 8px; font-weight: 700;
 }
-#wallet { display: flex; align-items: center; gap: clamp(8px, 1.2vw, 16px); padding: 4px 12px; box-shadow: inset 0 1px #0D0F11; }
-.wallet-label, .wallet-rate { color: var(--muted); font-size: var(--fs-xs); }
-#wallet-layer { color: var(--quiet); }
-.wallet-balance { display: flex; align-items: baseline; gap: 4px; min-width: 0; }
-#wallet-balance { font-size: var(--fs-balance); line-height: 1.08; letter-spacing: -.025em; overflow-wrap: anywhere; }
-#wallet-unit { color: var(--quiet); font-size: var(--fs-xs); }
-.wallet-rate { border-left: 1px solid var(--rim); padding-left: clamp(8px, 1.2vw, 16px); align-items: center; flex-wrap: wrap; }
-.wallet-income { display: flex; align-items: baseline; gap: 4px; }
-#wallet-rate { color: #76c8a2; font-size: var(--fs-md); }
-#layer-buff-badge { color: #f1c475; font-size: var(--fs-md); white-space: nowrap; }
+#wallet {
+  position: relative; display: flex; align-items: stretch; gap: 0; padding: 0; border-radius: 6px; overflow: hidden;
+  background: linear-gradient(180deg, #1b1f27 0%, #12151a 100%);
+  border: 1px solid #303642; border-top-color: #495264;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 2px 0 #0d0f12, 0 4px 12px rgba(0, 0, 0, 0.28);
+}
+#wallet::before {
+  content: ""; position: absolute; top: 0; left: 10%; right: 10%; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(217, 155, 56, 0.72) 28%, rgba(242, 196, 114, 0.85) 50%, rgba(217, 155, 56, 0.72) 72%, transparent);
+}
+.wallet-total {
+  display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 152px; padding: 6px 16px 7px 14px;
+  background: radial-gradient(120% 100% at 0% 0%, rgba(217, 155, 56, 0.09), transparent 68%);
+}
+.wallet-label {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  color: var(--quiet); font-size: 11px; font-weight: 600; letter-spacing: .05em; line-height: 1.2;
+}
+#wallet-layer {
+  padding: 1px 6px; border-radius: 3px; font-size: 10.5px; font-weight: 650; letter-spacing: .04em; line-height: 1.35; white-space: nowrap;
+  color: #ecc378; background: rgba(217, 155, 56, 0.12); border: 1px solid rgba(217, 155, 56, 0.3);
+}
+#wallet-layer:empty { display: none; }
+.wallet-balance { display: flex; align-items: baseline; gap: 6px; min-width: 0; margin-top: 1px; }
+#wallet-balance {
+  font-size: clamp(22px, 2.2vw, 28px); font-weight: 750; line-height: 1.04; letter-spacing: -.03em;
+  color: #f5f7fa; text-shadow: 0 1px 0 rgba(0, 0, 0, 0.65); overflow-wrap: anywhere;
+}
+#wallet-unit { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .08em; opacity: .82; white-space: nowrap; }
+.wallet-rate {
+  display: flex; align-items: stretch; gap: 0; border-left: 1px solid #2b303a; background: rgba(9, 11, 15, 0.44);
+}
+.wallet-metric {
+  display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 88px; padding: 6px 14px 7px; min-height: 0;
+}
+.wallet-metric + .wallet-metric { border-left: 1px solid rgba(63, 69, 82, 0.42); }
+.wallet-metric-label {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--quiet); line-height: 1.2; white-space: nowrap;
+}
+.wallet-pulse-dot {
+  width: 5px; height: 5px; border-radius: 50%; flex: 0 0 5px;
+  background: #4a5360; transition: background 200ms, box-shadow 200ms;
+}
+#wallet.is-producing .wallet-pulse-dot {
+  background: var(--green); box-shadow: 0 0 6px rgba(78, 168, 126, 0.8); animation: running-breathe 2s ease-in-out infinite;
+}
+#wallet-rate { color: #74cfa5; font-size: 15px; font-weight: 700; line-height: 1.15; white-space: nowrap; }
+#layer-buff-badge { color: #f2c472; font-size: 15px; font-weight: 700; line-height: 1.15; white-space: nowrap; }
 #inspector-content { padding: 2px 14px 16px; min-height: 0; overflow: auto; scrollbar-color: var(--rim) transparent; }
 .insp-card {
   background: var(--card); border: 1px solid var(--line); border-top-color: var(--rim); border-radius: 4px;
@@ -566,10 +605,12 @@ button.world-crumb:hover { border-color: var(--blue); }
   .brand-logo::after { inset: 7px 3px auto; }
   .brand-title, .brand-meta { font-size: 10px; line-height: 1.15; }
   .brand-meta { margin-top: 2px; }
-  #wallet { grid-column: 1 / -1; grid-row: 2; justify-content: center; gap: 8px; padding: 3px 6px; }
-  .wallet-label, .wallet-rate { font-size: 11px; line-height: 1.15; gap: 3px 7px; }
-  .wallet-rate { padding-left: 8px; }
-  #wallet-balance { font-size: clamp(20px, 5vw, 27px); }
+  #wallet { grid-column: 1 / -1; grid-row: 2; width: 100%; justify-content: space-between; padding: 0; gap: 0; }
+  .wallet-total { flex: 1 1 auto; min-width: 0; padding: 5px 10px 6px; }
+  .wallet-label, .wallet-metric-label { font-size: 10px; line-height: 1.15; }
+  .wallet-rate { flex: 0 0 auto; padding-left: 0; }
+  .wallet-metric { min-width: 68px; padding: 5px 10px 6px; gap: 2px; }
+  #wallet-balance { font-size: clamp(19px, 4.8vw, 24px); }
   #wallet-rate { font-size: var(--fs-sm); overflow-wrap: anywhere; }
   #layer-buff-badge { font-size: var(--fs-sm); }
   .wallet-total, .wallet-rate, .wallet-income { min-width: 0; }
@@ -670,12 +711,24 @@ button.world-crumb:hover { border-color: var(--blue); }
 
       <div id="wallet" aria-label="当前层钱包">
         <div class="wallet-total">
-          <div class="wallet-label"><span id="wallet-caption">当前层余额</span><span id="wallet-layer"></span></div>
-          <div class="wallet-balance"><strong id="wallet-balance">0</strong><span id="wallet-unit"></span></div>
+          <div class="wallet-label">
+            <span id="wallet-caption">当前层余额</span>
+            <span id="wallet-layer" class="wallet-layer-tag"></span>
+          </div>
+          <div class="wallet-balance">
+            <strong id="wallet-balance">0</strong>
+            <span id="wallet-unit"></span>
+          </div>
         </div>
         <div class="wallet-rate">
-          <span class="wallet-income">净秒产 <strong id="wallet-rate">0/s</strong></span>
-          <strong id="layer-buff-badge">全局 ×1.00</strong>
+          <div class="wallet-metric wallet-income">
+            <span class="wallet-metric-label"><span class="wallet-pulse-dot" aria-hidden="true"></span>净秒产</span>
+            <strong id="wallet-rate">0/s</strong>
+          </div>
+          <div class="wallet-metric wallet-mult">
+            <span class="wallet-metric-label">全局倍率</span>
+            <strong id="layer-buff-badge">×1.00</strong>
+          </div>
         </div>
       </div>
 
@@ -13964,6 +14017,7 @@ button.world-crumb:hover { border-color: var(--blue); }
   const lensControls = document.getElementById('view-lens');
   const intelChain = document.getElementById('intel-chain');
   const intelAuras = document.getElementById('intel-auras');
+  const walletEl = document.getElementById('wallet');
   const wallet = Object.fromEntries(['caption', 'layer', 'balance', 'unit', 'rate']
     .map(key => [key, document.getElementById('wallet-' + key)]));
 
@@ -15326,8 +15380,9 @@ button.world-crumb:hover { border-color: var(--blue); }
     wallet.balance.textContent = BN.format(world.currency);
     wallet.unit.textContent = layer.currencyUnit;
     wallet.rate.textContent = BN.format(world.ratePerSec) + '/s';
+    if (walletEl) walletEl.classList.toggle('is-producing', Boolean(world.ratePerSec && world.ratePerSec.m > 0));
     const mods = Engine.getLayerModifiers?.(world.id);
-    layerBuffBadge.textContent = '全局 ×' + formatMult(mods?.prodMult ?? BN.from(1));
+    layerBuffBadge.textContent = '×' + formatMult(mods?.prodMult ?? BN.from(1));
     layerBuffBadge.title = mods?.speedMult > 1.001 ? '全层速度 ' + formatSpeed(mods.speedMult) : '';
   }
 
