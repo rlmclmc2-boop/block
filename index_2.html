@@ -58,7 +58,7 @@ strong { font-weight: 650; }
 #top-hud {
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px 10px;
   flex: 0 0 auto; min-height: 64px; padding: 6px 12px; background: var(--panel);
-  border-bottom: 1px solid var(--line); z-index: 6;
+  border-bottom: 1px solid var(--line); z-index: 6; user-select: none; -webkit-user-select: none;
 }
 .brand, .brand-meta, .hud-actions, #layer-tabs { display: flex; align-items: center; }
 .brand { gap: 7px; min-width: 0; }
@@ -218,6 +218,7 @@ button.world-crumb:hover { border-color: var(--blue); }
 
 #viewport {
   position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; cursor: grab; touch-action: none;
+  user-select: none; -webkit-user-select: none;
   background-color: var(--board);
   background-image:
     linear-gradient(90deg, #32374180 1px, transparent 1px),
@@ -237,6 +238,7 @@ button.world-crumb:hover { border-color: var(--blue); }
 .zone-label {
   position: absolute; left: 9px; top: -9px; padding: 1px 5px; background: var(--board);
   color: var(--quiet); font-size: var(--fs-xs); font-weight: 650; letter-spacing: .04em; white-space: nowrap;
+  pointer-events: none; user-select: none; -webkit-user-select: none;
 }
 .zone-label.bottom-tab { top: auto; bottom: -9px; }
 .tile {
@@ -16079,11 +16081,15 @@ button.world-crumb:hover { border-color: var(--blue); }
   viewport.addEventListener('mousedown', (e) => {
     if (e.button !== 0 || !startupComplete) return;
     if (e.target.closest(`.tile, ${viewportControls}`)) return;
+    e.preventDefault();
+    window.getSelection?.()?.removeAllRanges?.();
     mouseDragged = false;
     isDragging = true;
     const cam = cameras[Engine.getViewingWorld().layer];
     dragStart = { x: e.clientX, y: e.clientY, camX: cam.x, camY: cam.y };
   });
+
+  viewport.addEventListener('dragstart', (e) => e.preventDefault());
 
   window.addEventListener('mousemove', (e) => {
     if (!isDragging) return;
@@ -16099,6 +16105,7 @@ button.world-crumb:hover { border-color: var(--blue); }
   });
 
   window.addEventListener('mouseup', () => { isDragging = false; });
+  window.addEventListener('blur', () => { isDragging = false; });
 
   viewport.addEventListener('click', event => {
     if (startupComplete && !mouseDragged && performance.now() >= suppressClickUntil &&
